@@ -2,6 +2,7 @@ import type { DesaProps } from './cakupanApi'
 import { FEATURE_META, ikonHtml } from './featureIcons'
 import { AsetAksi } from './AsetEditor'
 import type { PipeFeature } from './types'
+import { formatPersen } from './format'
 import { OmAsetPanel } from './om/OmAsetPanel'
 
 type Props = { feature: PipeFeature | null; onClose: () => void; bolehEdit?: boolean }
@@ -27,13 +28,19 @@ export function InfoPanel({ feature, onClose, bolehEdit = false }: Props) {
         <button type="button" onClick={onClose} aria-label="Tutup">×</button>
       </div>
       <dl>
-        {rows.map(([k, v]) => (
+        {rows.filter(([, v]) => v !== null && v !== '').map(([k, v]) => (
           <div key={k}>
             <dt>{k}</dt>
-            <dd>{v ?? '–'}</dd>
+            <dd>{v}</dd>
           </div>
         ))}
       </dl>
+      {rows.some(([, v]) => v === null || v === '') && (
+        <p className="info-kosong">
+          Belum terisi: {rows.filter(([, v]) => v === null || v === '').map(([k]) => k).join(', ')}.
+          {bolehEdit ? ' Lengkapi lewat tombol Ubah atribut di bawah.' : ''}
+        </p>
+      )}
       {p.pekerjaan_nama && <p className="info-pekerjaan">Paket pekerjaan: {p.pekerjaan_nama}</p>}
       {bolehEdit && <AsetAksi key={feature.id} feature={feature} />}
       {p.feature_type !== 'sr' && <OmAsetPanel key={`om-${feature.id}`} featureId={feature.id} networkId={p.network_id} kondisi={p.kondisi} />}
@@ -67,7 +74,7 @@ export function DesaInfo({ desa, onClose }: { desa: DesaProps; onClose: () => vo
         <div className="info-title">
           <strong>{desa.nama}</strong>
           <span className="info-sub">
-            {desa.cakupan_persen === null ? 'tanpa target' : `cakupan SPM ${desa.cakupan_persen}%`}
+            {desa.cakupan_persen === null ? 'tanpa target' : `cakupan SPM ${formatPersen(desa.cakupan_persen)}`}
           </span>
         </div>
         <button type="button" onClick={onClose} aria-label="Tutup">×</button>

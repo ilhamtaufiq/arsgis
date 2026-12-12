@@ -1,6 +1,6 @@
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { History, Pencil, X } from 'lucide-react'
+import { History, MoreHorizontal, Pencil, X } from 'lucide-react'
 import { fetchNetworks } from './api'
 import { toastGalat, toastSukses } from './components/shared/toast'
 import {
@@ -326,6 +326,7 @@ export function AsetAksi({ feature }: { feature: PipeFeature }) {
   const setFormulir = useMapStore((s) => s.setFormulir)
   const select = useMapStore((s) => s.select)
   const [konfirmasi, setKonfirmasi] = useState(false)
+  const [menuBuka, setMenuBuka] = useState(false)
   const [galat, setGalat] = useState<string | null>(null)
   const [riwayatBuka, setRiwayatBuka] = useState(false)
   const sibuk = editor !== null
@@ -359,13 +360,37 @@ export function AsetAksi({ feature }: { feature: PipeFeature }) {
         <button type="button" className="tool-btn" disabled={sibuk} onClick={() => { setGalat(null); setEditor({ kind: 'pindah', feature }) }}>
           Pindah
         </button>
-        {!konfirmasi ? (
-          <button type="button" className="tool-btn" disabled={sibuk} onClick={() => setKonfirmasi(true)}>Hapus</button>
-        ) : (
+        {!konfirmasi && (
+          <span className="aset-overflow">
+            <button
+              type="button"
+              className="tool-btn"
+              disabled={sibuk}
+              aria-haspopup="menu"
+              aria-expanded={menuBuka}
+              onClick={() => setMenuBuka((b) => !b)}
+            >
+              <MoreHorizontal size={16} aria-hidden="true" /> Lainnya
+            </button>
+            {menuBuka && (
+              <span className="aset-overflow-menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="aset-hapus"
+                  onClick={() => { setMenuBuka(false); setKonfirmasi(true) }}
+                >
+                  Hapus aset…
+                </button>
+              </span>
+            )}
+          </span>
+        )}
+        {konfirmasi && (
           <div role="alertdialog" aria-label="Konfirmasi hapus" className="aset-konfirmasi">
-            <p>Hapus {feature.properties.nama ?? LABEL_JENIS[feature.properties.feature_type]} dari peta? Riwayat tetap tersimpan.</p>
+            <p>Hapus aset “{feature.properties.nama ?? LABEL_JENIS[feature.properties.feature_type]}” dari peta? Riwayat tetap tersimpan dan aset bisa dipulihkan dari daftar Aset terhapus.</p>
             <div className="btn-row">
-              <button type="button" className="tool-btn primary" disabled={hapus.isPending} onClick={() => hapus.mutate()}>
+              <button type="button" className="tool-btn bahaya" disabled={hapus.isPending} onClick={() => hapus.mutate()}>
                 {hapus.isPending ? 'Menghapus…' : 'Ya, hapus'}
               </button>
               <button type="button" className="tool-btn" disabled={hapus.isPending} onClick={() => setKonfirmasi(false)}>Batal</button>

@@ -7,7 +7,7 @@ import type { FeatureProperties, FeatureType } from './types'
 
 export const LABEL_JENIS: Record<FeatureType, string> = {
   pipa: 'Pipa',
-  valve: 'Valve',
+  valve: 'Katup (valve)',
   reservoir: 'Reservoir',
   sr: 'Sambungan rumah',
   bronkaptering: 'Bronkaptering',

@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { useQuery } from '@tanstack/react-query'
 import { canSeeCustomerData, fetchMe } from './api'
 import { geometriUntuk, JENIS_SEMUA, LABEL_JENIS } from './asetForm'
-import { ChevronDown, Download, FilePlus2, Layers, Minus, Pencil, Search, SquareDashed, X } from 'lucide-react'
+import { ChevronDown, Download, FilePlus2, Layers, Minus, Pencil, Pentagon, Ruler, Search, SquareDashed, X } from 'lucide-react'
 import { fetchCatalog, filterLayers, kindBadge, type CatalogLayer, type LayerFilter } from './catalogApi'
 import { clearDrawn, downloadDrawn } from './drawing'
 import { useMapStore } from './store'
@@ -20,8 +20,8 @@ export function ToolButtons() {
   const bolehEdit = useBolehEdit()
   return (
     <>
-      <button type="button" className="round berlabel" title="Layer peta" aria-pressed={panel === 'layer'} onClick={() => setPanel('layer')}>
-        <Layers size={18} aria-hidden="true" /> Layer
+      <button type="button" className="round berlabel" title="Lapisan peta" aria-pressed={panel === 'layer'} onClick={() => setPanel('layer')}>
+        <Layers size={18} aria-hidden="true" /> Lapisan
       </button>
       <button type="button" className="round berlabel" title="Alat gambar" aria-pressed={panel === 'alat'} onClick={() => setPanel('alat')}>
         <Pencil size={18} aria-hidden="true" /> Gambar
@@ -58,7 +58,7 @@ export function ToolPanel() {
   const bolehEdit = useBolehEdit()
   if (!panel || (panel === 'edit' && !bolehEdit)) return null
   const Icon = panel === 'layer' ? Layers : panel === 'edit' ? FilePlus2 : Pencil
-  const title = panel === 'layer' ? 'Layer' : panel === 'edit' ? 'Edit aset' : 'Gambar'
+  const title = panel === 'layer' ? 'Lapisan peta' : panel === 'edit' ? 'Edit aset' : 'Gambar'
 
   return (
     <aside
@@ -169,13 +169,13 @@ function LayerPanel() {
   if (catalog.isError) {
     return (
       <div className="stack">
-        <p className="panel-error">Daftar layer gagal dimuat.</p>
+        <p className="panel-error">Daftar lapisan gagal dimuat.</p>
         <button type="button" className="tool-btn" onClick={() => catalog.refetch()}>Coba lagi</button>
       </div>
     )
   }
   if (layers.length === 0) {
-    return <p className="panel-muted">Belum ada layer yang bisa dilihat dengan akun ini.</p>
+    return <p className="panel-muted">Belum ada lapisan yang bisa dilihat dengan akun ini.</p>
   }
 
   // Layer aktif dihitung dari layer internal yang dikenali; jenis lain ikut saat didukung.
@@ -185,8 +185,8 @@ function LayerPanel() {
       <label className="field-search">
         <Search size={14} aria-hidden="true" />
         <input
-          aria-label="Cari layer"
-          placeholder="Cari layer"
+          aria-label="Cari lapisan"
+          placeholder="Cari lapisan"
           value={filter.q}
           onChange={(e) => setFilter((f) => ({ ...f, q: e.target.value }))}
         />
@@ -201,17 +201,17 @@ function LayerPanel() {
           {kindOptions.map((k) => <option key={k} value={k}>{kindBadge(k).label}</option>)}
         </select>
       </div>
-      <p className="panel-count" aria-live="polite">{shown.length} layer</p>
+      <p className="panel-count" aria-live="polite">{shown.length} lapisan</p>
       {shown.length === 0 ? (
-        <p className="panel-muted">Tidak ada layer yang cocok. Ubah kata kunci atau filter.</p>
+        <p className="panel-muted">Tidak ada lapisan yang cocok. Ubah kata kunci atau filter.</p>
       ) : (
         <ul className="layer-list">{shown.map((l) => <LayerRow key={l.slug} layer={l} />)}</ul>
       )}
-      <h3 className="panel-subhead">Layer aktif</h3>
+      <h3 className="panel-subhead">Lapisan aktif</h3>
       {anyActive ? (
         <ul className="layer-list">{layers.map((l) => <ActiveRow key={l.slug} layer={l} />)}</ul>
       ) : (
-        <p className="panel-muted">Belum ada layer aktif. Nyalakan salah satu dari daftar di atas.</p>
+        <p className="panel-muted">Belum ada lapisan aktif. Nyalakan salah satu dari daftar di atas.</p>
       )}
     </div>
   )
@@ -220,6 +220,7 @@ function LayerPanel() {
 function DrawPanel() {
   const drawMode = useMapStore((s) => s.drawMode)
   const drawnCount = useMapStore((s) => s.drawnCount)
+  const hasilUkur = useMapStore((s) => s.hasilUkur)
   const setDrawMode = useMapStore((s) => s.setDrawMode)
   const [message, setMessage] = useState<string | null>(null)
 
@@ -244,6 +245,29 @@ function DrawPanel() {
           <SquareDashed size={16} aria-hidden="true" /> Persegi panjang
         </button>
         {drawMode === 'rectangle' && <p className="panel-muted">Klik dua sudut di peta. Tekan Esc untuk batal.</p>}
+        <button
+          type="button"
+          className="tool-btn"
+          aria-pressed={drawMode === 'line'}
+          onClick={() => setDrawMode(drawMode === 'line' ? null : 'line')}
+        >
+          <Ruler size={16} aria-hidden="true" /> Ukur jarak
+        </button>
+        {drawMode === 'line' && <p className="panel-muted">Klik titik-titik jalur, klik titik terakhir untuk selesai. Esc untuk batal.</p>}
+        <button
+          type="button"
+          className="tool-btn"
+          aria-pressed={drawMode === 'polygon'}
+          onClick={() => setDrawMode(drawMode === 'polygon' ? null : 'polygon')}
+        >
+          <Pentagon size={16} aria-hidden="true" /> Ukur luas
+        </button>
+        {drawMode === 'polygon' && <p className="panel-muted">Klik titik-titik batas area, klik titik pertama untuk menutup. Esc untuk batal.</p>}
+        {hasilUkur && (
+          <p className="panel-muted" role="status">
+            <strong>{hasilUkur}</strong>
+          </p>
+        )}
       </AccordionSection>
 
       <AccordionSection icon={<Download size={14} />} title="Hasil dan ekspor" subtitle="Unduh atau hapus gambar" defaultOpen>

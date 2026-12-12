@@ -42,7 +42,7 @@ export const FEATURE_META: Record<FeatureType, FeatureMeta> = {
     icon: '<path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z"/>',
   },
   valve: {
-    label: 'Valve',
+    label: 'Katup (valve)',
     color: '#111111',
     // Gate valve: dua segitiga berhadapan.
     icon: '<path d="M4 7v10l8-5 8 5V7l-8 5z"/>',

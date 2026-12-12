@@ -698,3 +698,9 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* P2: pemilih berkas berbahasa Indonesia (input asli disembunyikan visual, tetap fokus-able) */
+.berkas-pilih { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.berkas-btn { display: inline-flex; align-items: center; min-height: 44px; }
+.berkas-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.berkas-input:focus-visible + *, .berkas-pilih:focus-within .berkas-btn { outline: 2px solid #df5e3a; outline-offset: 2px; }

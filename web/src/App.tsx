@@ -149,7 +149,7 @@ export function App() {
                   ? `${item.href}?unit=${networkId}`
                   : item.href
               return (
-                <Tautan key={item.id} href={href} aria-current={item.id === 'peta' ? 'page' : undefined}>
+                <Tautan key={item.id} href={href} title={item.keterangan} aria-current={item.id === 'peta' ? 'page' : undefined}>
                   {item.judul}
                 </Tautan>
               )
