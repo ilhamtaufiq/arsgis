@@ -1,117 +1,180 @@
 import './preflight.css'
+import './landing.css'
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { fetchMe } from './api'
 import { AuthPanel } from './Auth'
+import { fetchDesaGeo } from './cakupanApi'
+import { formatAngka } from './format'
+import { projectPaths } from './landingMap'
 
-// Warna jenis fitur, sama dengan peta dan dashboard.
-const LEGEND = [
-  { label: 'Pipa', color: '#1d4ed8' },
-  { label: 'Katup (valve)', color: '#111111' },
-  { label: 'Reservoir', color: '#0f766e' },
-  { label: 'Sambungan rumah', color: '#a16207' },
-]
-
-// Setiap kartu menjelaskan satu bagian aplikasi yang sudah ada di menu dan halaman.
-const TOPICS = [
+// Kemampuan yang benar-benar ada di aplikasi, ditulis apa adanya.
+const KEMAMPUAN = [
   {
-    judul: 'Peta per unit SPAM',
-    isi: 'Pipa, valve, reservoir, dan sambungan rumah tampil per unit SPAM di atas peta, dengan batas desa BPS.',
+    judul: 'Peta jaringan per unit SPAM',
+    isi: 'Pipa transmisi dan distribusi, katup (valve), reservoir, intake, pompa, menara air, hidran umum, meter induk, dan sambungan rumah — 13 jenis fitur di atas batas desa BPS dan basemap PMTiles yang di-host sendiri. Layer bisa disaring per jenis, titik yang berdekatan dikelompokkan, dan pencarian mencakup unit, desa, dan fitur.',
   },
   {
-    judul: 'Statistik dan capaian',
-    isi: 'Total fitur, panjang pipa, dan jumlah sambungan rumah, dihitung gabungan atau per unit.',
-  },
-  {
-    judul: 'Kelengkapan data per desa',
-    isi: 'Setiap desa ditandai bila data batas, pokmas, atau sambungan rumahnya belum lengkap.',
-  },
-  {
-    judul: 'Pelanggan dan cakupan per dusun',
-    isi: 'Pelanggan dicatat per dusun. Cakupan layanan dihitung per dusun dari sambungan rumah yang sudah punya pelanggan aktif.',
+    judul: 'Data existing per unit dan desa',
+    isi: 'Tiap unit SPAM terhubung ke data existing Arumanis: desa dan kecamatan, POKMAS pengelola, sistem layanan, sumber dana, anggaran, dan tahun dibangun. Desa yang belum punya aset terpetakan ditandai supaya jelas mana yang perlu disurvei berikutnya.',
   },
   {
     judul: 'Operasi dan pemeliharaan',
-    isi: 'Laporan gangguan dengan foto dan status, jadwal perawatan aset, dan daftar prioritas rehabilitasi per unit.',
+    isi: 'Laporan gangguan bisa dibuat langsung dari panel aset di peta, lengkap dengan foto dan status. Ada jadwal jatuh tempo perawatan dan daftar prioritas rehabilitasi per unit.',
   },
   {
-    judul: 'Impor data',
-    isi: 'Impor berkas KML dan daftar aset, lengkap dengan riwayat impor untuk menelusuri data yang masuk.',
+    judul: 'Impor KML/KMZ dengan staging',
+    isi: 'Berkas hasil survei GPS masuk ke staging dulu: fitur diperiksa terhadap batas desa unit tujuan, berkas duplikat dikenali dari sidik jarinya, dan laporan impor bisa ditelusuri sebelum data disimpan.',
+  },
+  {
+    judul: 'Kelengkapan data per desa',
+    isi: 'Tabel 360 desa yang bisa dicari, diurutkan, dan disaring per status: desa mana yang belum punya batas, POKMAS, atau sambungan rumah tercatat.',
+  },
+  {
+    judul: 'Sinkron baca-saja dari APIAMIS',
+    isi: 'Unit SPAM, POKMAS, dan daftar pekerjaan disinkron berkala dari APIAMIS lewat kunci API. APIAMIS tetap sumber kebenaran data; arsgis menyimpan geometri dan data operasional peta di PostgreSQL/PostGIS sendiri.',
   },
 ]
 
-/** Halaman depan arsgis. Menjelaskan fungsi aplikasi dan menunjuk ke dashboard dan peta. */
+/** Halaman depan arsgis: peta batas desa Cianjur yang sebenarnya, angka existing, dan isi aplikasi. */
 export function LandingPage() {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
+  const desa = useQuery({ queryKey: ['desa-geo'], queryFn: fetchDesaGeo, staleTime: 5 * 60_000 })
+
+  const peta = useMemo(() => {
+    const features = desa.data?.features ?? []
+    const paths = projectPaths(features.map((f) => f.geometry))
+    const jumlah = (ambil: (p: (typeof features)[number]['properties']) => number) =>
+      features.reduce((total, f) => total + (ambil(f.properties) || 0), 0)
+    return {
+      paths,
+      features,
+      desa: features.length,
+      kecamatan: new Set(features.map((f) => f.properties.kecamatan)).size,
+      unit: jumlah((p) => p.unit_count),
+      sr: jumlah((p) => p.sr),
+    }
+  }, [desa.data])
+
+  const angka = [
+    { nilai: peta.unit ? formatAngka(peta.unit) : '364', label: 'unit SPAM tercatat' },
+    { nilai: peta.desa ? formatAngka(peta.desa) : '360', label: 'desa dalam 32 kecamatan' },
+    { nilai: '±209', label: 'fitur jaringan terpetakan (±9,36 km pipa, per Desember 2026)' },
+    { nilai: peta.sr ? formatAngka(peta.sr) : '54.404', label: 'sambungan rumah tercatat' },
+  ]
 
   return (
-    <div className="min-h-svh bg-[#f5f5f4] text-[#1f2937]">
-      <header className="enter flex items-center justify-between gap-4 border-b border-black/10 bg-white/80 px-4 py-3 backdrop-blur md:px-10">
-        <a href="/" className="text-base font-semibold tracking-tight">arsgis</a>
-        <nav className="flex items-center gap-5 text-sm">
-          <a href="/dashboard" className="hover:underline underline-offset-4">Dashboard</a>
-          <a href="/peta" className="hover:underline underline-offset-4">Peta</a>
+    <div className="landing">
+      <header className="landing-header">
+        <a href="/" className="landing-wordmark">
+          arsgis
+          <span>WebGIS perpipaan SPAM · Kabupaten Cianjur</span>
+        </a>
+        <nav className="landing-nav" aria-label="Utama">
+          <a href="/dashboard">Dasbor</a>
+          <a href="/peta">Peta</a>
           <AuthPanel user={me.data ?? null} inline />
         </nav>
       </header>
 
-      <main className="mx-auto grid max-w-6xl gap-10 px-4 py-10 md:grid-cols-[1.1fr_1fr] md:items-center md:gap-12 md:px-10 md:py-20">
-        <section className="enter enter-2 flex min-w-0 flex-col gap-5">
-          <p className="text-xs font-medium uppercase tracking-[0.14em] text-[#b8431f]">WebGIS perpipaan SPAM · Cianjur</p>
-          <h1 className="text-3xl font-semibold leading-[1.15] tracking-tight md:text-5xl md:leading-[1.1]">
-            Jaringan SPAM Cianjur, dari peta unit sampai laporan gangguan di lapangan.
-          </h1>
-          <p className="max-w-prose text-base leading-relaxed text-[#4b5563]">
-            Satu aplikasi untuk tim yang memantau pipa tiap unit SPAM, mencatat pelanggan per dusun, dan menindaklanjuti
-            gangguan serta perawatan aset.
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <a
-              href="/dashboard"
-              className="rounded-lg bg-[#b8431f] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#9c3a1b]"
-            >
-              Buka dashboard
-            </a>
-            <a
-              href="/peta"
-              className="rounded-lg border border-black/15 bg-white px-5 py-2.5 text-sm font-medium text-[#1f2937] hover:bg-black/5"
-            >
-              Peta jaringan
-            </a>
+      <main className="landing-main">
+        <section className="landing-hero">
+          <div className="landing-hero-teks">
+            <h1>Jaringan air minum Cianjur, dipetakan per unit SPAM.</h1>
+            <p>
+              arsgis adalah peta kerja Bidang Air Minum dan Sanitasi: jaringan pipa tiap unit SPAM, pelanggan per dusun, dan laporan gangguan dari lapangan — dalam satu aplikasi, terhubung
+              baca-saja ke data existing Arumanis.
+            </p>
+            <div className="landing-cta">
+              <a href="/peta" className="landing-tombol-utama">
+                Buka peta jaringan
+              </a>
+              <a href="/dashboard" className="landing-tombol">
+                Buka dasbor
+              </a>
+            </div>
+            <p className="landing-catatan">Peta dan dasbor memerlukan akun. Peta di samping ini batas desa Cianjur yang sebenarnya.</p>
           </div>
+
+          <figure className="landing-peta">
+            {desa.isPending ? (
+              <div className="landing-peta-status" role="status">
+                Memuat peta batas desa…
+              </div>
+            ) : desa.isError ? (
+              <div className="landing-peta-status">
+                Peta batas desa belum bisa dimuat. Angka existing per Desember 2026: 364 unit SPAM, 360 desa dalam
+                32 kecamatan, 54.404 sambungan rumah tercatat — bersumber Arumanis/APIAMIS.
+              </div>
+            ) : (
+              <svg
+                viewBox="0 0 800 620"
+                role="img"
+                aria-label={`Peta batas ${peta.desa} desa dalam ${peta.kecamatan} kecamatan di Kabupaten Cianjur`}
+              >
+                {peta.features.map((f, i) =>
+                  peta.paths[i] ? (
+                    <path
+                      key={f.properties.id}
+                      d={peta.paths[i]!}
+                      fill="#efe6da"
+                      stroke="#a89a83"
+                      strokeWidth="0.7"
+                    >
+                      <title>
+                        {f.properties.nama}, Kecamatan {f.properties.kecamatan}
+                      </title>
+                    </path>
+                  ) : null,
+                )}
+              </svg>
+            )}
+            <figcaption>
+              <p>
+                Batas {peta.desa || 360} desa dalam {peta.kecamatan || 32} kecamatan, Kabupaten Cianjur. Sumber
+                batas: BPS, dimuat langsung dari data arsgis.
+              </p>
+            </figcaption>
+          </figure>
         </section>
 
-        <figure aria-hidden="true" className="enter enter-3 flex min-w-0 flex-col gap-4 rounded-2xl border border-black/10 bg-white p-4 md:p-6">
-          <img
-            src="/ilustrasi-jaringan.webp"
-            alt=""
-            width={1280}
-            height={720}
-            className="enter enter-4 h-auto w-full rounded-xl"
-          />
-          <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-[#4b5563]">
-            {LEGEND.map((l) => (
-              <li key={l.label} className="flex items-center gap-2">
-                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: l.color }} />
-                {l.label}
+        <section className="landing-angka" aria-label="Angka existing">
+          {angka.map((a) => (
+            <div key={a.label} className="landing-angka-item">
+              <strong>{a.nilai}</strong>
+              <span>{a.label}</span>
+            </div>
+          ))}
+        </section>
+
+        <section className="landing-isi">
+          <h2>Isi aplikasi</h2>
+          <ol className="landing-kemampuan">
+            {KEMAMPUAN.map((k, i) => (
+              <li key={k.judul}>
+                <span className="landing-nomor" aria-hidden="true">
+                  {String(i + 1).padStart(2, '0')}
+                </span>
+                <div>
+                  <h3>{k.judul}</h3>
+                  <p>{k.isi}</p>
+                </div>
               </li>
             ))}
-          </ul>
-        </figure>
+          </ol>
+        </section>
       </main>
 
-      <section className="mx-auto max-w-6xl px-4 pb-16 md:px-10 md:pb-20">
-        <ul className="enter enter-4 grid gap-px overflow-hidden rounded-2xl border border-black/10 bg-black/10 md:grid-cols-2 lg:grid-cols-3">
-          {TOPICS.map((t) => (
-            <li key={t.judul} className="flex min-w-0 flex-col gap-2 bg-white p-5 md:p-6">
-              <h2 className="text-base font-semibold">{t.judul}</h2>
-              <p className="text-sm leading-relaxed text-[#4b5563]">{t.isi}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <footer className="border-t border-black/10 px-4 py-6 text-center text-xs text-[#4b5563] md:px-10">
-        arsgis · Peta jaringan memerlukan akun.
+      <footer className="landing-footer">
+        <div>
+          <strong>arsgis</strong> — Bidang Air Minum dan Sanitasi, Dinas Perumahan dan Kawasan Permukiman Kabupaten
+          Cianjur.
+        </div>
+        <nav aria-label="Tautan terkait">
+          <a href="https://arumanis.cianjur.space">Arumanis</a>
+          <a href="/peta">Peta jaringan</a>
+          <a href="/dashboard">Dasbor</a>
+        </nav>
       </footer>
     </div>
   )
