@@ -1,3 +1,14 @@
+/** Capaian existing satu tahun (tabular, tanpa koordinat). */
+export type CapaianTahun = {
+  tahun: number
+  sr: number
+  kk: number
+  jiwa: number
+  bjp_kk: number
+  anggaran: number | null
+  sumber: string | null
+}
+
 export type UnitDesa = {
   id: number
   nama: string | null
@@ -8,6 +19,15 @@ export type UnitDesa = {
   kk: number
   jiwa: number
   bjp_kk: number
+  /** Data existing SPM dari APIAMIS; null/kosong bila API lama belum mengirimnya. */
+  anggaran_total: number | null
+  status: string | null
+  tahun_dibangun: number | null
+  lokasi: string | null
+  lokasi_detail: string | null
+  capaian_per_tahun: CapaianTahun[]
+  /** Aset yang sudah terpetakan di arsgis; 0 berarti unit belum punya geometri sama sekali. */
+  jumlah_aset_terpetakan: number
 }
 
 export type PokmasDesa = {

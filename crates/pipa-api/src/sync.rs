@@ -3,7 +3,9 @@
 
 use std::{env, sync::Arc, time::Duration};
 
-use pipa_store::{ApplyResult, DesaRefInput, PekerjaanRefInput, PokmasRefInput, Store, UnitRefInput};
+use pipa_store::{
+    ApplyResult, CapaianTahunRefInput, DesaRefInput, PekerjaanRefInput, PokmasRefInput, Store, UnitRefInput,
+};
 use pipa_sync::{derive_pokmas, ArumanisClient};
 use serde::Serialize;
 use tokio::sync::Mutex;
@@ -198,6 +200,28 @@ impl Syncer {
                         kk: c.kk,
                         jiwa: c.jiwa,
                         bjp_kk: c.bjp_kk,
+                        anggaran_total: u.anggaran_total,
+                        status: u.status.clone(),
+                        // Tahun di luar rentang wajar dianggap tidak terisi, bukan data.
+                        tahun_dibangun: u.tahun_dibangun.filter(|t| (1900..=2100).contains(t)),
+                        lokasi: u.lokasi.clone(),
+                        lokasi_detail: u.lokasi_detail.clone(),
+                        capaian_per_tahun: u
+                            .capaian_per_tahun
+                            .iter()
+                            .filter_map(|t| {
+                                let tahun = t.tahun.filter(|y| (1900..=2100).contains(y))?;
+                                Some(CapaianTahunRefInput {
+                                    tahun,
+                                    sr: t.sr,
+                                    kk: t.kk,
+                                    jiwa: t.jiwa,
+                                    bjp_kk: t.bjp,
+                                    anggaran: t.anggaran,
+                                    sumber: t.sumber.clone(),
+                                })
+                            })
+                            .collect(),
                     }
                 })
                 .collect();

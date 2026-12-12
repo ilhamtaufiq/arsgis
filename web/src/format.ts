@@ -7,6 +7,17 @@ export function formatAngka(n: number): string {
   return nf0.format(n)
 }
 
+const rupiah = new Intl.NumberFormat('id-ID', {
+  style: 'currency',
+  currency: 'IDR',
+  maximumFractionDigits: 0,
+})
+
+/** Rupiah tanpa desimal, mis. 1500000000 → "Rp1.500.000.000". Null menjadi "–". */
+export function formatRupiah(n: number | null | undefined): string {
+  return n === null || n === undefined || Number.isNaN(n) ? '–' : rupiah.format(n)
+}
+
 /** Persen dua desimal, mis. 92.7272… → "92,73%". */
 export function formatPersen(n: number | null | undefined): string {
   return n === null || n === undefined || Number.isNaN(n) ? '–' : `${nf2.format(n)}%`

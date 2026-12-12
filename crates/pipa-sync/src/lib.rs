@@ -89,7 +89,40 @@ pub struct Achievement {
     pub jumlah_bjp_kk: i64,
 }
 
+/// Teks opsional dari Arumanis: string dipangkas, angka/bool dijadikan teks, kosong/null menjadi None.
+fn lenient_opt_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::String(s) => clean(Some(&s)),
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    })
+}
+
+/// Capaian existing satu tahun dari field `capaian_per_tahun` (data tabular, tanpa koordinat).
+/// Semua field opsional/toleran: API lama tidak mengirimnya, nama alias wajar ikut diterima.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct CapaianTahun {
+    #[serde(default, deserialize_with = "lenient_opt_i64")]
+    pub tahun: Option<i64>,
+    #[serde(default, alias = "jumlah_sr", deserialize_with = "lenient_i64")]
+    pub sr: i64,
+    #[serde(default, alias = "jumlah_kk", deserialize_with = "lenient_i64")]
+    pub kk: i64,
+    #[serde(default, alias = "jumlah_jiwa", deserialize_with = "lenient_i64")]
+    pub jiwa: i64,
+    #[serde(default, alias = "bjp_kk", alias = "jumlah_bjp_kk", deserialize_with = "lenient_i64")]
+    pub bjp: i64,
+    #[serde(default, alias = "nilai_anggaran", alias = "pagu", deserialize_with = "lenient_opt_i64")]
+    pub anggaran: Option<i64>,
+    #[serde(default, alias = "sumber_dana", deserialize_with = "lenient_opt_string")]
+    pub sumber: Option<String>,
+}
+
 /// Baris `GET /api/spam-units`, hanya kolom yang dipakai arsgis.
+/// Field existing SPM (anggaran, capaian per tahun, status, tahun dibangun, lokasi) bersifat aditif:
+/// absen di API lama berarti kosong, bukan error. Nama utama yang diasumsikan tercantum di field,
+/// alias wajar diterima agar selisih nama dengan APIAMIS tidak menggagalkan sinkron.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Unit {
     pub id: i64,
@@ -103,6 +136,18 @@ pub struct Unit {
     pub pengelola: Option<Pengelola>,
     #[serde(default)]
     pub achievements: Vec<Achievement>,
+    #[serde(default, alias = "total_anggaran", deserialize_with = "lenient_opt_i64")]
+    pub anggaran_total: Option<i64>,
+    #[serde(default, alias = "capaian_tahunan", alias = "riwayat_capaian")]
+    pub capaian_per_tahun: Vec<CapaianTahun>,
+    #[serde(default, alias = "status_unit", deserialize_with = "lenient_opt_string")]
+    pub status: Option<String>,
+    #[serde(default, alias = "tahun_pembangunan", alias = "tahun_bangun", deserialize_with = "lenient_opt_i64")]
+    pub tahun_dibangun: Option<i64>,
+    #[serde(default, deserialize_with = "lenient_opt_string")]
+    pub lokasi: Option<String>,
+    #[serde(default, alias = "detail_lokasi", deserialize_with = "lenient_opt_string")]
+    pub lokasi_detail: Option<String>,
 }
 
 /// Capaian unit: jumlah seluruh rekam tahunan (acuan s/d 2025 + integrasi 2026+), sama dengan Arumanis.
@@ -394,6 +439,12 @@ mod tests {
                 ..Default::default()
             }),
             achievements: vec![],
+            anggaran_total: None,
+            capaian_per_tahun: vec![],
+            status: None,
+            tahun_dibangun: None,
+            lokasi: None,
+            lokasi_detail: None,
         }
     }
 
@@ -447,6 +498,63 @@ mod tests {
         assert_eq!(u.desa_id, 206);
         assert!(u.is_simspam);
         assert_eq!(u.capaian(), Capaian { sr: 15, kk: 13, jiwa: 25, bjp_kk: 2 });
+    }
+
+    #[test]
+    fn unit_payload_lama_tanpa_field_existing_tetap_lolos() {
+        let u: Unit = serde_json::from_str(
+            r#"{"id":1,"desa_id":206,"name":"Unit A","achievements":[{"jumlah_sr":10}]}"#,
+        )
+        .unwrap();
+        assert_eq!(u.anggaran_total, None);
+        assert!(u.capaian_per_tahun.is_empty());
+        assert_eq!(u.status, None);
+        assert_eq!(u.tahun_dibangun, None);
+        assert_eq!(u.lokasi, None);
+        assert_eq!(u.lokasi_detail, None);
+    }
+
+    #[test]
+    fn unit_payload_baru_existing_terbaca() {
+        let u: Unit = serde_json::from_str(
+            r#"{"id":2,"desa_id":206,"anggaran_total":1500000000,"status":"berfungsi",
+                "tahun_dibangun":2019,"lokasi":"Kp. Cikidang","lokasi_detail":"RT 02/RW 05",
+                "capaian_per_tahun":[
+                  {"tahun":2019,"sr":80,"kk":80,"jiwa":320,"bjp":10,"anggaran":900000000,"sumber":"DAK"},
+                  {"tahun":"2021","sr":"120","kk":118,"jiwa":470,"bjp_kk":12,"anggaran":null,"sumber":null}]}"#,
+        )
+        .unwrap();
+        assert_eq!(u.anggaran_total, Some(1_500_000_000));
+        assert_eq!(u.status.as_deref(), Some("berfungsi"));
+        assert_eq!(u.tahun_dibangun, Some(2019));
+        assert_eq!(u.lokasi.as_deref(), Some("Kp. Cikidang"));
+        assert_eq!(u.lokasi_detail.as_deref(), Some("RT 02/RW 05"));
+        assert_eq!(u.capaian_per_tahun.len(), 2);
+        assert_eq!(u.capaian_per_tahun[0].tahun, Some(2019));
+        assert_eq!(u.capaian_per_tahun[0].anggaran, Some(900_000_000));
+        assert_eq!(u.capaian_per_tahun[0].sumber.as_deref(), Some("DAK"));
+        assert_eq!(u.capaian_per_tahun[1].tahun, Some(2021));
+        assert_eq!(u.capaian_per_tahun[1].sr, 120);
+        assert_eq!(u.capaian_per_tahun[1].bjp, 12);
+        assert_eq!(u.capaian_per_tahun[1].anggaran, None);
+    }
+
+    #[test]
+    fn unit_alias_field_existing_diterima() {
+        let u: Unit = serde_json::from_str(
+            r#"{"id":3,"desa_id":206,"total_anggaran":"750000000","status_unit":"rusak ringan",
+                "tahun_pembangunan":"2015","detail_lokasi":"dekat balai desa",
+                "capaian_tahunan":[{"tahun":2015,"jumlah_sr":40,"jumlah_kk":40,"jumlah_jiwa":160,
+                                     "jumlah_bjp_kk":5,"nilai_anggaran":750000000,"sumber_dana":"APBD"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(u.anggaran_total, Some(750_000_000));
+        assert_eq!(u.status.as_deref(), Some("rusak ringan"));
+        assert_eq!(u.tahun_dibangun, Some(2015));
+        assert_eq!(u.lokasi_detail.as_deref(), Some("dekat balai desa"));
+        assert_eq!(u.capaian_per_tahun[0].sr, 40);
+        assert_eq!(u.capaian_per_tahun[0].bjp, 5);
+        assert_eq!(u.capaian_per_tahun[0].sumber.as_deref(), Some("APBD"));
     }
 
     #[test]
