@@ -182,42 +182,10 @@
   color: #6b7280;
 }
 
-.landing-angka {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  border-top: 2px solid #1f2937;
-  border-bottom: 1px solid #d6d3cd;
-}
-@media (min-width: 900px) {
-  .landing-angka {
-    grid-template-columns: repeat(4, 1fr);
-  }
-}
-.landing-angka-item {
-  padding: 1.25rem 1rem 1.25rem 0;
-}
-.landing-angka-item + .landing-angka-item {
-  border-left: 1px solid #e7e5e0;
-  padding-left: 1rem;
-}
-.landing-angka-item strong {
-  display: block;
-  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-  color: #b8431f;
-}
-.landing-angka-item span {
-  display: block;
-  margin-top: 0.25rem;
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  color: #4b5563;
-}
 
 .landing-isi {
   padding: 2.5rem 0 3.5rem;
+  border-top: 2px solid #1f2937;
 }
 .landing-isi h2 {
   margin: 0 0 0.5rem;
@@ -234,25 +202,17 @@
 }
 .landing-kemampuan li {
   display: grid;
-  grid-template-columns: 3rem minmax(0, 1fr);
   gap: 1rem;
   padding: 1.375rem 0;
   border-bottom: 1px solid #e7e5e0;
 }
 @media (min-width: 900px) {
   .landing-kemampuan li {
-    grid-template-columns: 4rem minmax(0, 20rem) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
   }
   .landing-kemampuan li > div {
     display: contents;
   }
-}
-.landing-nomor {
-  font-size: 0.875rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: #b8431f;
-  padding-top: 0.1875rem;
 }
 .landing-kemampuan h3 {
   margin: 0;
@@ -307,12 +267,5 @@
 @media (max-width: 640px) {
   .landing-wordmark span {
     display: none;
-  }
-  .landing-angka-item:nth-child(3) {
-    border-left: none;
-    padding-left: 0;
-  }
-  .landing-angka-item:nth-child(n + 3) {
-    border-top: 1px solid #e7e5e0;
   }
 }
