@@ -13,6 +13,8 @@ import type { Bbox, PipeFeature } from './types'
 
 // Basemap PMTiles self-hosted (diekstrak dari OSM, disajikan backend di /basemap).
 const BASEMAP_URL = '/basemap/basemap-cianjur.pmtiles'
+/** Tampilan awal peta; juga tujuan reset saat pilihan unit dikosongkan. */
+const AWAL = { center: [-6.82, 107.14] as [number, number], zoom: 13 }
 const BASEMAP_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="https://protomaps.com">Protomaps</a>'
 
@@ -69,7 +71,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
 
   useEffect(() => {
     if (!container.current) return
-    const map = L.map(container.current, { center: [-6.82, 107.14], zoom: 13, zoomControl: false })
+    const map = L.map(container.current, { center: AWAL.center, zoom: AWAL.zoom, zoomControl: false })
     L.control.zoom({ position: 'bottomright', zoomInTitle: 'Perbesar', zoomOutTitle: 'Perkecil' }).addTo(map)
     leafletLayer({ url: BASEMAP_URL, flavor: 'light', lang: 'id', attribution: BASEMAP_ATTRIBUTION }).addTo(map)
 
@@ -180,9 +182,18 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
   }, [desa])
 
   // Unit dipilih: pusatkan ke batas desanya. Dilakukan sekali per pilihan, bukan saat poligon dimuat ulang.
+  // Pilihan dikosongkan ("Semua unit SPAM"): kembali ke tampilan awal, supaya bbox dan fitur semua unit termuat lagi.
+  const prevFocusDesaId = useRef<number | null>(null)
   useEffect(() => {
     const map = mapRef.current
-    if (!map || focusDesaId == null || !desa) return
+    if (!map) return
+    if (focusDesaId == null) {
+      if (prevFocusDesaId.current != null) map.setView(AWAL.center, AWAL.zoom)
+      prevFocusDesaId.current = null
+      return
+    }
+    prevFocusDesaId.current = focusDesaId
+    if (!desa) return
     const poligon = desa.features.find((f) => f.properties.id === focusDesaId)
     if (!poligon) return
     const bounds = L.geoJSON(poligon).getBounds()

@@ -14,7 +14,7 @@ import { KonfirmasiDialog } from './KonfirmasiDialog'
 /** Daftar batch impor. Batch yang dibatalkan tampil redup dan tidak bisa dibatalkan lagi. */
 export function ImporDaftar() {
   const qc = useQueryClient()
-  const daftar = useQuery({ queryKey: ['impor-daftar'], queryFn: fetchImports })
+  const daftar = useQuery({ queryKey: ['impor-daftar'], queryFn: ({ signal }) => fetchImports(signal), retry: false })
   const [target, setTarget] = useState<BatchImpor | null>(null)
   const [pesan, setPesan] = useState<string | null>(null)
   const [galat, setGalat] = useState<string | null>(null)
@@ -41,7 +41,14 @@ export function ImporDaftar() {
     <div className="impor-card">
       <h2 className="impor-judul">Riwayat impor</h2>
       {daftar.isPending && <p className="impor-muted">Memuat daftar impor…</p>}
-      {daftar.isError && <p role="alert" className="panel-error">{(daftar.error as Error).message}</p>}
+      {daftar.isError && (
+        <div role="alert" className="panel-error">
+          <p>{(daftar.error as Error).message}</p>
+          <button type="button" className="impor-btn" onClick={() => daftar.refetch()} disabled={daftar.isFetching}>
+            {daftar.isFetching ? 'Memuat…' : 'Coba lagi'}
+          </button>
+        </div>
+      )}
       {daftar.data && daftar.data.length === 0 && <p className="impor-muted">Belum ada impor.</p>}
       {daftar.data && daftar.data.length > 0 && (
         <div className="impor-tabel-wrap">

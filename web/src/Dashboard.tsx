@@ -92,6 +92,11 @@ export function DashboardPage() {
   const totalSr = fitur.find((f) => f.feature_type === 'sr')?.jumlah ?? 0
   const totalKm = agregat.pipa.reduce((sum, p) => sum + p.km, 0)
   const bisaSr = sumber.some((d) => d.bisa_melihat_sr)
+  // KPI hanya boleh tampil sebagai angka setelah data tiba; sebelum itu skeleton.
+  const memuat =
+    me.isPending ||
+    networks.isPending ||
+    (unitId === null ? semuaUnit.some((q) => q.isPending) : satuUnit.isPending)
   const bisaKelengkapan = me.data?.role === 'editor' || me.data?.role === 'admin'
   const judul = unitId === null ? 'Semua unit SPAM' : (satuUnit.data?.jaringan ?? '')
 
@@ -114,7 +119,7 @@ export function DashboardPage() {
             <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{(satuUnit.error as Error).message}</p>
           )}
 
-          <SectionCards totalFitur={totalFitur} totalKm={totalKm} jenis={fitur.length} bisaSr={bisaSr} totalSr={totalSr} />
+          <SectionCards memuat={memuat && sumber.length === 0} totalFitur={totalFitur} totalKm={totalKm} jenis={fitur.length} bisaSr={bisaSr} totalSr={totalSr} />
 
           <div className="grid gap-4 lg:grid-cols-3">
             <div className="min-w-0 lg:col-span-2">

@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { Geometry } from 'geojson'
 import type { Bbox, FeatureType, PipeFeature, PipeFunction } from './types'
 import type { DesaProps } from './cakupanApi'
-import { ASET_LABEL } from './asetStyle'
+import { ASET_BARU, ASET_LABEL } from './asetStyle'
 
 export const LAYER_LABELS: Record<Exclude<FeatureType, 'pipa'>, string> = {
   tapping: 'Tapping pipa',
@@ -21,7 +21,9 @@ export const PIPE_LABELS: Record<PipeFunction, string> = {
 
 // Semua layer aktif. Sambungan rumah (sr) hanya ikut diminta untuk editor dan admin (lihat App).
 // Tapping dan mata air bukan data pelanggan, jadi tampil untuk semua pengunjung seperti valve dan reservoir.
-export const DEFAULT_LAYERS: FeatureType[] = ['tapping', 'mata_air', 'valve', 'reservoir', 'bronkaptering', 'sr']
+// Semua jenis ikut diminta, termasuk aset baru (intake, pompa, dst.), supaya hitungan fitur
+// di peta memakai definisi yang sama dengan dashboard yang menghitung semua jenis.
+export const DEFAULT_LAYERS: FeatureType[] = ['tapping', 'mata_air', 'valve', 'reservoir', 'bronkaptering', 'sr', ...ASET_BARU]
 export const DEFAULT_PIPE_FUNCTIONS: PipeFunction[] = ['transmisi', 'distribusi']
 
 /**

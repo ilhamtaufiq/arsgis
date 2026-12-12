@@ -3,6 +3,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 const nf = (n: number, digits = 0) => n.toLocaleString('id-ID', { maximumFractionDigits: digits })
 
 type Props = {
+  /** True selama data dashboard belum tiba: tampilkan skeleton, bukan angka 0. */
+  memuat?: boolean
   totalFitur: number
   totalKm: number
   jenis: number
@@ -11,7 +13,24 @@ type Props = {
 }
 
 /** Empat kartu ringkasan, data dari endpoint dashboard. */
-export function SectionCards({ totalFitur, totalKm, jenis, bisaSr, totalSr }: Props) {
+export function SectionCards({ memuat = false, totalFitur, totalKm, jenis, bisaSr, totalSr }: Props) {
+  if (memuat) {
+    return (
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" role="status" aria-label="Memuat ringkasan dashboard">
+        {['Total fitur', 'Panjang pipa', 'Sambungan rumah', 'Jenis fitur'].map((label) => (
+          <Card key={label} aria-hidden="true">
+            <CardHeader>
+              <CardDescription>{label}</CardDescription>
+              <div className="h-9 w-24 animate-pulse rounded-md bg-muted" />
+            </CardHeader>
+            <CardContent>
+              <div className="h-4 w-32 animate-pulse rounded bg-muted" />
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    )
+  }
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Card>
@@ -19,7 +38,7 @@ export function SectionCards({ totalFitur, totalKm, jenis, bisaSr, totalSr }: Pr
           <CardDescription>Total fitur</CardDescription>
           <CardTitle className="text-3xl tabular-nums">{nf(totalFitur)}</CardTitle>
         </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">Tersebar di {jenis} jenis</CardContent>
+        <CardContent className="text-sm text-muted-foreground">Semua jenis fitur, tersebar di {jenis} jenis</CardContent>
       </Card>
       <Card>
         <CardHeader>

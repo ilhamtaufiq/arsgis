@@ -89,9 +89,15 @@ export async function batalkanImport(id: number): Promise<number> {
   return body.data.dibatalkan
 }
 
-/** Daftar batch impor untuk editor dan admin, terbaru di atas. */
-export async function fetchImports(): Promise<BatchImpor[]> {
-  const res = await fetch('/api/v1/imports')
+/** Daftar batch impor untuk editor dan admin, terbaru di atas. Batas 15 detik supaya UI tidak menggantung. */
+export async function fetchImports(signal?: AbortSignal): Promise<BatchImpor[]> {
+  const batas = AbortSignal.timeout(15_000)
+  const res = await fetch('/api/v1/imports', {
+    signal: signal ? AbortSignal.any([signal, batas]) : batas,
+  }).catch((err: unknown) => {
+    if (batas.aborted) throw new Error('Daftar impor tidak menjawab dalam 15 detik. Periksa koneksi lalu coba lagi.')
+    throw err
+  })
   if (!res.ok) throw await galat(res, 'Daftar impor gagal dimuat')
   const body = (await res.json()) as { data: BatchImpor[] }
   return body.data

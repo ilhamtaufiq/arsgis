@@ -35,8 +35,9 @@
 .stage .brand span { color: var(--map-text-muted); }
 
 /* Pencarian: lebar tetap, tidak lagi melebar seperti dynamic island */
+/* z-index: dropdown hasil harus di atas baris chip layer di bawahnya (chip adalah sibling sesudahnya). */
 .stage .island,
-.stage .island.is-open { width: var(--map-search-width); }
+.stage .island.is-open { width: var(--map-search-width); z-index: 2; }
 .stage .island-bar {
   height: var(--map-search-height);
   padding: 0 6px 0 12px;
@@ -74,6 +75,8 @@
 
 /* Baris chip layer cepat */
 .chip-row {
+  position: relative;
+  z-index: 1;
   display: flex;
   gap: 8px;
   max-width: min(100%, 560px);
@@ -157,6 +160,25 @@
 .stage .info { bottom: calc(var(--map-edge) + var(--map-round) + 16px); }
 .stage .legend { bottom: calc(var(--map-edge) + var(--map-round) + 16px); }
 .stage.has-panel .legend { left: calc(var(--map-panel-width) + 16px); }
+/* Dua legenda kiri-bawah disusun bertumpuk dalam satu kolom, jadi membuka "Jenis fitur"
+   mendorong legenda cakupan ke atas, bukan menimpanya. */
+.stage .legend-stack {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-height: calc(100% - 32px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.stage .legend-stack::-webkit-scrollbar { display: none; }
+.stage.has-panel .legend-stack { left: calc(var(--map-panel-width) + 16px); }
+.stage .legend-stack .legend,
+.stage .legend-stack .feature-legend { position: static; }
 
 /* Ponsel (di bawah 768 px): kontrol memakai target sentuh 44 px. Panel dan kartu info menjadi lembar bawah (tools.css).
    Kolom atas dan kontrol bawah tetap di tempatnya dan membungkus, tanpa scroll horizontal. */
@@ -196,4 +218,5 @@
     padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   }
   .stage.has-panel .legend { left: 12px; }
+  .stage .legend-stack, .stage.has-panel .legend-stack { left: 12px; bottom: 12px; }
 }
