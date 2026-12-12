@@ -825,6 +825,18 @@ pub struct DesaRefInput {
     pub unit_count: i64,
 }
 
+/// Capaian existing satu tahun untuk satu unit (tabular, tanpa koordinat).
+#[derive(Debug, Clone)]
+pub struct CapaianTahunRefInput {
+    pub tahun: i64,
+    pub sr: i64,
+    pub kk: i64,
+    pub jiwa: i64,
+    pub bjp_kk: i64,
+    pub anggaran: Option<i64>,
+    pub sumber: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct UnitRefInput {
     pub id: i64,
@@ -837,6 +849,13 @@ pub struct UnitRefInput {
     pub kk: i64,
     pub jiwa: i64,
     pub bjp_kk: i64,
+    /// Data existing SPM; None/kosong bila APIAMIS belum mengirim fieldnya.
+    pub anggaran_total: Option<i64>,
+    pub status: Option<String>,
+    pub tahun_dibangun: Option<i64>,
+    pub lokasi: Option<String>,
+    pub lokasi_detail: Option<String>,
+    pub capaian_per_tahun: Vec<CapaianTahunRefInput>,
 }
 
 #[derive(Debug, Clone)]
@@ -985,12 +1004,15 @@ impl Store {
                     continue;
                 }
                 sqlx::query(
-                    "INSERT INTO ref_unit_spam (id, desa_id, nama, sistem_layanan, sumber_dana, is_simspam, sr, kk, jiwa, bjp_kk, aktif, synced_at) \
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, now()) \
+                    "INSERT INTO ref_unit_spam (id, desa_id, nama, sistem_layanan, sumber_dana, is_simspam, sr, kk, jiwa, bjp_kk, \
+                                                anggaran_total, status, tahun_dibangun, lokasi, lokasi_detail, aktif, synced_at) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, true, now()) \
                      ON CONFLICT (id) DO UPDATE SET desa_id = EXCLUDED.desa_id, nama = EXCLUDED.nama, \
                        sistem_layanan = EXCLUDED.sistem_layanan, sumber_dana = EXCLUDED.sumber_dana, \
                        is_simspam = EXCLUDED.is_simspam, sr = EXCLUDED.sr, kk = EXCLUDED.kk, jiwa = EXCLUDED.jiwa, \
-                       bjp_kk = EXCLUDED.bjp_kk, aktif = true, synced_at = now()",
+                       bjp_kk = EXCLUDED.bjp_kk, anggaran_total = EXCLUDED.anggaran_total, status = EXCLUDED.status, \
+                       tahun_dibangun = EXCLUDED.tahun_dibangun, lokasi = EXCLUDED.lokasi, \
+                       lokasi_detail = EXCLUDED.lokasi_detail, aktif = true, synced_at = now()",
                 )
                 .bind(u.id)
                 .bind(u.desa_id)
@@ -1002,8 +1024,38 @@ impl Store {
                 .bind(u.kk as i32)
                 .bind(u.jiwa as i32)
                 .bind(u.bjp_kk as i32)
+                .bind(u.anggaran_total)
+                .bind(&u.status)
+                .bind(u.tahun_dibangun.and_then(|t| i16::try_from(t).ok()))
+                .bind(&u.lokasi)
+                .bind(&u.lokasi_detail)
                 .execute(&mut *tx)
                 .await?;
+                // Capaian per tahun ditulis ulang penuh per unit, sama seperti Pokmas per desa.
+                sqlx::query("DELETE FROM ref_unit_capaian_tahun WHERE unit_id = $1")
+                    .bind(u.id)
+                    .execute(&mut *tx)
+                    .await?;
+                for c in &u.capaian_per_tahun {
+                    let Ok(tahun) = i16::try_from(c.tahun) else { continue };
+                    sqlx::query(
+                        "INSERT INTO ref_unit_capaian_tahun (unit_id, tahun, sr, kk, jiwa, bjp_kk, anggaran, sumber) \
+                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+                         ON CONFLICT (unit_id, tahun) DO UPDATE SET sr = EXCLUDED.sr, kk = EXCLUDED.kk, \
+                           jiwa = EXCLUDED.jiwa, bjp_kk = EXCLUDED.bjp_kk, anggaran = EXCLUDED.anggaran, \
+                           sumber = EXCLUDED.sumber",
+                    )
+                    .bind(u.id)
+                    .bind(tahun)
+                    .bind(c.sr as i32)
+                    .bind(c.kk as i32)
+                    .bind(c.jiwa as i32)
+                    .bind(c.bjp_kk as i32)
+                    .bind(c.anggaran)
+                    .bind(&c.sumber)
+                    .execute(&mut *tx)
+                    .await?;
+                }
                 // Setiap unit SPAM punya satu baris di `networks`: tujuan impor dan penanda unit untuk peta.
                 let nama_desa = desa.iter().find(|d| d.id == u.desa_id).map(|d| d.nama.as_str()).unwrap_or("-");
                 let nama_unit = format!("{} · {}", nama_desa, u.nama.as_deref().unwrap_or(&format!("Unit #{}", u.id)));
@@ -1131,9 +1183,13 @@ impl Store {
         };
         let summary = desa_summary_from_row(&row);
 
-        let units = sqlx::query(
-            "SELECT id, nama, sistem_layanan, sumber_dana, is_simspam, sr, kk, jiwa, bjp_kk \
-             FROM ref_unit_spam WHERE desa_id = $1 AND aktif ORDER BY id",
+        let mut units: Vec<UnitDesa> = sqlx::query(
+            "SELECT u.id, u.nama, u.sistem_layanan, u.sumber_dana, u.is_simspam, u.sr, u.kk, u.jiwa, u.bjp_kk, \
+                    u.anggaran_total, u.status, u.tahun_dibangun, u.lokasi, u.lokasi_detail, \
+                    (SELECT COUNT(*) FROM networks n \
+                     JOIN features f ON f.network_id = n.id AND f.deleted_at IS NULL \
+                     WHERE n.unit_spam_id = u.id) AS jumlah_aset_terpetakan \
+             FROM ref_unit_spam u WHERE u.desa_id = $1 AND u.aktif ORDER BY u.id",
         )
         .bind(id)
         .fetch_all(&self.pool)
@@ -1149,8 +1205,40 @@ impl Store {
             kk: r.get::<i32, _>("kk").into(),
             jiwa: r.get::<i32, _>("jiwa").into(),
             bjp_kk: r.get::<i32, _>("bjp_kk").into(),
+            anggaran_total: r.get("anggaran_total"),
+            status: r.get("status"),
+            tahun_dibangun: r.get::<Option<i16>, _>("tahun_dibangun").map(i64::from),
+            lokasi: r.get("lokasi"),
+            lokasi_detail: r.get("lokasi_detail"),
+            capaian_per_tahun: Vec::new(),
+            jumlah_aset_terpetakan: r.get("jumlah_aset_terpetakan"),
         })
         .collect();
+
+        if !units.is_empty() {
+            let unit_ids: Vec<i64> = units.iter().map(|u| u.id).collect();
+            let capaian = sqlx::query(
+                "SELECT unit_id, tahun, sr, kk, jiwa, bjp_kk, anggaran, sumber \
+                 FROM ref_unit_capaian_tahun WHERE unit_id = ANY($1) ORDER BY unit_id, tahun",
+            )
+            .bind(&unit_ids)
+            .fetch_all(&self.pool)
+            .await?;
+            for r in &capaian {
+                let unit_id: i64 = r.get("unit_id");
+                if let Some(u) = units.iter_mut().find(|u| u.id == unit_id) {
+                    u.capaian_per_tahun.push(CapaianTahunDesa {
+                        tahun: r.get::<i16, _>("tahun").into(),
+                        sr: r.get::<i32, _>("sr").into(),
+                        kk: r.get::<i32, _>("kk").into(),
+                        jiwa: r.get::<i32, _>("jiwa").into(),
+                        bjp_kk: r.get::<i32, _>("bjp_kk").into(),
+                        anggaran: r.get("anggaran"),
+                        sumber: r.get("sumber"),
+                    });
+                }
+            }
+        }
 
         let efektif = efektifkan(self.pokmas_sinkron(id).await?, self.pokmas_koreksi(id).await?);
         Ok(Some(DesaDetail { summary, units, pokmas: efektif.pokmas, pokmas_sumber: efektif.sumber }))
@@ -1614,7 +1702,19 @@ mod catalog_tests {
     }
 }
 
-/// Unit SPAM yang melayani satu desa.
+/// Capaian existing satu tahun untuk satu unit, urut tahun menaik.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CapaianTahunDesa {
+    pub tahun: i64,
+    pub sr: i64,
+    pub kk: i64,
+    pub jiwa: i64,
+    pub bjp_kk: i64,
+    pub anggaran: Option<i64>,
+    pub sumber: Option<String>,
+}
+
+/// Unit SPAM yang melayani satu desa. Field existing SPM kosong sampai APIAMIS mengirimnya.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct UnitDesa {
     pub id: i64,
@@ -1626,6 +1726,14 @@ pub struct UnitDesa {
     pub kk: i64,
     pub jiwa: i64,
     pub bjp_kk: i64,
+    pub anggaran_total: Option<i64>,
+    pub status: Option<String>,
+    pub tahun_dibangun: Option<i64>,
+    pub lokasi: Option<String>,
+    pub lokasi_detail: Option<String>,
+    pub capaian_per_tahun: Vec<CapaianTahunDesa>,
+    /// Aset (fitur) yang sudah terpetakan untuk unit ini di arsgis; 0 berarti belum ada geometri sama sekali.
+    pub jumlah_aset_terpetakan: i64,
 }
 
 /// Pokmas satu desa. Nama pengurus (`kepala`, `bendahara`, `sekretaris`) hanya diisi untuk pengguna berhak.

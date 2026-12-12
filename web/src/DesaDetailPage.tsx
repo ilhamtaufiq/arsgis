@@ -1,7 +1,8 @@
 import './preflight.css'
-import { formatPersen } from './format'
+import { formatPersen, formatRupiah } from './format'
+import { badgeGapUnit, barPersen, cakupanRendah, existingKosong, srTerbesar, urutCapaian } from './spmExisting'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type ChangeEvent } from 'react'
+import { Fragment, useState, type ChangeEvent } from 'react'
 import { fetchMe, type Role } from './api'
 import { AuthPanel } from './Auth'
 import {
@@ -12,6 +13,7 @@ import {
   type IsianPokmas,
   type PokmasEfektif,
   type SumberPokmas,
+  type UnitDesa,
 } from './desaDetailApi'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
 import { Badge } from '@/components/ui/badge'
@@ -50,7 +52,12 @@ export function DesaDetailPage({ id }: { id: number }) {
         <div className="grid gap-4">
           <Card>
             <CardHeader>
-              <CardTitle className="text-2xl">{d.summary.nama}</CardTitle>
+              <CardTitle className="flex flex-wrap items-center gap-2 text-2xl">
+                {d.summary.nama}
+                {cakupanRendah(d.summary.cakupan_persen) && (
+                  <Badge variant="destructive">Cakupan rendah — prioritas</Badge>
+                )}
+              </CardTitle>
               <CardDescription>
                 Kecamatan {d.summary.kecamatan}
                 {d.summary.kode_bps ? ` · kode BPS ${d.summary.kode_bps}` : ''}
@@ -71,7 +78,9 @@ export function DesaDetailPage({ id }: { id: number }) {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Unit SPAM</CardTitle>
-              <CardDescription>{d.units.length} unit aktif di desa ini</CardDescription>
+              <CardDescription>
+                {d.units.length} unit aktif di desa ini · data existing (anggaran &amp; capaian per tahun) dari Arumanis
+              </CardDescription>
             </CardHeader>
             <CardContent>
               {d.units.length === 0 ? (
@@ -84,6 +93,9 @@ export function DesaDetailPage({ id }: { id: number }) {
                         <TableHead>Nama unit</TableHead>
                         <TableHead>Sistem layanan</TableHead>
                         <TableHead>Sumber dana</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead className="text-right">Tahun dibangun</TableHead>
+                        <TableHead className="text-right">Anggaran total</TableHead>
                         <TableHead className="text-right">SR</TableHead>
                         <TableHead className="text-right">KK</TableHead>
                         <TableHead className="text-right">Jiwa</TableHead>
@@ -92,18 +104,31 @@ export function DesaDetailPage({ id }: { id: number }) {
                     </TableHeader>
                     <TableBody>
                       {d.units.map((u) => (
-                        <TableRow key={u.id}>
-                          <TableCell className="font-medium">
-                            {u.nama ?? `Unit #${u.id}`}
-                            {u.is_simspam && <Badge variant="secondary" className="ml-2">SIMSPAM</Badge>}
-                          </TableCell>
-                          <TableCell>{u.sistem_layanan ?? '–'}</TableCell>
-                          <TableCell>{u.sumber_dana ?? '–'}</TableCell>
-                          <TableCell className="text-right tabular-nums">{nf(u.sr)}</TableCell>
-                          <TableCell className="text-right tabular-nums">{nf(u.kk)}</TableCell>
-                          <TableCell className="text-right tabular-nums">{nf(u.jiwa)}</TableCell>
-                          <TableCell className="text-right tabular-nums">{nf(u.bjp_kk)}</TableCell>
-                        </TableRow>
+                        <Fragment key={u.id}>
+                          <TableRow>
+                            <TableCell className="font-medium">
+                              {u.nama ?? `Unit #${u.id}`}
+                              {u.is_simspam && <Badge variant="secondary" className="ml-2">SIMSPAM</Badge>}
+                              {badgeGapUnit(u).map((label) => (
+                                <Badge key={label} variant="outline" className="ml-2">{label}</Badge>
+                              ))}
+                            </TableCell>
+                            <TableCell>{u.sistem_layanan ?? '–'}</TableCell>
+                            <TableCell>{u.sumber_dana ?? '–'}</TableCell>
+                            <TableCell>{u.status ?? '–'}</TableCell>
+                            <TableCell className="text-right tabular-nums">{u.tahun_dibangun ?? '–'}</TableCell>
+                            <TableCell className="text-right tabular-nums">{formatRupiah(u.anggaran_total)}</TableCell>
+                            <TableCell className="text-right tabular-nums">{nf(u.sr)}</TableCell>
+                            <TableCell className="text-right tabular-nums">{nf(u.kk)}</TableCell>
+                            <TableCell className="text-right tabular-nums">{nf(u.jiwa)}</TableCell>
+                            <TableCell className="text-right tabular-nums">{nf(u.bjp_kk)}</TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell colSpan={10} className="bg-muted/20">
+                              <UnitExisting u={u} />
+                            </TableCell>
+                          </TableRow>
+                        </Fragment>
                       ))}
                     </TableBody>
                   </Table>
@@ -113,6 +138,45 @@ export function DesaDetailPage({ id }: { id: number }) {
           </Card>
 
           <PokmasCard id={id} role={role} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Data existing satu unit: lokasi teks dan tren capaian per tahun. Tanpa koordinat — tidak ada titik yang dikarang. */
+function UnitExisting({ u }: { u: UnitDesa }) {
+  if (existingKosong(u)) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        Data existing (anggaran, status, capaian per tahun) belum tersedia dari Arumanis untuk unit ini.
+      </p>
+    )
+  }
+  const capaian = urutCapaian(u.capaian_per_tahun)
+  const maks = srTerbesar(capaian)
+  const lokasi = [u.lokasi, u.lokasi_detail].filter(Boolean).join(' · ')
+  return (
+    <div className="grid gap-2">
+      {lokasi && <p className="text-xs text-muted-foreground">Lokasi: {lokasi}</p>}
+      {capaian.length === 0 ? (
+        <p className="text-xs text-muted-foreground">Capaian per tahun belum tersedia untuk unit ini.</p>
+      ) : (
+        <div className="grid gap-1">
+          <p className="text-xs font-medium">Capaian per tahun (bar = SR)</p>
+          {capaian.map((c, i) => (
+            <div key={`${c.tahun}-${i}`} className="grid grid-cols-[3rem_1fr_auto] items-center gap-2 text-xs">
+              <span className="tabular-nums">{c.tahun}</span>
+              <span className="h-2 overflow-hidden rounded bg-muted" aria-hidden="true">
+                <span className="block h-full bg-primary" style={{ width: `${barPersen(c.sr, maks)}%` }} />
+              </span>
+              <span className="tabular-nums text-muted-foreground">
+                SR {nf(c.sr)} · KK {nf(c.kk)} · jiwa {nf(c.jiwa)} · BJP {nf(c.bjp_kk)}
+                {c.anggaran !== null ? ` · ${formatRupiah(c.anggaran)}` : ''}
+                {c.sumber ? ` · ${c.sumber}` : ''}
+              </span>
+            </div>
+          ))}
         </div>
       )}
     </div>
