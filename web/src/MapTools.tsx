@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { useQuery } from '@tanstack/react-query'
 import { canSeeCustomerData, fetchMe } from './api'
 import { geometriUntuk, JENIS_SEMUA, LABEL_JENIS } from './asetForm'
-import { ChevronDown, Download, FilePlus2, Layers, Minus, Pencil, Pentagon, Ruler, Search, SquareDashed, X } from 'lucide-react'
+import { ChevronDown, Download, FilePlus2, Layers, MapPin, Minus, Pencil, Pentagon, Ruler, Search, SquareDashed, X } from 'lucide-react'
 import { fetchCatalog, filterLayers, kindBadge, type CatalogLayer, type LayerFilter } from './catalogApi'
 import { clearDrawn, downloadDrawn } from './drawing'
 import { useMapStore } from './store'
@@ -17,9 +17,20 @@ import './aset.css'
 export function ToolButtons() {
   const panel = useMapStore((s) => s.panel)
   const setPanel = useMapStore((s) => s.setPanel)
+  const cekTitikAktif = useMapStore((s) => s.cekTitikAktif)
+  const setCekTitikAktif = useMapStore((s) => s.setCekTitikAktif)
   const bolehEdit = useBolehEdit()
   return (
     <>
+      <button
+        type="button"
+        className="round berlabel"
+        title="Cek titik layanan: klik titik di peta"
+        aria-pressed={cekTitikAktif}
+        onClick={() => setCekTitikAktif(!cekTitikAktif)}
+      >
+        <MapPin size={18} aria-hidden="true" /> Cek titik
+      </button>
       <button type="button" className="round berlabel" title="Lapisan peta" aria-pressed={panel === 'layer'} onClick={() => setPanel('layer')}>
         <Layers size={18} aria-hidden="true" /> Lapisan
       </button>

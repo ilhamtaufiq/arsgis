@@ -638,6 +638,29 @@ async fn admin_list_imports(State(state): State<AppState>, _: Admin) -> Result<J
     Ok(Json(json!({ "data": imports })))
 }
 
+#[derive(Deserialize)]
+struct CekTitikParams {
+    lat: f64,
+    lng: f64,
+}
+
+/// Cek titik layanan: desa titik itu, unit SPAM-nya, dan aset terpetakan terdekat.
+/// Sama seperti data peta lain: publik untuk jaringan, sambungan rumah hanya
+/// untuk peran yang boleh membaca data pelanggan. Statusnya indikasi jarak ke
+/// jaringan terpetakan, bukan vonis terlayani.
+async fn cek_titik(
+    State(state): State<AppState>,
+    MaybeUser(user): MaybeUser,
+    Query(params): Query<CekTitikParams>,
+) -> Result<Json<Value>, ApiError> {
+    if !(-90.0..=90.0).contains(&params.lat) || !(-180.0..=180.0).contains(&params.lng) {
+        return Err(bad_request("lat harus -90..90 dan lng harus -180..180"));
+    }
+    let sertakan_sr = user.as_ref().is_some_and(|u| u.role.can_read(FeatureType::Sr));
+    let hasil = state.store.cek_titik(params.lat, params.lng, sertakan_sr).await?;
+    Ok(Json(json!({ "data": hasil })))
+}
+
 /// Daftar desa dengan capaian SPM (publik, tanpa nama pengurus Pokmas).
 async fn list_desa(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let desa = state.store.list_desa().await?;
@@ -917,6 +940,7 @@ fn router(state: AppState, web_dist: PathBuf, basemap_dir: PathBuf) -> Router {
         .route("/api/v1/admin/imports", get(admin_list_imports))
         .route("/api/v1/admin/sync", post(admin_sync))
         .route("/api/v1/admin/sync-runs", get(admin_sync_runs))
+        .route("/api/v1/cek-titik", get(cek_titik))
         .route("/api/v1/desa", get(list_desa))
         .route("/api/v1/desa/geojson", get(desa_geojson))
         .route("/api/v1/desa/{id}", get(desa_detail))

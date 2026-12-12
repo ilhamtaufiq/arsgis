@@ -23,6 +23,8 @@ pub use pokmas::{
 };
 
 mod cakupan;
+mod cek_titik;
+pub use cek_titik::{AsetTerdekat, CekTitik, DesaTitik, UnitTitik};
 pub use cakupan::{CakupanDesa, DusunCakupan, DusunRow, DusunTulis, SetDusunHasil};
 
 mod pelanggan;
