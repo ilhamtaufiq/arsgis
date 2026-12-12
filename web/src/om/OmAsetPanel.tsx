@@ -4,6 +4,7 @@ import { fetchMe } from '../api'
 import { toastGalat, toastSukses } from '../components/shared/toast'
 
 import {
+  buatGangguan,
   catatJadwalSelesai,
   omAset,
   simpanRehab,
@@ -25,7 +26,7 @@ import {
 } from './omLogic'
 import './om.css'
 
-type Props = { featureId: number; kondisi: string | null; bisaCatat?: boolean }
+type Props = { featureId: number; networkId: number; kondisi: string | null; bisaCatat?: boolean }
 
 const JENIS_PERAWATAN = ['pembersihan_bak', 'cek_valve', 'kalibrasi_meter', 'lainnya'] as const
 
@@ -36,7 +37,7 @@ function hariIniWib(): string {
 
 /** Bagian O&M di panel detail aset: rehabilitasi, perbaikan, jadwal perawatan, laporan, dan riwayat.
  * Panel ini hanya tampil untuk pengguna yang sudah masuk. Pengunjung tidak meminta data O&M. */
-export function OmAsetPanel({ featureId, kondisi, bisaCatat: bisaCatatProp }: Props) {
+export function OmAsetPanel({ featureId, networkId, kondisi, bisaCatat: bisaCatatProp }: Props) {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
   const sudahMasuk = Boolean(me.data)
   const bisaCatat = bisaCatatProp ?? bolehCatat(me.data?.role)
@@ -58,7 +59,7 @@ export function OmAsetPanel({ featureId, kondisi, bisaCatat: bisaCatatProp }: Pr
           <RehabBagian featureId={featureId} kondisi={kondisi} rehab={om.data.rehab} bisaCatat={bisaCatat} />
           <PerbaikanBagian featureId={featureId} perbaikan={om.data.perbaikan} bisaCatat={bisaCatat} />
           <JadwalBagian featureId={featureId} jadwal={om.data.jadwal} bisaCatat={bisaCatat} />
-          <GangguanBagian gangguan={om.data.gangguan} />
+          <GangguanBagian gangguan={om.data.gangguan} featureId={featureId} networkId={networkId} bisaCatat={bisaCatat} />
           <details className="om-riwayat">
             <summary>Riwayat O&amp;M ({om.data.riwayat.length})</summary>
             {om.data.riwayat.length === 0 && <p className="om-muted">Belum ada riwayat.</p>}
@@ -82,6 +83,7 @@ function useSegarkanOm(featureId: number) {
     qc.invalidateQueries({ queryKey: ['om', 'aset', featureId] })
     qc.invalidateQueries({ queryKey: ['om', 'jatuh-tempo'] })
     qc.invalidateQueries({ queryKey: ['om', 'rehab-prioritas'] })
+    qc.invalidateQueries({ queryKey: ['om', 'gangguan'] })
   }
 }
 
@@ -383,9 +385,48 @@ function JadwalBagian({
 
 function GangguanBagian({
   gangguan,
+  featureId,
+  networkId,
+  bisaCatat,
 }: {
   gangguan: { id: number; jenis: string; status: string; dilaporkan_pada: string }[]
+  featureId: number
+  networkId: number
+  bisaCatat: boolean
 }) {
+  const segarkan = useSegarkanOm(featureId)
+  const [buka, setBuka] = useState(false)
+  const [jenis, setJenis] = useState<keyof typeof LABEL_JENIS_GANGGUAN>('pipa_bocor')
+  const [deskripsi, setDeskripsi] = useState('')
+  const [pelapor, setPelapor] = useState('')
+  const [galat, setGalat] = useState<string | null>(null)
+
+  const simpan = useMutation({
+    mutationFn: () =>
+      buatGangguan({
+        network_id: networkId,
+        feature_id: featureId,
+        jenis,
+        deskripsi: deskripsi.trim(),
+        pelapor: pelapor.trim() || undefined,
+      }),
+    onSuccess: () => {
+      toastSukses('gangguan.buat')
+      setBuka(false)
+      setDeskripsi('')
+      setPelapor('')
+      segarkan()
+    },
+    onError: (err) => toastGalat(err),
+  })
+
+  function kirim(e: FormEvent) {
+    e.preventDefault()
+    if (!deskripsi.trim()) return setGalat('Deskripsi wajib diisi.')
+    setGalat(null)
+    simpan.mutate()
+  }
+
   return (
     <div className="om-bagian">
       <h4>Laporan gangguan</h4>
@@ -399,6 +440,42 @@ function GangguanBagian({
           </li>
         ))}
       </ul>
+      {bisaCatat && !buka && (
+        <button type="button" onClick={() => setBuka(true)}>
+          Buat laporan gangguan
+        </button>
+      )}
+      {bisaCatat && buka && (
+        <form className="om-form" onSubmit={kirim} aria-label="Buat laporan gangguan untuk aset ini">
+          <label className="om-field">
+            Jenis gangguan
+            <select value={jenis} onChange={(e) => setJenis(e.target.value as keyof typeof LABEL_JENIS_GANGGUAN)}>
+              {(Object.keys(LABEL_JENIS_GANGGUAN) as (keyof typeof LABEL_JENIS_GANGGUAN)[]).map((j) => (
+                <option key={j} value={j}>
+                  {LABEL_JENIS_GANGGUAN[j]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="om-field">
+            Deskripsi
+            <textarea rows={3} value={deskripsi} onChange={(e) => setDeskripsi(e.target.value)} />
+          </label>
+          <label className="om-field">
+            Nama pelapor (opsional)
+            <input value={pelapor} onChange={(e) => setPelapor(e.target.value)} />
+          </label>
+          {galat && <p role="alert" className="om-error">{galat}</p>}
+          <div className="om-baris">
+            <button type="submit" disabled={simpan.isPending}>
+              Kirim laporan
+            </button>
+            <button type="button" onClick={() => setBuka(false)}>
+              Batal
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   )
 }

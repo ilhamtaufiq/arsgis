@@ -20,15 +20,15 @@ export function ToolButtons() {
   const bolehEdit = useBolehEdit()
   return (
     <>
-      <button type="button" className="round" aria-label="Layer peta" title="Layer peta" aria-pressed={panel === 'layer'} onClick={() => setPanel('layer')}>
-        <Layers size={18} aria-hidden="true" />
+      <button type="button" className="round berlabel" title="Layer peta" aria-pressed={panel === 'layer'} onClick={() => setPanel('layer')}>
+        <Layers size={18} aria-hidden="true" /> Layer
       </button>
-      <button type="button" className="round" aria-label="Alat gambar" title="Alat gambar" aria-pressed={panel === 'alat'} onClick={() => setPanel('alat')}>
-        <Pencil size={18} aria-hidden="true" />
+      <button type="button" className="round berlabel" title="Alat gambar" aria-pressed={panel === 'alat'} onClick={() => setPanel('alat')}>
+        <Pencil size={18} aria-hidden="true" /> Gambar
       </button>
       {bolehEdit && (
-        <button type="button" className="round" aria-label="Edit aset" title="Edit aset" aria-pressed={panel === 'edit'} onClick={() => setPanel('edit')}>
-          <FilePlus2 size={18} aria-hidden="true" />
+        <button type="button" className="round berlabel" title="Edit aset" aria-pressed={panel === 'edit'} onClick={() => setPanel('edit')}>
+          <FilePlus2 size={18} aria-hidden="true" /> Edit aset
         </button>
       )}
     </>
@@ -296,7 +296,7 @@ function EditPanel() {
           {geometriUntuk(aktif) === 'Point' ? 'Klik satu titik di peta.' : 'Klik titik-titik jalur di peta, lalu pilih Selesai.'}
         </p>
       )}
-      <Tautan href="/impor" className="tool-btn">Impor data</Tautan>
+      <Tautan href={networkId !== null ? `/impor?unit=${networkId}` : '/impor'} className="tool-btn">Impor data</Tautan>
     </div>
   )
 }

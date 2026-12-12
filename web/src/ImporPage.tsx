@@ -27,7 +27,11 @@ export function ImporPage() {
   const allowed = canSeeCustomerData(me.data ?? null)
   const networks = useQuery({ queryKey: ['networks'], queryFn: fetchNetworks })
   const pekerjaan = useQuery({ queryKey: ['pekerjaan'], queryFn: fetchPekerjaan, enabled: allowed })
-  const [networkId, setNetworkId] = useState<number | null>(null)
+  // Unit dari peta (?unit=<id>) langsung terpilih, supaya konteks tidak hilang saat pindah halaman.
+  const [networkId, setNetworkId] = useState<number | null>(() => {
+    const dariUrl = Number(new URLSearchParams(window.location.search).get('unit'))
+    return Number.isInteger(dariUrl) && dariUrl > 0 ? dariUrl : null
+  })
   const [pekerjaanId, setPekerjaanId] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [titik, setTitik] = useState('sr')
