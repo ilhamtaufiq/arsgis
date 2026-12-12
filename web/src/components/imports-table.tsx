@@ -1,4 +1,5 @@
 import { labelStatusBatch } from '@/importLogic'
+import { formatTanggal } from '../format'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -39,7 +40,7 @@ export function ImportsTable({ rows }: { rows: Item[] }) {
                       {labelStatusBatch(i.status)}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{i.waktu}</TableCell>
+                  <TableCell className="text-muted-foreground">{formatTanggal(i.waktu)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

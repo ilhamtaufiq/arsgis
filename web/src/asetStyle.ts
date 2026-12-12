@@ -17,7 +17,7 @@ export const ASET_LABEL: Record<AsetBaru, string> = {
   bak_penahan_tekanan: 'Bak penahan tekanan',
   menara_air: 'Menara air',
   hidran_umum: 'Hidran umum',
-  intake: 'Intake (sumur/mata air)',
+  intake: 'Bangunan penangkap air (intake)',
   pompa: 'Pompa',
   meter_induk: 'Meter induk',
 }

@@ -6,14 +6,16 @@ export type ItemMenu = {
   id: IdMenu
   judul: string
   href: string
+  /** Penjelasan akronim/istilah, tampil sebagai tooltip. */
+  keterangan?: string
 }
 
 /** Semua item menu, urutan tampil. Hak akses dicek di `menuUntukUser`. */
 export const SEMUA_MENU: readonly ItemMenu[] = [
   { id: 'peta', judul: 'Peta', href: '/peta' },
-  { id: 'dashboard', judul: 'Dashboard', href: '/dashboard' },
+  { id: 'dashboard', judul: 'Dasbor', href: '/dashboard' },
   { id: 'pelanggan', judul: 'Pelanggan', href: '/pelanggan' },
-  { id: 'om', judul: 'O&M', href: '/om' },
+  { id: 'om', judul: 'O&M', href: '/om', keterangan: 'Operasi dan pemeliharaan' },
   { id: 'impor', judul: 'Impor data', href: '/impor' },
   { id: 'admin', judul: 'Admin', href: '/admin' },
 ]

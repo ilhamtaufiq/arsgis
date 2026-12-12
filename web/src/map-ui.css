@@ -220,3 +220,169 @@
   .stage.has-panel .legend { left: 12px; }
   .stage .legend-stack, .stage.has-panel .legend-stack { left: 12px; bottom: 12px; }
 }
+
+/* P1: navigasi utama di peta (kiri atas, di bawah panel bila terbuka digeser) */
+.stage .peta-nav {
+  position: absolute;
+  top: var(--map-edge);
+  left: var(--map-edge);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: var(--map-float);
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-lg);
+  box-shadow: var(--map-shadow-float);
+  -webkit-backdrop-filter: blur(var(--map-float-blur));
+  backdrop-filter: blur(var(--map-float-blur));
+}
+.stage.has-panel .peta-nav { left: calc(var(--map-panel-width) + 16px); }
+.stage .peta-nav a {
+  padding: 6px 12px;
+  border-radius: var(--map-radius-md);
+  color: var(--map-text);
+  font-size: var(--map-text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.stage .peta-nav a:hover { background: var(--map-accent-soft); }
+.stage .peta-nav a[aria-current="page"] { background: var(--map-accent-strong); color: var(--map-on-accent); }
+.stage .peta-nav a:focus-visible { outline: 2px solid var(--map-accent); outline-offset: 2px; }
+
+/* P1: tombol kontrol peta di kanan, di atas zoom */
+.stage .peta-kontrol {
+  position: absolute;
+  right: var(--map-edge);
+  bottom: calc(var(--map-edge) + 64px);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.stage .peta-kontrol button {
+  width: var(--map-round);
+  height: var(--map-round);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--map-border);
+  border-radius: 50%;
+  background: var(--map-float);
+  color: var(--map-text);
+  box-shadow: var(--map-shadow-float);
+  cursor: pointer;
+}
+.stage .peta-kontrol button:hover { border-color: var(--map-accent-strong); }
+.stage .peta-kontrol button:focus-visible { outline: 2px solid var(--map-accent); outline-offset: 2px; }
+
+/* P1: tombol alat berlabel teks, tidak lagi ikon-saja */
+.stage .round.berlabel {
+  width: auto;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: var(--map-text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* P1: combobox unit di kapsul brand; label disembunyikan visual (tetap untuk pembaca layar) */
+.stage .unit-combo { min-width: min(320px, 62vw); }
+.stage .unit-combo .combo > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.stage .unit-combo .combo-box input { min-height: 36px; border-radius: var(--map-radius-pill); }
+.stage .unit-combo .combo-list { z-index: 30; }
+
+/* P1: kepala grup hasil pencarian federasi */
+.stage .island-grup {
+  padding: 8px 10px 2px;
+  font-size: var(--map-text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--map-text-muted);
+}
+
+/* P1: penanda kelompok titik */
+.klaster-titik {
+  background: transparent;
+  border: 0;
+}
+.klaster-titik span {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--map-accent-strong, #c2461f);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+
+@media (max-width: 767px) {
+  .stage .peta-nav { flex-direction: row; max-width: calc(100% - 24px); overflow-x: auto; scrollbar-width: none; }
+  .stage.has-panel .peta-nav { left: var(--map-edge); }
+  .stage .peta-nav a { min-height: 44px; display: inline-flex; align-items: center; }
+  .stage .peta-kontrol { bottom: calc(var(--map-edge) + var(--map-round) + 76px); }
+  .stage .peta-kontrol button { width: 44px; height: 44px; }
+  .stage .unit-combo .combo-box input { min-height: 44px; font-size: 16px; }
+}
+
+/* P2: kontras & target sentuh. Teks kecil legenda/tooltip diperbesar dan digelapkan;
+   semua tombol peta minimal 44px di semua ukuran layar, bukan hanya ponsel. */
+.stage { --map-round: 44px; --map-chip-height: 36px; --map-search-height: 44px; }
+.stage .legend { font-size: 13px; }
+.stage .legend li { color: #1f2933; }
+.stage .legend .swatch { width: 20px; height: 14px; border: 1.5px solid #7c2d12; }
+/* Pola arsir swatch kelas SPM: pembeda selain warna, sejalan pola garis batas poligon. */
+.stage .legend .swatch.pola-titik { background-image: radial-gradient(#7c2d12 1px, transparent 1.4px); background-size: 5px 5px; }
+.stage .legend .swatch.pola-titik-renggang { background-image: radial-gradient(#6b7280 1px, transparent 1.4px); background-size: 8px 8px; }
+.stage .legend .swatch.pola-garis-putus { background-image: repeating-linear-gradient(45deg, rgba(124,45,18,.55) 0 2px, transparent 2px 7px); }
+.stage .legend .swatch.pola-garis-panjang { background-image: repeating-linear-gradient(45deg, rgba(124,45,18,.75) 0 3px, transparent 3px 6px); }
+.stage .legend .swatch.pola-penuh { background-image: none; }
+.leaflet-tooltip { font-size: 13px; color: #1f2933; background: rgba(255,255,255,.96); border-color: #9ca3af; }
+.leaflet-control-zoom a { width: 44px !important; height: 44px !important; line-height: 44px !important; }
+.stage .island-clear { width: 32px; height: 32px; }
+.stage .info-head button { min-width: 44px; min-height: 44px; }
+.stage .info-kosong { margin: 8px 0 0; font-size: 13px; color: #374151; }
+.tool-btn:disabled { opacity: 1; background: #e5e7eb; border-color: #d1d5db; color: #6b7280; box-shadow: none; }
+.tool-btn.bahaya { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+
+/* P2: menu overflow aksi aset (Hapus tidak lagi sejajar Ubah/Pindah) */
+.aset-overflow { position: relative; display: inline-flex; }
+.aset-overflow-menu {
+  position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 20;
+  min-width: 160px; padding: 4px; background: #fff; border: 1px solid #e3e6ea;
+  border-radius: 12px; box-shadow: 0 8px 24px rgba(15,23,42,.18);
+}
+.aset-overflow-menu .aset-hapus {
+  width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px;
+  background: transparent; color: #b91c1c; font: inherit; text-align: left; cursor: pointer;
+}
+.aset-overflow-menu .aset-hapus:hover { background: #fef2f2; }
+
+
+/* P2 ≤768px: pencarian bisa dilipat (lebar penuh saat fokus, ringkas saat idle),
+   toolbar tidak terpotong, legenda ringkas di atas toolbar. */
+@media (max-width: 767px) {
+  .stage .island { width: min(320px, 100%); }
+  .stage .island.is-open { width: 100%; }
+  .stage .toolbar { flex-wrap: nowrap; overflow-x: auto; max-width: calc(100% - 16px); padding: 4px 2px; }
+  .stage .round.berlabel { min-height: 44px; }
+  .stage .legend-stack { bottom: calc(var(--map-edge) + 56px); max-width: calc(100% - 24px); }
+  .stage .brand { max-width: calc(100% - 24px); }
+  .stage .unit-combo { min-width: 0; flex: 1; }
+}

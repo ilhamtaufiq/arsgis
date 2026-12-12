@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { formatKm } from './format'
 
 type Status = 'lengkap' | 'selisih_sr' | 'belum_dipetakan' | 'tanpa_batas'
 
@@ -44,8 +45,14 @@ const STATUS: Record<Status, { label: string; variant: 'default' | 'secondary' |
 const nf = (n: number, d = 0) => n.toLocaleString('id-ID', { maximumFractionDigits: d })
 
 /** Kelengkapan data per desa untuk editor dan admin: SR tercatat dibanding SR di peta. */
+type KolomSort = 'nama' | 'kecamatan' | 'sr_tercatat' | 'sr_peta' | 'pipa_km' | 'unit_count'
+const PER_HALAMAN = 25
+
 export function KelengkapanCard() {
   const [status, setStatus] = useState<'semua' | Status>('semua')
+  const [cari, setCari] = useState('')
+  const [sort, setSort] = useState<{ kolom: KolomSort; naik: boolean }>({ kolom: 'nama', naik: true })
+  const [halaman, setHalaman] = useState(1)
   const data = useQuery({
     queryKey: ['kelengkapan'],
     queryFn: async (): Promise<Data> => {
@@ -56,9 +63,35 @@ export function KelengkapanCard() {
     staleTime: 60_000,
   })
 
-  const rows = useMemo(
-    () => (data.data?.data ?? []).filter((r) => status === 'semua' || r.status === status),
-    [data.data, status],
+  const rows = useMemo(() => {
+    const q = cari.trim().toLowerCase()
+    const terfilter = (data.data?.data ?? []).filter(
+      (r) =>
+        (status === 'semua' || r.status === status) &&
+        (q === '' || r.nama.toLowerCase().includes(q) || r.kecamatan.toLowerCase().includes(q)),
+    )
+    const arah = sort.naik ? 1 : -1
+    return [...terfilter].sort((a, b) => {
+      const va = a[sort.kolom]
+      const vb = b[sort.kolom]
+      return (typeof va === 'string' ? va.localeCompare(vb as string, 'id') : (va as number) - (vb as number)) * arah
+    })
+  }, [data.data, status, cari, sort])
+  const totalHalaman = Math.max(1, Math.ceil(rows.length / PER_HALAMAN))
+  useEffect(() => setHalaman(1), [status, cari])
+  useEffect(() => {
+    if (halaman > totalHalaman) setHalaman(totalHalaman)
+  }, [halaman, totalHalaman])
+  const halamanRows = rows.slice((halaman - 1) * PER_HALAMAN, halaman * PER_HALAMAN)
+  const toggleSort = (kolom: KolomSort) =>
+    setSort((s) => (s.kolom === kolom ? { kolom, naik: !s.naik } : { kolom, naik: true }))
+  const kepalaSort = (kolom: KolomSort, label: string, kanan = false) => (
+    <TableHead className={kanan ? 'text-right' : undefined} aria-sort={sort.kolom === kolom ? (sort.naik ? 'ascending' : 'descending') : undefined}>
+      <button type="button" className="font-medium hover:underline" onClick={() => toggleSort(kolom)}>
+        {label}
+        {sort.kolom === kolom ? (sort.naik ? ' ↑' : ' ↓') : ''}
+      </button>
+    </TableHead>
   )
   const ring = data.data?.ringkasan
 
@@ -68,9 +101,18 @@ export function KelengkapanCard() {
         <div className="grid gap-1">
           <CardTitle className="text-base">Kelengkapan data per desa</CardTitle>
           <CardDescription>
-            Membandingkan SR tercatat di Arumanis dengan SR yang sudah dipetakan di arsgis.
+            Membandingkan SR (sambungan rumah) tercatat di Arumanis dengan SR yang sudah dipetakan di arsgis.
           </CardDescription>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            value={cari}
+            onChange={(e) => setCari(e.target.value)}
+            placeholder="Cari desa atau kecamatan…"
+            aria-label="Cari desa atau kecamatan"
+            className="h-9 w-56 rounded-md border bg-transparent px-3 text-sm"
+          />
         <Select value={status} onValueChange={(v) => setStatus(v as 'semua' | Status)}>
           <SelectTrigger size="sm" className="w-44" aria-label="Filter status">
             <SelectValue />
@@ -84,6 +126,7 @@ export function KelengkapanCard() {
             ))}
           </SelectContent>
         </Select>
+        </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {data.isError && <p className="text-sm text-red-700">{(data.error as Error).message}</p>}
@@ -99,7 +142,7 @@ export function KelengkapanCard() {
             <div className="rounded-xl border p-3 sm:col-span-4 text-sm text-muted-foreground">
               SR tercatat <strong className="text-foreground">{nf(ring.sr_tercatat)}</strong> · SR di peta{' '}
               <strong className="text-foreground">{nf(ring.sr_peta)}</strong> · pipa{' '}
-              <strong className="text-foreground">{nf(ring.pipa_km, 2)} km</strong> · desa tanpa profil Pokmas{' '}
+              <strong className="text-foreground">{formatKm(ring.pipa_km)}</strong> · desa tanpa profil Pokmas{' '}
               <strong className="text-foreground">{nf(ring.tanpa_pokmas)}</strong>
               {ring.pokmas_konflik > 0 && (
                 <>
@@ -114,17 +157,17 @@ export function KelengkapanCard() {
           <Table>
             <TableHeader className="sticky top-0 bg-card">
               <TableRow>
-                <TableHead>Desa</TableHead>
-                <TableHead>Kecamatan</TableHead>
+                {kepalaSort('nama', 'Desa')}
+                {kepalaSort('kecamatan', 'Kecamatan')}
                 <TableHead>Status</TableHead>
-                <TableHead className="text-right">SR tercatat</TableHead>
-                <TableHead className="text-right">SR di peta</TableHead>
-                <TableHead className="text-right">Pipa (km)</TableHead>
+                {kepalaSort('sr_tercatat', 'SR tercatat', true)}
+                {kepalaSort('sr_peta', 'SR di peta', true)}
+                {kepalaSort('pipa_km', 'Pipa (km)', true)}
                 <TableHead>Pokmas</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((r) => (
+              {halamanRows.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="font-medium">{r.nama}</TableCell>
                   <TableCell className="text-muted-foreground">{r.kecamatan}</TableCell>
@@ -135,7 +178,7 @@ export function KelengkapanCard() {
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{nf(r.sr_tercatat)}</TableCell>
                   <TableCell className="text-right tabular-nums">{nf(r.sr_peta)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{nf(r.pipa_km, 2)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatKm(r.pipa_km).replace(' km','')}</TableCell>
                   <TableCell className="text-muted-foreground">
                     {!r.punya_pokmas ? 'Belum ada' : r.pokmas_konflik ? 'Berbeda antar unit' : 'Terisi'}
                   </TableCell>
@@ -144,12 +187,25 @@ export function KelengkapanCard() {
               {data.data && rows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={7} className="py-6 text-center text-muted-foreground">
-                    Tidak ada desa dengan status ini.
+                    Tidak ada desa yang cocok dengan filter/pencarian ini.
                   </TableCell>
                 </TableRow>
               )}
             </TableBody>
           </Table>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+          <span aria-live="polite">
+            {rows.length} desa · halaman {halaman} dari {totalHalaman}
+          </span>
+          <span className="flex gap-2">
+            <button type="button" className="min-h-11 rounded-md border px-3 disabled:opacity-50" disabled={halaman <= 1} onClick={() => setHalaman((h) => h - 1)}>
+              Sebelumnya
+            </button>
+            <button type="button" className="min-h-11 rounded-md border px-3 disabled:opacity-50" disabled={halaman >= totalHalaman} onClick={() => setHalaman((h) => h + 1)}>
+              Berikutnya
+            </button>
+          </span>
         </div>
       </CardContent>
     </Card>

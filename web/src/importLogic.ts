@@ -1,4 +1,5 @@
 import { ImportApiError, type BatchImpor, type DuplikatImpor, type StatusBatch } from './importApi'
+import { formatTanggal } from './format'
 
 /** Label status batch untuk tampilan. */
 export const LABEL_STATUS_BATCH: Record<StatusBatch, string> = {
@@ -13,9 +14,7 @@ export function labelStatusBatch(status: string): string {
 
 /** Tanggal dan jam dalam format Indonesia. Bila tanggal tidak valid, nilai asli dikembalikan apa adanya. */
 export function formatWaktu(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return formatTanggal(iso)
 }
 
 /** Peringatan saat berkas yang diunggah sudah pernah diimpor. */
