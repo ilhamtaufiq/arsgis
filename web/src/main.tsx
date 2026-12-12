@@ -61,7 +61,15 @@ function Rute() {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          <div className="boot-loading" role="status" aria-label="Memuat arsgis">
+            <strong>arsgis</strong>
+            <span className="boot-spinner" aria-hidden="true" />
+            <span>Memuat…</span>
+          </div>
+        }
+      >
         <Rute />
       </Suspense>
       <Toaster position="bottom-right" closeButton duration={4000} />

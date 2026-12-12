@@ -356,6 +356,50 @@ body {
 .import-report summary { cursor: pointer; color: var(--text-muted); }
 .import-message { margin: 0; color: #374151; }
 
+.unit-empty {
+  position: absolute;
+  bottom: calc(16px + 48px + 16px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  text-align: center;
+  max-width: min(420px, calc(100% - 32px));
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  font-size: 13px;
+}
+.unit-empty span { color: var(--text-muted); }
+.unit-empty a { color: #b8431f; font-weight: 600; }
+
+/* Layar muat awal (Suspense di main.tsx): brand + spinner, bukan layar kosong. */
+.boot-loading {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  background: #EBEBEB;
+  color: var(--ink);
+  font-size: 14px;
+}
+.boot-loading strong { font-size: 22px; letter-spacing: -0.01em; }
+.boot-spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--primary-soft);
+  border-top-color: var(--primary);
+  animation: boot-spin 0.8s linear infinite;
+}
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .boot-spinner { animation: none; } }
+
 /* Notifikasi di bawah tengah */
 .notices {
   position: absolute;

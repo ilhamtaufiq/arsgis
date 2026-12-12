@@ -70,7 +70,11 @@ export function SearchBox({ features }: Props) {
             ×
           </button>
         ) : (
-          !focused && <span className="island-count">{features.length} fitur</span>
+          !focused && (
+            <span className="island-count" title="Fitur yang tampil di area peta saat ini">
+              {features.length} fitur di area ini
+            </span>
+          )
         )}
       </div>
 

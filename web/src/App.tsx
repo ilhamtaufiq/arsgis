@@ -134,8 +134,21 @@ export function App() {
         <ToolPanel />
         {customerAllowed && <AsetFormPanel />}
         {customerAllowed && <AsetModeBar />}
-        <FeatureLegend />
-        {cakupanOpen && <Legend />}
+        <div className="legend-stack">
+          {cakupanOpen && <Legend />}
+          <FeatureLegend />
+        </div>
+        {networkId !== null && !features.isFetching && !features.isError && visible.length === 0 && (
+          <div className="unit-empty" role="status">
+            <strong>Unit ini belum memiliki aset di peta.</strong>
+            <span>
+              {customerAllowed
+                ? 'Impor berkas KML/KMZ atau tambah aset lewat tombol Edit aset.'
+                : 'Data jaringan unit ini belum tersedia.'}
+            </span>
+            {customerAllowed && <a href="/impor">Impor data</a>}
+          </div>
+        )}
         {bboxTerlaluLebar && (
           <div
             role="status"
