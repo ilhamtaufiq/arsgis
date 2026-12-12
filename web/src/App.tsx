@@ -11,7 +11,11 @@ import { LayerChips } from './LayerChips'
 import { ToolButtons, ToolPanel } from './MapTools'
 import { AuthPanel } from './Auth'
 import { SearchBox } from './Search'
-import { DEFAULT_LAYERS, DEFAULT_PIPE_FUNCTIONS, useMapStore } from './store'
+import { DEFAULT_PIPE_FUNCTIONS, useMapStore } from './store'
+import { Combobox } from './components/Combobox'
+import { menuUntukUser } from './shell/menu'
+import { Tautan } from './shell/navigasi'
+import { Home, LocateFixed } from 'lucide-react'
 import type { Bbox, FeatureType } from './types'
 
 /** Sama dengan `Bbox::MAX_SPAN_DEG` di backend (pipa-core). */
@@ -23,8 +27,10 @@ export function App() {
   const selected = useMapStore((s) => s.selected)
   const panel = useMapStore((s) => s.panel)
   const cakupanOpen = useMapStore((s) => s.cakupanOpen)
+  const jenisAktif = useMapStore((s) => s.jenisAktif)
+  const desaFokusId = useMapStore((s) => s.desaFokusId)
+  const mintaPeta = useMapStore((s) => s.mintaPeta)
   const desaSelected = useMapStore((s) => s.desaSelected)
-  const toggleCakupan = useMapStore((s) => s.toggleCakupan)
   const selectDesa = useMapStore((s) => s.selectDesa)
   const setNetwork = useMapStore((s) => s.setNetwork)
   const setBbox = useMapStore((s) => s.setBbox)
@@ -40,10 +46,10 @@ export function App() {
   // Peta dimulai tanpa unit. Jaringan (unit SPAM) dipilih pengguna; cakupan desa tampil tanpa pilihan.
   const units = (networks.data ?? []).filter((n) => n.unit_spam_id !== null)
 
-  // Sr hanya ikut diminta bila peran mengizinkan, supaya data pelanggan tidak dikirim ke pengunjung.
-  const activeLayers: FeatureType[] = DEFAULT_LAYERS.filter((t) => customerAllowed || t !== 'sr')
+  // Jenis yang diminta mengikuti filter "Jenis fitur". Sr hanya ikut diminta bila peran
+  // mengizinkan, supaya data pelanggan tidak dikirim ke pengunjung.
   const pipeFunctions = DEFAULT_PIPE_FUNCTIONS
-  const requested: FeatureType[] = ['pipa', ...activeLayers]
+  const requested: FeatureType[] = jenisAktif.filter((t) => customerAllowed || t !== 'sr')
   const typesKey = [...requested].sort().join(',')
 
   // Backend menolak bbox yang lebar lebih dari MAX_BBOX_DEG (400). Saat peta di-zoom out sejauh itu, fitur tidak diminta.
@@ -54,7 +60,7 @@ export function App() {
   const features = useQuery({
     queryKey: ['features', typesKey, bboxKey(bbox), user?.role ?? 'anon'],
     queryFn: ({ signal }) => fetchFeatures(null, bbox!, typesKey.split(','), signal),
-    enabled: bbox !== null && !me.isPending && !bboxTerlaluLebar,
+    enabled: bbox !== null && !me.isPending && !bboxTerlaluLebar && requested.length > 0,
     placeholderData: (prev) => prev,
   })
 
@@ -65,13 +71,28 @@ export function App() {
         (f) =>
           // Aset yang sedang dipindah digantikan objek yang bisa diseret.
           !(editor?.kind === 'pindah' && editor.feature.id === f.id) &&
+          jenisAktif.includes(f.properties.feature_type) &&
           (networkId === null || f.properties.network_id === networkId) &&
           (f.properties.feature_type !== 'pipa' || pipeFunctions.includes(f.properties.fungsi ?? 'distribusi')),
       ),
-    [features.data, pipeFunctions, networkId, editor],
+    [features.data, pipeFunctions, networkId, editor, jenisAktif],
   )
 
   const handleBbox = (b: Bbox) => setBbox(b)
+
+  // Petunjuk pembeda nama unit duplikat: kecamatan desa unit + jumlah fitur unit di area tampil.
+  const kecamatanDesa = new Map((desaGeo.data?.features ?? []).map((f) => [f.properties.id, f.properties.kecamatan]))
+  const fiturPerUnit = new Map<number, number>()
+  for (const f of features.data ?? []) {
+    fiturPerUnit.set(f.properties.network_id, (fiturPerUnit.get(f.properties.network_id) ?? 0) + 1)
+  }
+  const hitungJenis = new Map<FeatureType, number>()
+  for (const f of features.data ?? []) {
+    if (networkId === null || f.properties.network_id === networkId) {
+      hitungJenis.set(f.properties.feature_type, (hitungJenis.get(f.properties.feature_type) ?? 0) + 1)
+    }
+  }
+  const menu = menuUntukUser(user)
 
   return (
     <div className="app">
@@ -80,7 +101,7 @@ export function App() {
           features={visible}
           desa={desaGeo.data}
           showCakupan={cakupanOpen}
-          focusDesaId={units.find((n) => n.id === networkId)?.desa_id ?? null}
+          focusDesaId={units.find((n) => n.id === networkId)?.desa_id ?? desaFokusId}
           onBboxChange={handleBbox}
         />
 
@@ -88,22 +109,31 @@ export function App() {
           <div className="brand">
             <strong>arsgis</strong>
             {units.length > 0 ? (
-              <select
-                className="network-select"
-                aria-label="Pilih unit SPAM"
-                value={networkId ?? ''}
-                onChange={(e) => setNetwork(e.target.value === '' ? null : Number(e.target.value))}
-              >
-                <option value="">Semua unit SPAM</option>
-                {units.map((n) => (
-                  <option key={n.id} value={n.id}>{n.nama}</option>
-                ))}
-              </select>
+              <div className="unit-combo">
+                <Combobox
+                  id="peta-unit"
+                  label="Pilih unit SPAM"
+                  placeholder="Semua unit SPAM — ketik untuk mencari unit…"
+                  kosongLabel="Semua unit SPAM"
+                  emptyText="Tidak ada unit yang cocok."
+                  limit={12}
+                  options={units.map((n) => {
+                    const kec = n.desa_id !== null ? kecamatanDesa.get(n.desa_id) : undefined
+                    const jumlah = fiturPerUnit.get(n.id) ?? 0
+                    const hint = [kec ? `Kec. ${kec}` : null, jumlah > 0 ? `${jumlah} fitur di area ini` : null]
+                      .filter(Boolean)
+                      .join(' · ')
+                    return { value: String(n.id), label: n.nama, hint: hint || undefined }
+                  })}
+                  value={networkId === null ? '' : String(networkId)}
+                  onChange={(v) => setNetwork(v === '' ? null : Number(v))}
+                />
+              </div>
             ) : (
               <span>{networks.isPending ? 'memuat unit…' : 'belum ada unit SPAM'}</span>
             )}
           </div>
-          <SearchBox features={visible} />
+          <SearchBox features={visible} units={units} desa={(desaGeo.data?.features ?? []).map((f) => f.properties)} />
           <LayerChips />
         </div>
 
@@ -111,18 +141,33 @@ export function App() {
           <AuthPanel user={user} />
         </div>
 
-        <div className="toolbar">
-          <button type="button" className="round" aria-label="Cakupan SPM" aria-pressed={cakupanOpen} onClick={toggleCakupan}>
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-              <path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z M9 4v14 M15 6v14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-            </svg>
+        {menu.length > 0 && (
+          <nav className="peta-nav" aria-label="Navigasi utama">
+            {menu.map((item) => {
+              const href =
+                networkId !== null && (item.id === 'om' || item.id === 'impor')
+                  ? `${item.href}?unit=${networkId}`
+                  : item.href
+              return (
+                <Tautan key={item.id} href={href} aria-current={item.id === 'peta' ? 'page' : undefined}>
+                  {item.judul}
+                </Tautan>
+              )
+            })}
+          </nav>
+        )}
+
+        <div className="peta-kontrol" role="group" aria-label="Kontrol peta">
+          <button type="button" title="Ke lokasi saya" aria-label="Ke lokasi saya" onClick={() => mintaPeta('lokasi')}>
+            <LocateFixed size={18} aria-hidden="true" />
           </button>
+          <button type="button" title="Kembali ke tampilan awal" aria-label="Kembali ke tampilan awal" onClick={() => mintaPeta('awal')}>
+            <Home size={18} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="toolbar">
           <ToolButtons />
-          <a className="round" href="/dashboard" aria-label="Dashboard" title="Dashboard">
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-              <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-          </a>
         </div>
 
         <div className="notices">
@@ -136,7 +181,7 @@ export function App() {
         {customerAllowed && <AsetModeBar />}
         <div className="legend-stack">
           {cakupanOpen && <Legend />}
-          <FeatureLegend />
+          <FeatureLegend hitung={hitungJenis} srBoleh={customerAllowed} />
         </div>
         {networkId !== null && !features.isFetching && !features.isError && visible.length === 0 && (
           <div className="unit-empty" role="status">
@@ -146,7 +191,7 @@ export function App() {
                 ? 'Impor berkas KML/KMZ atau tambah aset lewat tombol Edit aset.'
                 : 'Data jaringan unit ini belum tersedia.'}
             </span>
-            {customerAllowed && <a href="/impor">Impor data</a>}
+            {customerAllowed && <a href={`/impor?unit=${networkId}`}>Impor data</a>}
           </div>
         )}
         {bboxTerlaluLebar && (

@@ -62,6 +62,8 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const layerRef = useRef<L.GeoJSON | null>(null)
+  const titikRef = useRef<L.LayerGroup | null>(null)
+  const fiturRef = useRef<PipeFeature[]>([])
   // Lapisan klik tak terlihat di atas pipa: area sentuh pipa jauh lebih lebar dari garisnya.
   const hitRef = useRef<L.GeoJSON | null>(null)
   const desaLayerRef = useRef<L.GeoJSON | null>(null)
@@ -71,9 +73,12 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
 
   useEffect(() => {
     if (!container.current) return
-    const map = L.map(container.current, { center: AWAL.center, zoom: AWAL.zoom, zoomControl: false })
+    // maxZoom dibatasi 18; basemap PMTiles diekstrak sampai zoom 15 (maxDataZoom), di atas itu
+    // tile zoom 15 diskalakan, jadi label tidak membesar tanpa batas saat zoom ke pipa.
+    const map = L.map(container.current, { center: AWAL.center, zoom: AWAL.zoom, zoomControl: false, maxZoom: 18 })
     L.control.zoom({ position: 'bottomright', zoomInTitle: 'Perbesar', zoomOutTitle: 'Perkecil' }).addTo(map)
-    leafletLayer({ url: BASEMAP_URL, flavor: 'light', lang: 'id', attribution: BASEMAP_ATTRIBUTION }).addTo(map)
+    L.control.scale({ position: 'bottomright', imperial: false }).addTo(map)
+    leafletLayer({ url: BASEMAP_URL, flavor: 'light', lang: 'id', attribution: BASEMAP_ATTRIBUTION, maxDataZoom: 15 }).addTo(map)
 
     // Lapisan desa lebih dulu, supaya pipa dan titik selalu tergambar di atasnya.
     const desaLayer = L.geoJSON(undefined, {
@@ -102,6 +107,8 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
     }
 
     const layer = L.geoJSON(undefined, {
+      // Titik digambar terpisah dengan pengelompokan (lihat gambarTitik); lapisan ini hanya garis.
+      filter: (feature) => feature.geometry.type !== 'Point',
       style: (feature) => {
         const p = (feature as PipeFeature).properties
         return {
@@ -133,6 +140,8 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
       },
     }).addTo(map)
 
+    const titik = L.layerGroup().addTo(map)
+
     map.on('click', () => {
       useMapStore.getState().select(null)
       useMapStore.getState().selectDesa(null)
@@ -145,6 +154,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
 
     mapRef.current = map
     layerRef.current = layer
+    titikRef.current = titik
     hitRef.current = hit
     desaLayerRef.current = desaLayer
     return () => {
@@ -153,6 +163,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
       map.remove()
       mapRef.current = null
       layerRef.current = null
+      titikRef.current = null
       hitRef.current = null
       desaLayerRef.current = null
     }
@@ -208,17 +219,101 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
     map.fitBounds(L.geoJSON(focus).getBounds(), { maxZoom: 17, padding: [60, 60] })
   }, [focus])
 
+  // Titik yang berdekatan dikelompokkan dalam sel piksel 64px pada zoom saat ini, supaya
+  // ikon tidak menumpuk di zoom kabupaten. Klik kelompok memperbesar peta ke anggotanya.
+  // Pada zoom >= 17 semua titik tampil sendiri-sendiri.
+  const gambarTitik = () => {
+    const map = mapRef.current
+    const titik = titikRef.current
+    if (!map || !titik) return
+    titik.clearLayers()
+    const zoom = map.getZoom()
+    const grup = new Map<string, PipeFeature[]>()
+    for (const f of fiturRef.current) {
+      if (f.geometry.type !== 'Point') continue
+      const [lng, lat] = f.geometry.coordinates
+      const px = map.project([lat, lng], zoom)
+      const kunci = zoom >= 17 ? `tunggal-${f.id}` : `${Math.floor(px.x / 64)}:${Math.floor(px.y / 64)}`
+      grup.set(kunci, [...(grup.get(kunci) ?? []), f])
+    }
+    for (const anggota of grup.values()) {
+      if (anggota.length === 1) {
+        const f = anggota[0]
+        const [lng, lat] = (f.geometry as GeoJSON.Point).coordinates
+        const m = L.marker([lat, lng], {
+          icon: markerIcon(f.properties.feature_type, f.properties.terlayani),
+          keyboard: true,
+        })
+        m.bindTooltip(tooltipFitur(f.properties), { sticky: true, direction: 'top', opacity: 0.95 })
+        m.on('click', (e) => {
+          if (useMapStore.getState().editor?.kind === 'tambah') return
+          L.DomEvent.stopPropagation(e)
+          useMapStore.getState().select(f)
+        })
+        m.addTo(titik)
+      } else {
+        const latlngs = anggota.map((f) => {
+          const [lng, lat] = (f.geometry as GeoJSON.Point).coordinates
+          return L.latLng(lat, lng)
+        })
+        const tengah = L.latLngBounds(latlngs).getCenter()
+        const ikon = L.divIcon({
+          className: 'klaster-titik',
+          html: `<span>${anggota.length}</span>`,
+          iconSize: [34, 34],
+        })
+        const m = L.marker(tengah, { icon: ikon, keyboard: true, title: `${anggota.length} fitur — klik untuk memperbesar` })
+        m.bindTooltip(`${anggota.length} fitur di area ini — klik untuk memperbesar`, { direction: 'top' })
+        m.on('click', (e) => {
+          L.DomEvent.stopPropagation(e)
+          map.fitBounds(L.latLngBounds(latlngs), { padding: [60, 60], maxZoom: Math.min(zoom + 3, 17) })
+        })
+        m.addTo(titik)
+      }
+    }
+  }
+  const gambarTitikRef = useRef(gambarTitik)
+  gambarTitikRef.current = gambarTitik
+
   useEffect(() => {
     const layer = layerRef.current
     const hit = hitRef.current
     if (!layer || !hit) return
+    fiturRef.current = features
     layer.clearLayers()
     hit.clearLayers()
     const collection: FeatureCollection = { type: 'FeatureCollection', features }
     layer.addData(collection)
     hit.addData(collection)
+    gambarTitikRef.current()
     hit.bringToFront()
   }, [features])
+
+  // Kelompok titik dihitung ulang tiap zoom berubah.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const ulang = () => gambarTitikRef.current()
+    map.on('zoomend', ulang)
+    return () => {
+      map.off('zoomend', ulang)
+    }
+  }, [])
+
+  // Tombol kontrol peta: tampilan awal dan lokasi saya.
+  const perintahPeta = useMapStore((s) => s.perintahPeta)
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !perintahPeta) return
+    if (perintahPeta.jenis === 'awal') {
+      map.setView(AWAL.center, AWAL.zoom)
+    } else {
+      map.locate({ setView: true, maxZoom: 16 })
+      map.once('locationerror', () => {
+        window.alert('Lokasi tidak bisa ditentukan. Periksa izin lokasi di browser.')
+      })
+    }
+  }, [perintahPeta])
 
   return <div ref={container} className="map" />
 }

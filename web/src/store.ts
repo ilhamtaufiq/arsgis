@@ -59,6 +59,12 @@ type MapState = {
   drawnCount: number
   editor: ModeEdit
   formulir: FormulirAset
+  /** Jenis fitur yang ditampilkan (filter "Jenis fitur"). Semua 13 jenis aktif secara default. */
+  jenisAktif: FeatureType[]
+  /** Desa hasil pencarian yang peta harus pusatkan, di luar pilihan unit. */
+  desaFokusId: number | null
+  /** Perintah sekali jalan ke peta dari tombol kontrol (tampilan awal / lokasi saya). */
+  perintahPeta: { jenis: 'awal' | 'lokasi'; n: number } | null
   setPanel: (panel: 'layer' | 'alat' | 'edit' | null) => void
   setDrawMode: (mode: 'rectangle' | null) => void
   setDrawnCount: (n: number) => void
@@ -71,6 +77,9 @@ type MapState = {
   toggleCakupan: () => void
   setEditor: (editor: ModeEdit) => void
   setFormulir: (formulir: FormulirAset) => void
+  toggleJenis: (jenis: FeatureType) => void
+  setDesaFokus: (id: number | null) => void
+  mintaPeta: (jenis: 'awal' | 'lokasi') => void
 }
 
 export const useMapStore = create<MapState>((set) => ({
@@ -85,10 +94,13 @@ export const useMapStore = create<MapState>((set) => ({
   drawnCount: 0,
   editor: null,
   formulir: null,
+  jenisAktif: ['pipa', ...DEFAULT_LAYERS],
+  desaFokusId: null,
+  perintahPeta: null,
   setPanel: (panel) => set((s) => ({ panel: s.panel === panel ? null : panel, drawMode: null })),
   setDrawMode: (mode) => set({ drawMode: mode }),
   setDrawnCount: (n) => set({ drawnCount: n }),
-  setNetwork: (id) => set({ networkId: id, selected: null, focus: null, editor: null, formulir: null }),
+  setNetwork: (id) => set({ networkId: id, selected: null, focus: null, editor: null, formulir: null, desaFokusId: null }),
   setBbox: (bbox) => set({ bbox }),
   select: (feature) => set({ selected: feature, desaSelected: null }),
   setFocus: (feature) => set({ focus: feature }),
@@ -96,4 +108,10 @@ export const useMapStore = create<MapState>((set) => ({
   toggleCakupan: () => set((s) => ({ cakupanOpen: !s.cakupanOpen })),
   setEditor: (editor) => set({ editor }),
   setFormulir: (formulir) => set({ formulir }),
+  toggleJenis: (jenis) =>
+    set((s) => ({
+      jenisAktif: s.jenisAktif.includes(jenis) ? s.jenisAktif.filter((t) => t !== jenis) : [...s.jenisAktif, jenis],
+    })),
+  setDesaFokus: (id) => set({ desaFokusId: id }),
+  mintaPeta: (jenis) => set((s) => ({ perintahPeta: { jenis, n: (s.perintahPeta?.n ?? 0) + 1 } })),
 }))
