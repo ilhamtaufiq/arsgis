@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { AsetFormPanel, AsetModeBar } from './AsetEditor'
 import { canSeeCustomerData, fetchFeatures, fetchMe, fetchNetworks } from './api'
 import { DesaInfo, InfoPanel } from './InfoPanel'
+import { CekTitikPanel } from './CekTitikPanel'
 import { fetchDesaGeo } from './cakupanApi'
 import { Legend } from './Legend'
 import { FeatureLegend } from './FeatureLegend'
@@ -36,6 +37,7 @@ export function App() {
   const setBbox = useMapStore((s) => s.setBbox)
   const select = useMapStore((s) => s.select)
   const editor = useMapStore((s) => s.editor)
+  const cekTitikAktif = useMapStore((s) => s.cekTitikAktif)
 
   const networks = useQuery({ queryKey: ['networks'], queryFn: fetchNetworks })
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
@@ -213,7 +215,9 @@ export function App() {
             Perbesar peta untuk melihat pipa dan titik.
           </div>
         )}
-        {desaSelected ? (
+        {cekTitikAktif ? (
+          <CekTitikPanel />
+        ) : desaSelected ? (
           <DesaInfo desa={desaSelected} onClose={() => selectDesa(null)} />
         ) : (
           <InfoPanel feature={selected} onClose={() => select(null)} bolehEdit={customerAllowed} />

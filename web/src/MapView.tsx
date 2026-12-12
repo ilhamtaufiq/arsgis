@@ -84,6 +84,15 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
     leafletLayer({ url: BASEMAP_URL, flavor: 'light', lang: 'id', attribution: BASEMAP_ATTRIBUTION, maxDataZoom: 15 }).addTo(map)
 
     // Lapisan desa lebih dulu, supaya pipa dan titik selalu tergambar di atasnya.
+    // Mode cek titik: klik di mana pun (termasuk di atas desa/fitur) menaruh pin cek,
+    // bukan memilih desa/fitur. Mengembalikan true bila klik sudah ditangani mode ini.
+    const klikCekTitik = (e: L.LeafletMouseEvent): boolean => {
+      if (!useMapStore.getState().cekTitikAktif) return false
+      L.DomEvent.stopPropagation(e)
+      useMapStore.getState().setTitikCek({ lat: e.latlng.lat, lng: e.latlng.lng })
+      return true
+    }
+
     const desaLayer = L.geoJSON(undefined, {
       style: desaStyle,
       onEachFeature: (feature, l) => {
@@ -93,6 +102,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
           direction: 'top',
         })
         l.on('click', (e) => {
+          if (klikCekTitik(e)) return
           L.DomEvent.stopPropagation(e)
           useMapStore.getState().selectDesa(props)
         })
@@ -116,6 +126,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
 
     // Klik pada fitur tidak boleh ikut dianggap klik kosong di peta, dan tidak boleh menutup pilihan lain.
     const pilihFitur = (feature: PipeFeature, e: L.LeafletMouseEvent) => {
+      if (klikCekTitik(e)) return
       // Saat menambah pipa, klik pada pipa yang ada dipakai sebagai titik jalur baru, jadi diteruskan ke peta.
       if (useMapStore.getState().editor?.kind === 'tambah') return
       L.DomEvent.stopPropagation(e)
@@ -158,7 +169,8 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
 
     const titik = L.layerGroup().addTo(map)
 
-    map.on('click', () => {
+    map.on('click', (e) => {
+      if (klikCekTitik(e)) return
       useMapStore.getState().select(null)
       useMapStore.getState().selectDesa(null)
     })
@@ -262,6 +274,11 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
         })
         m.bindTooltip(tooltipFitur(f.properties), { sticky: true, direction: 'top', opacity: 0.95 })
         m.on('click', (e) => {
+          if (useMapStore.getState().cekTitikAktif) {
+            L.DomEvent.stopPropagation(e)
+            useMapStore.getState().setTitikCek({ lat: e.latlng.lat, lng: e.latlng.lng })
+            return
+          }
           if (useMapStore.getState().editor?.kind === 'tambah') return
           L.DomEvent.stopPropagation(e)
           useMapStore.getState().select(f)
@@ -282,6 +299,10 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
         m.bindTooltip(`${anggota.length} fitur di area ini — klik untuk memperbesar`, { direction: 'top' })
         m.on('click', (e) => {
           L.DomEvent.stopPropagation(e)
+          if (useMapStore.getState().cekTitikAktif) {
+            useMapStore.getState().setTitikCek({ lat: e.latlng.lat, lng: e.latlng.lng })
+            return
+          }
           map.fitBounds(L.latLngBounds(latlngs), { padding: [60, 60], maxZoom: Math.min(zoom + 3, 17) })
         })
         m.addTo(titik)
@@ -331,5 +352,23 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
     }
   }, [perintahPeta])
 
-  return <div ref={container} className="map" />
+  // Pin titik yang sedang dicek, mengikuti pilihan titik di store.
+  const titikCek = useMapStore((s) => s.titikCek)
+  const cekTitikAktif = useMapStore((s) => s.cekTitikAktif)
+  const pinRef = useRef<L.Marker | null>(null)
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    pinRef.current?.remove()
+    pinRef.current = null
+    if (cekTitikAktif && titikCek) {
+      pinRef.current = L.marker([titikCek.lat, titikCek.lng], {
+        icon: L.divIcon({ className: '', html: '<div class="cek-titik-pin" aria-hidden="true"></div>', iconSize: [30, 30], iconAnchor: [15, 28] }),
+        keyboard: false,
+        interactive: false,
+      }).addTo(map)
+    }
+  }, [cekTitikAktif, titikCek])
+
+  return <div ref={container} className="map" style={cekTitikAktif ? { cursor: 'crosshair' } : undefined} />
 }

@@ -1,0 +1,90 @@
+/* Panel cek titik layanan: memakai kartu .info yang sama dengan panel fitur/desa
+   (termasuk bottom-sheet di ponsel), hanya isi dan aksinya yang khusus. */
+
+.cek-titik-petunjuk {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: #374151;
+}
+
+.cek-titik-status {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-left: 4px solid #9ca3af;
+  background: #f9fafb;
+  font-size: 14px;
+}
+.cek-titik-status span {
+  color: #374151;
+  font-size: 13px;
+}
+.cek-titik-status.status-dekat_jaringan {
+  border-left-color: #15803d;
+  background: #f0fdf4;
+}
+.cek-titik-status.status-jauh_dari_jaringan {
+  border-left-color: #d97706;
+  background: #fffbeb;
+}
+.cek-titik-status.status-belum_ada_jaringan_desa,
+.cek-titik-status.status-di_luar_wilayah {
+  border-left-color: #b91c1c;
+  background: #fef2f2;
+}
+
+.cek-titik-catatan {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: #4b5563;
+}
+
+.cek-titik-aksi-baris {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.cek-titik-aksi {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 999px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.cek-titik-aksi:hover {
+  border-color: #9ca3af;
+}
+.cek-titik-aksi:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+/* Pin titik yang dicek. */
+.cek-titik-pin {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: #b91c1c;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.cek-titik-pin::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+}

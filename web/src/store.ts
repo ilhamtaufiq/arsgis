@@ -67,6 +67,10 @@ type MapState = {
   desaFokusId: number | null
   /** Perintah sekali jalan ke peta dari tombol kontrol (tampilan awal / lokasi saya). */
   perintahPeta: { jenis: 'awal' | 'lokasi'; n: number } | null
+  /** Mode cek titik layanan: klik peta menaruh pin dan membuka panel hasil, bukan memilih fitur/desa. */
+  cekTitikAktif: boolean
+  /** Titik yang sedang dicek, null bila belum ada klik. */
+  titikCek: { lat: number; lng: number } | null
   setPanel: (panel: 'layer' | 'alat' | 'edit' | null) => void
   setDrawMode: (mode: 'rectangle' | 'line' | 'polygon' | null) => void
   setDrawnCount: (n: number) => void
@@ -83,6 +87,8 @@ type MapState = {
   toggleJenis: (jenis: FeatureType) => void
   setDesaFokus: (id: number | null) => void
   mintaPeta: (jenis: 'awal' | 'lokasi') => void
+  setCekTitikAktif: (aktif: boolean) => void
+  setTitikCek: (titik: { lat: number; lng: number } | null) => void
 }
 
 export const useMapStore = create<MapState>((set) => ({
@@ -101,8 +107,11 @@ export const useMapStore = create<MapState>((set) => ({
   jenisAktif: ['pipa', ...DEFAULT_LAYERS],
   desaFokusId: null,
   perintahPeta: null,
-  setPanel: (panel) => set((s) => ({ panel: s.panel === panel ? null : panel, drawMode: null })),
-  setDrawMode: (mode) => set({ drawMode: mode }),
+  cekTitikAktif: false,
+  titikCek: null,
+  setPanel: (panel) =>
+    set((s) => ({ panel: s.panel === panel ? null : panel, drawMode: null, cekTitikAktif: false, titikCek: null })),
+  setDrawMode: (mode) => set({ drawMode: mode, cekTitikAktif: false, titikCek: null }),
   setDrawnCount: (n) => set({ drawnCount: n }),
   setHasilUkur: (hasilUkur) => set({ hasilUkur }),
   setNetwork: (id) => set({ networkId: id, selected: null, focus: null, editor: null, formulir: null, desaFokusId: null }),
@@ -119,4 +128,8 @@ export const useMapStore = create<MapState>((set) => ({
     })),
   setDesaFokus: (id) => set({ desaFokusId: id }),
   mintaPeta: (jenis) => set((s) => ({ perintahPeta: { jenis, n: (s.perintahPeta?.n ?? 0) + 1 } })),
+  // Mode cek titik menggantikan mode gambar/edit yang menunggu klik, supaya satu klik punya satu arti.
+  setCekTitikAktif: (aktif) =>
+    set(aktif ? { cekTitikAktif: true, drawMode: null, editor: null } : { cekTitikAktif: false, titikCek: null }),
+  setTitikCek: (titikCek) => set({ titikCek }),
 }))
