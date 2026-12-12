@@ -3,7 +3,8 @@ import L from 'leaflet'
 import type { FeatureCollection } from 'geojson'
 import 'leaflet/dist/leaflet.css'
 import { leafletLayer } from 'protomaps-leaflet'
-import { cakupanColor, type DesaGeo, type DesaProps } from './cakupanApi'
+import { cakupanBin, cakupanColor, type DesaGeo, type DesaProps } from './cakupanApi'
+import { formatPersen } from './format'
 import { FEATURE_META } from './featureIcons'
 import { markerIcon } from './featureMarker'
 import { attachAsetEditing } from './asetEditing'
@@ -49,10 +50,12 @@ function tooltipFitur(p: PipeFeature['properties']): string {
 
 function desaStyle(feature?: GeoJSON.Feature): L.PathOptions {
   const p = feature?.properties as DesaProps | undefined
+  const bin = cakupanBin(p?.cakupan_persen ?? null)
   return {
     color: '#7c2d12',
-    weight: 0.8,
-    opacity: 0.5,
+    weight: bin.weight,
+    dashArray: bin.dashArray,
+    opacity: 0.75,
     fillColor: cakupanColor(p?.cakupan_persen ?? null),
     fillOpacity: 0.6,
   }
@@ -85,7 +88,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
       style: desaStyle,
       onEachFeature: (feature, l) => {
         const props = feature.properties as DesaProps
-        l.bindTooltip(`${props.nama} · ${props.cakupan_persen === null ? 'tanpa target' : `${props.cakupan_persen}%`}`, {
+        l.bindTooltip(`${props.nama} · ${props.cakupan_persen === null ? 'tanpa target' : formatPersen(props.cakupan_persen)}`, {
           sticky: true,
           direction: 'top',
         })
@@ -93,8 +96,21 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
           L.DomEvent.stopPropagation(e)
           useMapStore.getState().selectDesa(props)
         })
-        l.on('mouseover', () => (l as L.Path).setStyle({ weight: 2, opacity: 1 }))
-        l.on('mouseout', () => (l as L.Path).setStyle({ weight: 0.8, opacity: 0.5 }))
+        l.on('mouseover', () => (l as L.Path).setStyle({ weight: 3, opacity: 1 }))
+        l.on('mouseout', () => (l as L.Path).setStyle(desaStyle(feature)))
+        // Nama aksesibel untuk poligon: tanpa ini pembaca layar hanya mendengar
+        // ratusan tombol tanpa nama. Alternatif keyboard: pencarian desa di
+        // kotak cari (hasil berkelompok Desa) membuka kartu yang sama.
+        l.on('add', () => {
+          const el = (l as L.Path).getElement()
+          if (!el) return
+          el.setAttribute('role', 'button')
+          el.setAttribute(
+            'aria-label',
+            `Desa ${props.nama}, Kecamatan ${props.kecamatan}, cakupan SPM ${props.cakupan_persen === null ? 'tanpa target' : formatPersen(props.cakupan_persen)}`,
+          )
+          el.setAttribute('tabindex', '-1')
+        })
       },
     })
 

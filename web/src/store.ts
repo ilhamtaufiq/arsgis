@@ -6,7 +6,7 @@ import { ASET_BARU, ASET_LABEL } from './asetStyle'
 
 export const LAYER_LABELS: Record<Exclude<FeatureType, 'pipa'>, string> = {
   tapping: 'Tapping pipa',
-  valve: 'Valve',
+  valve: 'Katup (valve)',
   reservoir: 'Reservoir',
   sr: 'Sambungan rumah',
   bronkaptering: 'Bronkaptering',
@@ -54,9 +54,11 @@ type MapState = {
   /** Panel kiri yang terbuka: daftar layer, alat gambar, edit aset, atau tidak ada. */
   panel: 'layer' | 'alat' | 'edit' | null
   /** Alat gambar yang sedang menunggu klik di peta. */
-  drawMode: 'rectangle' | null
+  drawMode: 'rectangle' | 'line' | 'polygon' | null
   /** Jumlah bentuk yang sudah digambar pengguna. */
   drawnCount: number
+  /** Hasil ukur terakhir (jarak/luas terformat), null bila belum ada. */
+  hasilUkur: string | null
   editor: ModeEdit
   formulir: FormulirAset
   /** Jenis fitur yang ditampilkan (filter "Jenis fitur"). Semua 13 jenis aktif secara default. */
@@ -66,8 +68,9 @@ type MapState = {
   /** Perintah sekali jalan ke peta dari tombol kontrol (tampilan awal / lokasi saya). */
   perintahPeta: { jenis: 'awal' | 'lokasi'; n: number } | null
   setPanel: (panel: 'layer' | 'alat' | 'edit' | null) => void
-  setDrawMode: (mode: 'rectangle' | null) => void
+  setDrawMode: (mode: 'rectangle' | 'line' | 'polygon' | null) => void
   setDrawnCount: (n: number) => void
+  setHasilUkur: (s: string | null) => void
   /** Unit SPAM yang dipilih untuk filter. Null berarti semua unit. */
   setNetwork: (id: number | null) => void
   setBbox: (bbox: Bbox) => void
@@ -92,6 +95,7 @@ export const useMapStore = create<MapState>((set) => ({
   panel: null,
   drawMode: null,
   drawnCount: 0,
+  hasilUkur: null,
   editor: null,
   formulir: null,
   jenisAktif: ['pipa', ...DEFAULT_LAYERS],
@@ -100,6 +104,7 @@ export const useMapStore = create<MapState>((set) => ({
   setPanel: (panel) => set((s) => ({ panel: s.panel === panel ? null : panel, drawMode: null })),
   setDrawMode: (mode) => set({ drawMode: mode }),
   setDrawnCount: (n) => set({ drawnCount: n }),
+  setHasilUkur: (hasilUkur) => set({ hasilUkur }),
   setNetwork: (id) => set({ networkId: id, selected: null, focus: null, editor: null, formulir: null, desaFokusId: null }),
   setBbox: (bbox) => set({ bbox }),
   select: (feature) => set({ selected: feature, desaSelected: null }),

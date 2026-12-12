@@ -10,7 +10,7 @@ describe('menuUntukUser', () => {
     expect(menuUntukUser(null)).toEqual([])
   })
 
-  it('viewer dan kepala desa hanya melihat Peta, Dashboard, dan O&M', () => {
+  it('viewer dan kepala desa hanya melihat Peta, Dasbor, dan O&M', () => {
     expect(idMenu('viewer')).toEqual(['peta', 'dashboard', 'om'])
     expect(idMenu('kepala_desa')).toEqual(['peta', 'dashboard', 'om'])
   })

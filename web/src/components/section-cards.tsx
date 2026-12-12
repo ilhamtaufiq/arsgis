@@ -1,4 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { formatKm } from '../format'
 
 const nf = (n: number, digits = 0) => n.toLocaleString('id-ID', { maximumFractionDigits: digits })
 
@@ -43,7 +44,7 @@ export function SectionCards({ memuat = false, totalFitur, totalKm, jenis, bisaS
       <Card>
         <CardHeader>
           <CardDescription>Panjang pipa</CardDescription>
-          <CardTitle className="text-3xl tabular-nums">{nf(totalKm, 2)} km</CardTitle>
+          <CardTitle className="text-3xl tabular-nums">{formatKm(totalKm)}</CardTitle>
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">Transmisi dan distribusi</CardContent>
       </Card>

@@ -6,7 +6,7 @@ import { AuthPanel } from './Auth'
 // Warna jenis fitur, sama dengan peta dan dashboard.
 const LEGEND = [
   { label: 'Pipa', color: '#1d4ed8' },
-  { label: 'Valve', color: '#111111' },
+  { label: 'Katup (valve)', color: '#111111' },
   { label: 'Reservoir', color: '#0f766e' },
   { label: 'Sambungan rumah', color: '#a16207' },
 ]

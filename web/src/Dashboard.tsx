@@ -14,11 +14,12 @@ import { SiteHeader } from '@/components/site-header'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { ASET_COLOR, ASET_LABEL } from '@/asetStyle'
+import { formatKm } from './format'
 
 // Label dan warna jenis fitur, sama dengan warna di peta.
 const JENIS: Record<string, { label: string; color: string }> = {
   pipa: { label: 'Pipa', color: '#1d4ed8' },
-  valve: { label: 'Valve', color: '#111111' },
+  valve: { label: 'Katup (valve)', color: '#111111' },
   reservoir: { label: 'Reservoir', color: '#0f766e' },
   sr: { label: 'Sambungan rumah', color: '#a16207' },
   bronkaptering: { label: 'Bronkaptering', color: '#0891b2' },
@@ -111,7 +112,7 @@ export function DashboardPage() {
       <AppSidebar />
       <SidebarInset>
         <SiteHeader
-          title={sumber.length > 0 ? `Dashboard · ${judul}` : 'Dashboard'}
+          title={sumber.length > 0 ? `Dasbor · ${judul}` : 'Dasbor'}
           actions={<AuthPanel user={me.data ?? null} inline />}
         />
         <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
@@ -136,7 +137,7 @@ export function DashboardPage() {
                     <li key={p.fungsi} className="flex items-center justify-between">
                       <span className="font-medium capitalize">{p.fungsi}</span>
                       <span className="tabular-nums text-muted-foreground">
-                        {p.km.toLocaleString('id-ID', { maximumFractionDigits: 2 })} km · {p.jumlah} ruas
+                        {formatKm(p.km)} · {p.jumlah} ruas
                       </span>
                     </li>
                   ))}

@@ -39,7 +39,7 @@ export function AppSidebar() {
       <SidebarHeader>
         <div className="px-2 py-1.5">
           <p className="text-base font-semibold tracking-tight">arsgis</p>
-          <p className="text-xs text-muted-foreground">WebGIS perpipaan SPAM</p>
+          <p className="text-xs text-muted-foreground">WebGIS perpipaan <abbr title="Sistem Penyediaan Air Minum">SPAM</abbr></p>
         </div>
       </SidebarHeader>
       <SidebarContent>
@@ -60,10 +60,10 @@ export function AppSidebar() {
                       <SidebarMenuButton
                         asChild
                         isActive={aktif === item.id}
-                        tooltip={item.judul}
+                        tooltip={item.keterangan ? `${item.judul} — ${item.keterangan}` : item.judul}
                         onClick={() => { if (isMobile) setOpenMobile(false) }}
                       >
-                        <Tautan href={item.href} aria-current={aktif === item.id ? 'page' : undefined}>
+                        <Tautan href={item.href} title={item.keterangan} aria-current={aktif === item.id ? 'page' : undefined}>
                           <Ikon aria-hidden="true" />
                           <span>{item.judul}</span>
                         </Tautan>
