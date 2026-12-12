@@ -24,12 +24,13 @@ import {
   type Pelanggan,
   type StatusPelanggan,
 } from './pelangganApi'
+import { formatPersen } from '../format'
 import { fieldBerubah, kePayload, LABEL_FIELD, validasiFormPelanggan, type FormPelanggan } from './pelangganLogika'
 
 const nf = new Intl.NumberFormat('id-ID')
 
 function persen(x: number | null): string {
-  return x === null ? '–' : `${x.toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`
+  return formatPersen(x)
 }
 
 function labelGolongan(v: string): string {

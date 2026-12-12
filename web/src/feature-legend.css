@@ -19,3 +19,5 @@
 .feature-legend li { display: flex; align-items: center; gap: 8px; }
 .feature-legend-garis { width: 20px; height: 4px; border-radius: 2px; flex: none; }
 .feature-legend-ikon { display: inline-flex; flex: none; }
+.feature-legend-filter { display: flex; align-items: center; gap: 8px; cursor: pointer; flex: 1; }
+.feature-legend-jumlah { margin-left: auto; color: #6b7280; font-variant-numeric: tabular-nums; }

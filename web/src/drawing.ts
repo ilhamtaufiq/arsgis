@@ -4,6 +4,7 @@ import '@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css'
 import type { FeatureCollection } from 'geojson'
 import { exportFileName } from './fileName'
 import { useMapStore } from './store'
+import { formatJarak, formatLuas } from './format'
 
 // Gambar pengguna disimpan di satu grup. Satu peta aktif pada satu waktu, jadi cukup satu grup.
 let drawn: L.FeatureGroup | null = null
@@ -18,8 +19,24 @@ export function attachDrawing(map: L.Map): () => void {
   map.pm.setLang('id')
 
   const sync = () => useMapStore.getState().setDrawnCount(group.getLayers().length)
-  const onCreate = () => {
+  const onCreate = (e: { layer: L.Layer }) => {
     sync()
+    // Hasil ukur untuk garis (jarak) dan poligon (luas + keliling).
+    const layer = e.layer as L.Polyline
+    if (typeof layer.getLatLngs === 'function') {
+      const pts = (layer.getLatLngs() as L.LatLng[]).flat(2) as L.LatLng[]
+      if (pts.length >= 2) {
+        let jarak = 0
+        for (let i = 1; i < pts.length; i++) jarak += pts[i - 1].distanceTo(pts[i])
+        const tertutup = pts[0].equals(pts[pts.length - 1]) || e.layer instanceof L.Polygon
+        if (tertutup && pts.length >= 3) {
+          if (!pts[0].equals(pts[pts.length - 1])) jarak += pts[pts.length - 1].distanceTo(pts[0])
+          useMapStore.getState().setHasilUkur(`Luas ${formatLuas(luasSferis(pts))} · keliling ${formatJarak(jarak)}`)
+        } else {
+          useMapStore.getState().setHasilUkur(`Jarak ${formatJarak(jarak)}`)
+        }
+      }
+    }
     // Selesai satu bentuk, kembali ke mode biasa supaya klik berikutnya tidak menggambar lagi.
     useMapStore.getState().setDrawMode(null)
   }
@@ -36,6 +53,8 @@ export function attachDrawing(map: L.Map): () => void {
   const unsubscribe = useMapStore.subscribe((state, prev) => {
     if (state.drawMode === prev.drawMode) return
     if (state.drawMode === 'rectangle') map.pm.enableDraw('Rectangle')
+    else if (state.drawMode === 'line') map.pm.enableDraw('Line')
+    else if (state.drawMode === 'polygon') map.pm.enableDraw('Polygon')
     else map.pm.disableDraw()
   })
 
@@ -57,6 +76,19 @@ export function drawnGeoJson(): FeatureCollection {
 export function clearDrawn(): void {
   drawn?.clearLayers()
   useMapStore.getState().setDrawnCount(0)
+  useMapStore.getState().setHasilUkur(null)
+}
+
+/** Luas poligon di permukaan bumi (rumus sferis Chamberlain–Duquette), m². */
+function luasSferis(pts: L.LatLng[]): number {
+  const R = 6378137
+  let total = 0
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i]
+    const b = pts[(i + 1) % pts.length]
+    total += ((b.lng - a.lng) * Math.PI) / 180 * (2 + Math.sin((a.lat * Math.PI) / 180) + Math.sin((b.lat * Math.PI) / 180))
+  }
+  return Math.abs((total * R * R) / 2)
 }
 
 /** Unduh gambar sebagai berkas GeoJSON. Mengembalikan jumlah fitur yang diekspor, 0 bila tidak ada. */

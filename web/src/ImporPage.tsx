@@ -15,7 +15,7 @@ const JENIS_TITIK: { value: string; label: string }[] = [
   { value: 'sr', label: 'Sambungan rumah (sr)' },
   { value: 'tapping', label: 'Tapping pipa' },
   { value: 'mata_air', label: 'Mata air' },
-  { value: 'valve', label: 'Valve' },
+  { value: 'valve', label: 'Katup (valve)' },
   { value: 'reservoir', label: 'Reservoir' },
   { value: 'bronkaptering', label: 'Bronkaptering' },
 ]
@@ -27,7 +27,11 @@ export function ImporPage() {
   const allowed = canSeeCustomerData(me.data ?? null)
   const networks = useQuery({ queryKey: ['networks'], queryFn: fetchNetworks })
   const pekerjaan = useQuery({ queryKey: ['pekerjaan'], queryFn: fetchPekerjaan, enabled: allowed })
-  const [networkId, setNetworkId] = useState<number | null>(null)
+  // Unit dari peta (?unit=<id>) langsung terpilih, supaya konteks tidak hilang saat pindah halaman.
+  const [networkId, setNetworkId] = useState<number | null>(() => {
+    const dariUrl = Number(new URLSearchParams(window.location.search).get('unit'))
+    return Number.isInteger(dariUrl) && dariUrl > 0 ? dariUrl : null
+  })
   const [pekerjaanId, setPekerjaanId] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [titik, setTitik] = useState('sr')
@@ -123,13 +127,19 @@ export function ImporPage() {
           </select>
         </div>
         <div className="impor-field">
-          <label htmlFor="impor-berkas">Berkas KML atau KMZ</label>
-          <input
-            id="impor-berkas"
-            type="file"
-            accept=".kml,.kmz,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz"
-            onChange={(e) => { setFile(e.target.files?.[0] ?? null); setStaged(null) }}
-          />
+          <span id="impor-berkas-label">Berkas KML atau KMZ</span>
+          <div className="berkas-pilih">
+            <label className="impor-btn berkas-btn" htmlFor="impor-berkas">Pilih berkas</label>
+            <span aria-live="polite">{file ? file.name : 'Belum ada berkas dipilih'}</span>
+            <input
+              id="impor-berkas"
+              className="berkas-input"
+              type="file"
+              aria-labelledby="impor-berkas-label"
+              accept=".kml,.kmz,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz"
+              onChange={(e) => { setFile(e.target.files?.[0] ?? null); setStaged(null) }}
+            />
+          </div>
         </div>
         <div className="impor-aksi">
           <button type="button" className="impor-btn primary" onClick={unggah} disabled={!file || networkId === null || sibuk}>

@@ -28,16 +28,21 @@ export async function fetchDesaGeo(): Promise<DesaGeo> {
 }
 
 /** Skala warna tangerine untuk cakupan SPM. Desa tanpa target abu-abu. */
+// Tiap kelas dibedakan bukan hanya warna: ketebalan/pola garis batas poligon dan
+// pola arsir swatch legenda ikut berubah, supaya tetap terbaca tanpa membedakan warna.
 export const CAKUPAN_BINS = [
-  { max: 25, color: '#FDE3D8', label: '< 25%' },
-  { max: 50, color: '#F7B99C', label: '25 – 50%' },
-  { max: 75, color: '#EE8A63', label: '50 – 75%' },
-  { max: Infinity, color: '#C2461F', label: '≥ 75%' },
+  { max: 25, color: '#FDE3D8', label: '< 25%', weight: 0.8, dashArray: '2 4', pola: 'titik' },
+  { max: 50, color: '#F7B99C', label: '25 – 50%', weight: 1.2, dashArray: '6 4', pola: 'garis-putus' },
+  { max: 75, color: '#EE8A63', label: '50 – 75%', weight: 1.8, dashArray: '10 3', pola: 'garis-panjang' },
+  { max: Infinity, color: '#C2461F', label: '≥ 75%', weight: 2.6, dashArray: undefined, pola: 'penuh' },
 ] as const
 
-export const CAKUPAN_TANPA_TARGET = { color: '#E5E7EB', label: 'Tanpa target' }
+export const CAKUPAN_TANPA_TARGET = { color: '#E5E7EB', label: 'Tanpa target', weight: 0.8, dashArray: '1 6', pola: 'titik-renggang' }
+
+export function cakupanBin(persen: number | null) {
+  return persen === null ? CAKUPAN_TANPA_TARGET : CAKUPAN_BINS.find((b) => persen < b.max)!
+}
 
 export function cakupanColor(persen: number | null): string {
-  if (persen === null) return CAKUPAN_TANPA_TARGET.color
-  return CAKUPAN_BINS.find((b) => persen < b.max)!.color
+  return cakupanBin(persen).color
 }

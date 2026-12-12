@@ -1,4 +1,5 @@
 import './preflight.css'
+import { formatPersen } from './format'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ChangeEvent } from 'react'
 import { fetchMe, type Role } from './api'
@@ -56,7 +57,7 @@ export function DesaDetailPage({ id }: { id: number }) {
               </CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Stat label="Cakupan SPM" value={d.summary.cakupan_persen === null ? 'Tanpa target' : `${d.summary.cakupan_persen}%`} />
+              <Stat label="Cakupan SPM" value={d.summary.cakupan_persen === null ? 'Tanpa target' : formatPersen(d.summary.cakupan_persen)} />
               <Stat label="Target" value={`${nf(d.summary.target_kk)} KK`} />
               <Stat label="JP (perpipaan)" value={`${nf(d.summary.jp_kk)} KK`} />
               <Stat label="BJP" value={`${nf(d.summary.bjp_kk)} KK`} />

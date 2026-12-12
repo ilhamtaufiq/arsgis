@@ -1,4 +1,5 @@
 import { labelStatusBatch } from './importLogic'
+import { formatTanggal } from './format'
 import './preflight.css'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -194,7 +195,7 @@ function UsersTab({ currentUser }: { currentUser: string }) {
                         {u.active ? 'Aktif' : 'Nonaktif'}
                       </Button>
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{u.created_at}</TableCell>
+                    <TableCell className="text-muted-foreground">{formatTanggal(u.created_at)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -311,7 +312,7 @@ function ImportsTab() {
                       {labelStatusBatch(i.status)}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{i.waktu}</TableCell>
+                  <TableCell className="text-muted-foreground">{formatTanggal(i.waktu)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -396,7 +397,7 @@ function SyncTab() {
             <TableBody>
               {runs.data.data.map((r) => (
                 <TableRow key={r.id}>
-                  <TableCell className="whitespace-nowrap text-muted-foreground">{r.mulai_at}</TableCell>
+                  <TableCell className="whitespace-nowrap text-muted-foreground">{formatTanggal(r.mulai_at)}</TableCell>
                   <TableCell>{r.dipicu_oleh}</TableCell>
                   <TableCell>
                     <Badge variant={STATUS_VARIANT[r.status]}>{r.status}</Badge>

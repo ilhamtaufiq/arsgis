@@ -298,10 +298,14 @@ function DetailLaporan({ id, bisaCatat, networkId }: { id: number; bisaCatat: bo
         ))}
       </div>
       {bisaCatat && g.foto.length < 5 && (
-        <label className="om-field">
-          Tambah foto (JPEG atau PNG, maks 5 MB)
-          <input type="file" accept="image/jpeg,image/png" onChange={pilihFoto} disabled={foto.isPending} />
-        </label>
+        <div className="om-field">
+          <span>Tambah foto (JPEG atau PNG, maks 5 MB)</span>
+          <div className="berkas-pilih">
+            <label className="impor-btn berkas-btn" htmlFor="gangguan-foto">Pilih foto</label>
+            <span aria-live="polite">{foto.isPending ? 'Mengunggah…' : 'Belum ada foto dipilih'}</span>
+            <input id="gangguan-foto" className="berkas-input" type="file" accept="image/jpeg,image/png" onChange={pilihFoto} disabled={foto.isPending} />
+          </div>
+        </div>
       )}
       {pesanFoto && <p role="status" className="om-muted">{pesanFoto}</p>}
     </article>
