@@ -5,14 +5,13 @@ import { useQuery } from '@tanstack/react-query'
 import { fetchMe } from './api'
 import { AuthPanel } from './Auth'
 import { fetchDesaGeo } from './cakupanApi'
-import { formatAngka } from './format'
 import { projectPaths } from './landingMap'
 
 // Kemampuan yang benar-benar ada di aplikasi, ditulis apa adanya.
 const KEMAMPUAN = [
   {
     judul: 'Peta jaringan per unit SPAM',
-    isi: 'Pipa transmisi dan distribusi, katup (valve), reservoir, intake, pompa, menara air, hidran umum, meter induk, dan sambungan rumah — 13 jenis fitur di atas batas desa BPS dan basemap PMTiles yang di-host sendiri. Layer bisa disaring per jenis, titik yang berdekatan dikelompokkan, dan pencarian mencakup unit, desa, dan fitur.',
+    isi: 'Pipa transmisi dan distribusi, katup (valve), reservoir, intake, pompa, menara air, hidran umum, meter induk, dan sambungan rumah — berbagai jenis fitur jaringan di atas batas desa BPS dan basemap PMTiles yang di-host sendiri. Layer bisa disaring per jenis, titik yang berdekatan dikelompokkan, dan pencarian mencakup unit, desa, dan fitur.',
   },
   {
     judul: 'Data existing per unit dan desa',
@@ -28,7 +27,7 @@ const KEMAMPUAN = [
   },
   {
     judul: 'Kelengkapan data per desa',
-    isi: 'Tabel 360 desa yang bisa dicari, diurutkan, dan disaring per status: desa mana yang belum punya batas, POKMAS, atau sambungan rumah tercatat.',
+    isi: 'Tabel seluruh desa di Kabupaten Cianjur yang bisa dicari, diurutkan, dan disaring per status: desa mana yang belum punya batas, POKMAS, atau sambungan rumah tercatat.',
   },
   {
     judul: 'Sinkron baca-saja dari APIAMIS',
@@ -36,32 +35,15 @@ const KEMAMPUAN = [
   },
 ]
 
-/** Halaman depan arsgis: peta batas desa Cianjur yang sebenarnya, angka existing, dan isi aplikasi. */
+/** Halaman depan arsgis: peta batas desa Cianjur yang sebenarnya dan isi aplikasi, tanpa angka statistik. */
 export function LandingPage() {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
   const desa = useQuery({ queryKey: ['desa-geo'], queryFn: fetchDesaGeo, staleTime: 5 * 60_000 })
 
   const peta = useMemo(() => {
     const features = desa.data?.features ?? []
-    const paths = projectPaths(features.map((f) => f.geometry))
-    const jumlah = (ambil: (p: (typeof features)[number]['properties']) => number) =>
-      features.reduce((total, f) => total + (ambil(f.properties) || 0), 0)
-    return {
-      paths,
-      features,
-      desa: features.length,
-      kecamatan: new Set(features.map((f) => f.properties.kecamatan)).size,
-      unit: jumlah((p) => p.unit_count),
-      sr: jumlah((p) => p.sr),
-    }
+    return { paths: projectPaths(features.map((f) => f.geometry)), features }
   }, [desa.data])
-
-  const angka = [
-    { nilai: peta.unit ? formatAngka(peta.unit) : '364', label: 'unit SPAM tercatat' },
-    { nilai: peta.desa ? formatAngka(peta.desa) : '360', label: 'desa dalam 32 kecamatan' },
-    { nilai: '±209', label: 'fitur jaringan terpetakan (±9,36 km pipa, per Desember 2026)' },
-    { nilai: peta.sr ? formatAngka(peta.sr) : '54.404', label: 'sambungan rumah tercatat' },
-  ]
 
   return (
     <div className="landing">
@@ -103,14 +85,13 @@ export function LandingPage() {
               </div>
             ) : desa.isError ? (
               <div className="landing-peta-status">
-                Peta batas desa belum bisa dimuat. Angka existing per Desember 2026: 364 unit SPAM, 360 desa dalam
-                32 kecamatan, 54.404 sambungan rumah tercatat — bersumber Arumanis/APIAMIS.
+                Peta batas desa belum bisa dimuat. Muat ulang halaman untuk mencoba lagi.
               </div>
             ) : (
               <svg
                 viewBox="0 0 800 620"
                 role="img"
-                aria-label={`Peta batas ${peta.desa} desa dalam ${peta.kecamatan} kecamatan di Kabupaten Cianjur`}
+                aria-label="Peta batas desa di Kabupaten Cianjur"
               >
                 {peta.features.map((f, i) =>
                   peta.paths[i] ? (
@@ -131,37 +112,24 @@ export function LandingPage() {
             )}
             <figcaption>
               <p>
-                Batas {peta.desa || 360} desa dalam {peta.kecamatan || 32} kecamatan, Kabupaten Cianjur. Sumber
-                batas: BPS, dimuat langsung dari data arsgis.
+                Batas desa di seluruh Kabupaten Cianjur. Sumber batas: BPS, dimuat langsung dari data arsgis.
               </p>
             </figcaption>
           </figure>
         </section>
 
-        <section className="landing-angka" aria-label="Angka existing">
-          {angka.map((a) => (
-            <div key={a.label} className="landing-angka-item">
-              <strong>{a.nilai}</strong>
-              <span>{a.label}</span>
-            </div>
-          ))}
-        </section>
-
         <section className="landing-isi">
           <h2>Isi aplikasi</h2>
-          <ol className="landing-kemampuan">
-            {KEMAMPUAN.map((k, i) => (
+          <ul className="landing-kemampuan">
+            {KEMAMPUAN.map((k) => (
               <li key={k.judul}>
-                <span className="landing-nomor" aria-hidden="true">
-                  {String(i + 1).padStart(2, '0')}
-                </span>
                 <div>
                   <h3>{k.judul}</h3>
                   <p>{k.isi}</p>
                 </div>
               </li>
             ))}
-          </ol>
+          </ul>
         </section>
       </main>
 
