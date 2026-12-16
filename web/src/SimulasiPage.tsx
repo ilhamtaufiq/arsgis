@@ -40,6 +40,8 @@ import {
   type PilihanPetaDasar,
 } from './petaDasar'
 import { PemilihPetaDasar, buatLapisanPetaDasar, usePilihanPetaDasar } from './PetaDasar'
+import { KotakCariLokasi, pasangPinLokasi, terbangKeLokasi } from './CariLokasi'
+import type { HasilLokasi } from './cariLokasi'
 import type { Bbox, Network } from './types'
 import { KonfirmasiDialog } from './KonfirmasiDialog'
 import {
@@ -225,6 +227,8 @@ export function SimulasiPage() {
   pilihanPetaDasarRef.current = pilihanPetaDasar
   const desaReferensiRef = useRef<L.GeoJSON | null>(null)
   const asetReferensiRef = useRef<L.GeoJSON | null>(null)
+  const [pinLokasi, setPinLokasi] = useState<HasilLokasi | null>(null)
+  const pinLokasiRef = useRef<L.Marker | null>(null)
   const berkasRef = useRef<HTMLInputElement>(null)
   const berkasPetaRef = useRef<HTMLInputElement>(null)
   const mintaFitRef = useRef(false)
@@ -413,6 +417,21 @@ export function SimulasiPage() {
     petaDasarRef.current = baru
     petaDasarTerpasangRef.current = pilihanPetaDasar
   }, [pilihanPetaDasar])
+
+  // Pin hasil cari lokasi: hanya penanda tempat menggambar, model tidak berubah.
+  useEffect(() => {
+    const map = mapRef.current
+    pinLokasiRef.current?.remove()
+    pinLokasiRef.current = null
+    if (!map || !pinLokasi) return
+    const marker = pasangPinLokasi(map, pinLokasi, () => setPinLokasi(null))
+    pinLokasiRef.current = marker
+    terbangKeLokasi(map, pinLokasi, marker)
+    return () => {
+      marker.remove()
+      if (pinLokasiRef.current === marker) pinLokasiRef.current = null
+    }
+  }, [pinLokasi])
 
   // Tampil/sembunyi + isi lapisan referensi batas desa.
   useEffect(() => {
@@ -1085,6 +1104,7 @@ export function SimulasiPage() {
         <div className="sim-page-peta-bungkus">
           <div ref={petaRef} className="sim-page-peta" aria-label="Peta editor model simulasi" />
           <div className="sim-page-peta-kontrol">
+            <KotakCariLokasi onPilih={setPinLokasi} pin={pinLokasi} onHapusPin={() => setPinLokasi(null)} />
             <PemilihPetaDasar pilihan={pilihanPetaDasar} onPilih={pilihPetaDasar} />
             <div className="sim-page-referensi" role="group" aria-label="Lapisan referensi">
               <button

@@ -4,6 +4,7 @@ import type { Bbox, FeatureType, PipeFeature, PipeFunction } from './types'
 import type { DesaProps } from './cakupanApi'
 import { ASET_BARU, ASET_LABEL } from './asetStyle'
 import type { OverlaySimulasi } from './simulasi'
+import type { HasilLokasi } from './cariLokasi'
 
 export const LAYER_LABELS: Record<Exclude<FeatureType, 'pipa'>, string> = {
   tapping: 'Tapping pipa',
@@ -73,6 +74,9 @@ type MapState = {
   /** Hasil simulasi EPANET / jaringan impor yang sedang digambar di peta. */
   simulasiOverlay: OverlaySimulasi | null
   setSimulasiOverlay: (overlay: OverlaySimulasi | null) => void
+  /** Pin sementara hasil cari lokasi (alamat/koordinat), null bila tidak ada. */
+  lokasiPin: HasilLokasi | null
+  setLokasiPin: (pin: HasilLokasi | null) => void
   /** Titik yang sedang dicek, null bila belum ada klik. */
   titikCek: { lat: number; lng: number } | null
   setPanel: (panel: 'layer' | 'alat' | 'edit' | 'simulasi' | null) => void
@@ -115,6 +119,8 @@ export const useMapStore = create<MapState>((set) => ({
   titikCek: null,
   simulasiOverlay: null,
   setSimulasiOverlay: (simulasiOverlay) => set({ simulasiOverlay }),
+  lokasiPin: null,
+  setLokasiPin: (lokasiPin) => set({ lokasiPin }),
   setPanel: (panel) =>
     set((s) => ({ panel: s.panel === panel ? null : panel, drawMode: null, cekTitikAktif: false, titikCek: null })),
   setDrawMode: (mode) => set({ drawMode: mode, cekTitikAktif: false, titikCek: null }),

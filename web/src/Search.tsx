@@ -1,6 +1,8 @@
 import { useState, type KeyboardEvent } from 'react'
 import { useMapStore } from './store'
 import { FEATURE_META, ikonHtml } from './featureIcons'
+import { SUMBER_ALAMAT, hasilDariKoordinat, parseKoordinat, type HasilLokasi } from './cariLokasi'
+import { useCariAlamat } from './CariLokasi'
 import type { DesaProps } from './cakupanApi'
 import type { Network, PipeFeature } from './types'
 
@@ -11,12 +13,14 @@ type Props = {
 }
 
 type Hasil =
+  | { grup: 'Lokasi'; kunci: string; label: string; sub: string; lokasi: HasilLokasi }
   | { grup: 'Unit SPAM'; kunci: string; label: string; sub: string; unit: Network }
   | { grup: 'Desa'; kunci: string; label: string; sub: string; desa: DesaProps }
   | { grup: 'Fitur'; kunci: string; label: string; sub: string; fitur: PipeFeature }
 
 /**
- * Pencarian federasi di peta: unit SPAM, desa, dan fitur di area tampil, hasil berkelompok.
+ * Pencarian federasi di peta: lokasi (alamat OpenStreetMap dan koordinat),
+ * unit SPAM, desa, dan fitur di area tampil, hasil berkelompok.
  * Pelanggan belum ikut karena belum ada endpoint pencarian pelanggan untuk peta.
  */
 export function SearchBox({ features, units, desa }: Props) {
@@ -28,11 +32,22 @@ export function SearchBox({ features, units, desa }: Props) {
   const setNetwork = useMapStore((s) => s.setNetwork)
   const selectDesa = useMapStore((s) => s.selectDesa)
   const setDesaFokus = useMapStore((s) => s.setDesaFokus)
+  const lokasiPin = useMapStore((s) => s.lokasiPin)
+  const setLokasiPin = useMapStore((s) => s.setLokasiPin)
+  const alamat = useCariAlamat(query)
+  const tafsir = parseKoordinat(query)
 
   const term = query.trim().toLowerCase()
   const cocok = (teks: string) => teks.toLowerCase().includes(term)
+  const hasilLokasi: Hasil[] = term
+    ? [
+        ...(tafsir?.jenis === 'koordinat' ? [hasilDariKoordinat(tafsir)] : []),
+        ...alamat.hasil,
+      ].map((lokasi): Hasil => ({ grup: 'Lokasi', kunci: lokasi.kunci, label: lokasi.label, sub: lokasi.sub, lokasi }))
+    : []
   const hasil: Hasil[] = term
     ? [
+        ...hasilLokasi,
         ...units
           .filter((u) => cocok(u.nama))
           .slice(0, 5)
@@ -64,11 +79,13 @@ export function SearchBox({ features, units, desa }: Props) {
       ]
     : []
   const open = focused || term !== ''
-  const showResults = term !== ''
+  const showResults = term !== '' || (focused && lokasiPin !== null)
   const highlighted = hasil.length ? Math.min(cursor, hasil.length - 1) : 0
 
   function pick(h: Hasil) {
-    if (h.grup === 'Unit SPAM') {
+    if (h.grup === 'Lokasi') {
+      setLokasiPin(h.lokasi)
+    } else if (h.grup === 'Unit SPAM') {
       setNetwork(h.unit.id)
     } else if (h.grup === 'Desa') {
       setDesaFokus(h.desa.id)
@@ -105,9 +122,9 @@ export function SearchBox({ features, units, desa }: Props) {
           <path d="M20 20l-4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
         </svg>
         <input
-          aria-label="Cari unit, desa, atau fitur"
+          aria-label="Cari unit, desa, fitur, alamat, atau koordinat"
           aria-expanded={showResults && hasil.length > 0}
-          placeholder="Cari unit, desa, atau fitur"
+          placeholder="Cari unit, desa, fitur, alamat, koordinat"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value)
@@ -132,6 +149,20 @@ export function SearchBox({ features, units, desa }: Props) {
 
       {showResults && (
         <ul className="island-results" role="listbox">
+          {lokasiPin && (
+            <li className="cari-lokasi-pin-baris">
+              <span>
+                Pin: <strong>{lokasiPin.label}</strong>
+              </span>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setLokasiPin(null)}
+              >
+                Hapus pin
+              </button>
+            </li>
+          )}
           {hasil.map((h, i) => {
             const kepala = h.grup !== grupTerakhir ? h.grup : null
             grupTerakhir = h.grup
@@ -158,9 +189,15 @@ export function SearchBox({ features, units, desa }: Props) {
               </li>
             )
           })}
-          {hasil.length === 0 && (
-            <li className="island-empty">Tidak ada unit, desa, atau fitur yang cocok. Fitur hanya dicari di area peta saat ini.</li>
+          {tafsir?.jenis === 'galat' && <li className="cari-lokasi-catatan">{tafsir.pesan}</li>}
+          {alamat.status === 'memuat' && <li className="cari-lokasi-catatan">Mencari alamat…</li>}
+          {alamat.status === 'galat' && alamat.pesan && <li className="cari-lokasi-catatan">{alamat.pesan}</li>}
+          {term !== '' && hasil.length === 0 && alamat.status !== 'memuat' && tafsir?.jenis !== 'galat' && (
+            <li className="island-empty">
+              Tidak ada yang cocok. Fitur hanya dicari di area peta saat ini; alamat bergantung data OpenStreetMap.
+            </li>
           )}
+          {term !== '' && <li className="cari-lokasi-sumber">Alamat: {SUMBER_ALAMAT}</li>}
         </ul>
       )}
     </div>

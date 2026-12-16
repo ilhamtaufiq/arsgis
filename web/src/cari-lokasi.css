@@ -1,0 +1,234 @@
+/* Cari lokasi (alamat + koordinat): kotak mandiri di /simulasi, pin, dan popup.
+   Di /peta hasil Lokasi menyatu ke dropdown SearchBox yang sudah ada. */
+
+.cari-lokasi {
+  position: relative;
+  width: min(320px, calc(100vw - 92px));
+  color: var(--map-text);
+}
+
+.cari-lokasi-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 6px 0 12px;
+  background: var(--map-float);
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-lg);
+  box-shadow: var(--map-shadow-float);
+  -webkit-backdrop-filter: blur(var(--map-float-blur));
+  backdrop-filter: blur(var(--map-float-blur));
+  color: var(--map-text-muted);
+}
+
+.cari-lokasi-bar:focus-within {
+  outline: 2px solid var(--map-accent);
+  outline-offset: 2px;
+}
+
+.cari-lokasi-bar input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--map-text);
+  font: inherit;
+  font-size: var(--map-text-base);
+  caret-color: var(--map-accent-strong);
+}
+
+.cari-lokasi-bar input::placeholder {
+  color: var(--map-text-muted);
+}
+
+.cari-lokasi-bar input:focus-visible {
+  outline: none;
+}
+
+.cari-lokasi-bersih {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--map-surface);
+  color: var(--map-text);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cari-lokasi-hasil {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 1200;
+  max-height: min(60dvh, 420px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--map-bg);
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-lg);
+  box-shadow: var(--map-shadow-float);
+}
+
+.cari-lokasi-hasil > li > button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--map-radius-md);
+  background: transparent;
+  color: var(--map-text);
+  font: inherit;
+  font-size: var(--map-text-base);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cari-lokasi-hasil > li > button:hover {
+  background: var(--map-surface);
+}
+
+.cari-lokasi-hasil > li > button.is-active {
+  background: var(--map-accent-soft);
+  box-shadow: inset 3px 0 0 var(--map-accent-strong);
+}
+
+.cari-lokasi-nama {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cari-lokasi-hasil small {
+  color: var(--map-text-muted);
+  font-size: var(--map-text-xs);
+  overflow-wrap: anywhere;
+}
+
+.cari-lokasi-pin-baris {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: var(--map-text-sm);
+  border-bottom: 1px solid var(--map-border);
+}
+
+.cari-lokasi-pin-baris button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--map-border-input);
+  border-radius: var(--map-radius-md);
+  background: var(--map-bg);
+  color: var(--map-text);
+  font: inherit;
+  font-size: var(--map-text-sm);
+  cursor: pointer;
+}
+
+.cari-lokasi-catatan {
+  padding: 8px 10px;
+  color: var(--map-text-muted);
+  font-size: var(--map-text-sm);
+}
+
+.cari-lokasi-sumber {
+  padding: 6px 10px 4px;
+  color: var(--map-text-muted);
+  font-size: var(--map-text-xs);
+  border-top: 1px solid var(--map-border);
+}
+
+/* Pin hasil pencarian lokasi. */
+.cari-lokasi-pin {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: var(--map-accent-strong, #c2461f);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.cari-lokasi-pin::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.cari-lokasi-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  font-size: 13px;
+  color: #1f2933;
+}
+
+.cari-lokasi-popup span {
+  color: #5b6470;
+  overflow-wrap: anywhere;
+}
+
+.cari-lokasi-popup-koordinat {
+  font-variant-numeric: tabular-nums;
+}
+
+.cari-lokasi-popup-aksi {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.cari-lokasi-popup-aksi button {
+  flex: 1;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #fff;
+  color: #1f2933;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.cari-lokasi-popup-aksi button:hover {
+  background: #f3f4f6;
+}
+
+@media (max-width: 767px) {
+  /* Font 16 px mencegah browser iOS memperbesar halaman saat kolom cari difokus. */
+  .cari-lokasi-bar input {
+    font-size: 16px;
+  }
+}
+
+/* Hasil Lokasi di dropdown pencarian /peta: alamat panjang dipotong rapi. */
+.island-results .island-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.island-results small {
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
