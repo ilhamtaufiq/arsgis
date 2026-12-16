@@ -615,6 +615,8 @@ export function buatInp(model: Pick<ModelSimulasi, 'judul' | 'nodes' | 'pipes'>,
 
 export type NodeImpor = {
   id: string
+  /** Nama asli elemen bila ada (mis. dari impor peta); dipakai sebagai nama aset. */
+  nama?: string
   jenis: JenisNode
   elevasiM: number | null
   demandLps: number
@@ -628,6 +630,8 @@ export type JenisKatup = 'PRV' | 'PSV' | 'TCV'
 
 export type LinkImpor = {
   id: string
+  /** Nama asli elemen bila ada (mis. dari impor peta); dipakai sebagai nama aset. */
+  nama?: string
   jenis: 'pipa' | 'pompa' | 'valve'
   dari: string
   ke: string
@@ -909,7 +913,7 @@ export function petakanKeAset(model: ModelImpor): { aset: AsetImpor[]; perJenis:
     if (n.jenis === 'reservoir') {
       aset.push({
         feature_type: 'reservoir',
-        nama: n.id,
+        nama: n.nama ?? n.id,
         diameter_mm: null,
         elevasi_m: n.headM,
         kapasitas_m3: null,
@@ -924,7 +928,7 @@ export function petakanKeAset(model: ModelImpor): { aset: AsetImpor[]; perJenis:
           : null
       aset.push({
         feature_type: 'menara_air',
-        nama: n.id,
+        nama: n.nama ?? n.id,
         diameter_mm: null,
         elevasi_m: n.elevasiM,
         kapasitas_m3: kapasitas === null ? null : Number(kapasitas.toFixed(2)),
@@ -934,7 +938,7 @@ export function petakanKeAset(model: ModelImpor): { aset: AsetImpor[]; perJenis:
     } else if (n.demandLps > 0) {
       aset.push({
         feature_type: 'sr',
-        nama: n.id,
+        nama: n.nama ?? n.id,
         diameter_mm: null,
         elevasi_m: n.elevasiM,
         kapasitas_m3: null,
@@ -951,7 +955,7 @@ export function petakanKeAset(model: ModelImpor): { aset: AsetImpor[]; perJenis:
     if (l.jenis === 'pipa') {
       aset.push({
         feature_type: 'pipa',
-        nama: l.id,
+        nama: l.nama ?? l.id,
         diameter_mm: l.diameterMm === null ? null : Math.round(l.diameterMm),
         elevasi_m: null,
         kapasitas_m3: null,
@@ -969,7 +973,7 @@ export function petakanKeAset(model: ModelImpor): { aset: AsetImpor[]; perJenis:
     } else {
       aset.push({
         feature_type: l.jenis,
-        nama: l.id,
+        nama: l.nama ?? l.id,
         diameter_mm: l.diameterMm === null ? null : Math.round(l.diameterMm),
         elevasi_m: null,
         kapasitas_m3: null,

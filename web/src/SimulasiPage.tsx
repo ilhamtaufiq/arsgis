@@ -11,6 +11,7 @@ import {
   Fan,
   FilePlus2,
   FolderOpen,
+  Map as MapIcon,
   MousePointer2,
   Play,
   Redo2,
@@ -69,6 +70,17 @@ import {
   type ModelEditor,
   type NodeEditor,
 } from './editorModel'
+import {
+  ASUMSI_IMPOR_PETA_DEFAULT,
+  LABEL_KATEGORI,
+  PetaTidakValid,
+  konversiPetaKeModel,
+  parseBerkasPeta,
+  type AsumsiImporPeta,
+  type HasilParsePeta,
+  type KategoriTitik,
+  type LaporanImporPeta,
+} from './imporPeta'
 import type { HasilSimulasi } from './epanetRun'
 import type { JenisNode } from './simulasi'
 import './map-tokens.css'
@@ -92,7 +104,7 @@ const SNAP_PIKSEL = 16
 
 type Alat = 'pilih' | 'junction' | 'reservoir' | 'tank' | 'pipa' | 'pompa' | 'katup' | 'hapus'
 type Pilihan = { kind: 'node' | 'link'; id: string } | null
-type AsalModel = 'kosong' | 'impor' | 'unit' | 'tersimpan'
+type AsalModel = 'kosong' | 'impor' | 'imporPeta' | 'unit' | 'tersimpan'
 type Dialog = 'muatUnit' | 'tersimpan' | 'simpan' | 'aset' | null
 
 const ALAT: { id: Alat; label: string; ikon: typeof MousePointer2; petunjuk: string }[] = [
@@ -126,6 +138,11 @@ function unduh(nama: string, isi: string, mime = 'text/plain') {
   URL.revokeObjectURL(url)
 }
 
+/** Nama elemen dari berkas impor masuk tooltip HTML; escape dulu. */
+function esc(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
 function fmt(n: number | null | undefined, desimal = 2): string {
   if (n === null || n === undefined || Number.isNaN(n)) return '–'
   return n.toFixed(desimal).replace('.', ',')
@@ -154,6 +171,7 @@ export function SimulasiPage() {
   const [berjalan, setBerjalan] = useState(false)
   const [hasil, setHasil] = useState<HasilJalan | null>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
+  const [pratinjauPeta, setPratinjauPeta] = useState<{ namaFile: string; parse: HasilParsePeta } | null>(null)
   const [unitId, setUnitId] = useState<number | null>(null)
   const [asumsi, setAsumsi] = useState<AsumsiSimulasi>(ASUMSI_DEFAULT)
   const [panelBuka, setPanelBuka] = useState(false)
@@ -169,6 +187,7 @@ export function SimulasiPage() {
   const mapRef = useRef<L.Map | null>(null)
   const layerRef = useRef<L.LayerGroup | null>(null)
   const berkasRef = useRef<HTMLInputElement>(null)
+  const berkasPetaRef = useRef<HTMLInputElement>(null)
   const mintaFitRef = useRef(false)
 
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
@@ -395,7 +414,7 @@ export function SimulasiPage() {
         ? `<br/>Debit ${fmt(hasilLink.debitLps, 3)} L/detik · kecepatan ${fmt(hasilLink.kecepatanMps)} m/detik`
         : ''
       garis.bindTooltip(
-        `<strong>${link.id}</strong> · ${LABEL_LINK[link.jenis]} ${link.dari} → ${link.ke}${labelHasil}`,
+        `<strong>${link.id}</strong>${link.nama ? ` · ${esc(link.nama)}` : ''} · ${LABEL_LINK[link.jenis]} ${link.dari} → ${link.ke}${labelHasil}`,
         { sticky: true },
       )
       garis.on('click', () => {
@@ -453,7 +472,7 @@ export function SimulasiPage() {
         }),
       })
       const labelHasil = hasilNode ? `<br/>Tekanan ${fmt(hasilNode.tekananM, 1)} m` : ''
-      marker.bindTooltip(`<strong>${node.id}</strong> · ${LABEL_NODE[node.jenis]}${labelHasil}`, {
+      marker.bindTooltip(`<strong>${node.id}</strong>${node.nama ? ` · ${esc(node.nama)}` : ''} · ${LABEL_NODE[node.jenis]}${labelHasil}`, {
         direction: 'top',
         offset: [0, -12],
       })
@@ -525,6 +544,47 @@ export function SimulasiPage() {
     } catch (e) {
       setGalat(e instanceof InpTidakValid ? e.message : `Berkas tidak bisa dibaca: ${String(e)}`)
     }
+  }
+
+  async function pilihBerkasPeta(file: File) {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const parse = parseBerkasPeta(file.name, bytes)
+      setGalat(null)
+      setPratinjauPeta({ namaFile: file.name, parse })
+    } catch (e) {
+      // Model yang sedang dibuka tidak berubah bila berkas ditolak.
+      setGalat(e instanceof PetaTidakValid ? e.message : `Berkas peta tidak bisa dibaca: ${String(e)}`)
+    }
+  }
+
+  function terapkanImporPeta(
+    mode: 'ganti' | 'tambah',
+    modelImpor: ModelEditor,
+    laporan: LaporanImporPeta,
+    namaFile: string,
+  ) {
+    setPratinjauPeta(null)
+    const ringkas = `${modelImpor.nodes.length} node, ${modelImpor.links.length} pipa`
+    if (mode === 'ganti') {
+      const judulBaru = namaFile.replace(/\.(kml|kmz|gpx)$/i, '') || 'Model impor peta'
+      mintaGantiModel(() => {
+        muatModel(modelImpor, judulBaru, 'imporPeta', laporan.peringatan)
+        setPesan(`Peta ${namaFile} dimuat sebagai model: ${ringkas}. Periksa catatan pemuatan, lalu simulasikan.`)
+      })
+      return
+    }
+    mintaFitRef.current = true
+    ubah({ tipe: 'tambahModel', model: modelImpor })
+    if (model.nodes.length === 0) {
+      setAsal('imporPeta')
+      setJudul(namaFile.replace(/\.(kml|kmz|gpx)$/i, '') || 'Model impor peta')
+    }
+    setCatatan(laporan.peringatan)
+    setPilihan(null)
+    setDraf(null)
+    setPanelBuka(true)
+    setPesan(`Peta ${namaFile} ditambahkan ke model: ${ringkas}. Satu langkah Urungkan membatalkannya.`)
   }
 
   const muatUnitMutasi = useMutation({
@@ -669,6 +729,9 @@ export function SimulasiPage() {
           <button type="button" onClick={() => berkasRef.current?.click()}>
             <Upload size={16} aria-hidden="true" /> Impor .inp
           </button>
+          <button type="button" onClick={() => berkasPetaRef.current?.click()}>
+            <MapIcon size={16} aria-hidden="true" /> Impor peta KML/KMZ/GPX
+          </button>
           <button type="button" onClick={() => setDialog('muatUnit')}>
             <Building2 size={16} aria-hidden="true" /> Muat unit SPAM
           </button>
@@ -709,6 +772,18 @@ export function SimulasiPage() {
           onChange={(e) => {
             const f = e.target.files?.[0]
             if (f) void pilihBerkas(f)
+            e.target.value = ''
+          }}
+        />
+        <input
+          ref={berkasPetaRef}
+          type="file"
+          accept=".kml,.kmz,.gpx"
+          className="sim-page-file"
+          aria-label="Pilih berkas peta KML, KMZ, atau GPX"
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) void pilihBerkasPeta(f)
             e.target.value = ''
           }}
         />
@@ -757,7 +832,8 @@ export function SimulasiPage() {
               <strong>Model masih kosong.</strong>
               <span>
                 Taruh reservoir atau tangki dan beberapa junction dari toolbar kiri, hubungkan dengan pipa,
-                lalu tekan Simulasikan. Atau impor berkas .inp / muat jaringan unit SPAM dari menu atas.
+                lalu tekan Simulasikan. Atau impor berkas .inp, peta KML/KMZ/GPX, atau muat jaringan unit
+                SPAM dari menu atas.
               </span>
             </div>
           )}
@@ -833,7 +909,7 @@ export function SimulasiPage() {
                 <div><dt>Node</dt><dd>{model.nodes.length}</dd></div>
                 <div><dt>Link</dt><dd>{model.links.length}</dd></div>
                 <div><dt>Demand total</dt><dd>{fmt(demandTotal, 3)} L/detik</dd></div>
-                <div><dt>Asal model</dt><dd>{{ kosong: 'Gambar sendiri', impor: 'Impor .inp', unit: 'Jaringan unit SPAM', tersimpan: 'Simulasi tersimpan' }[asal]}</dd></div>
+                <div><dt>Asal model</dt><dd>{{ kosong: 'Gambar sendiri', impor: 'Impor .inp', imporPeta: 'Impor peta KML/KMZ/GPX', unit: 'Jaringan unit SPAM', tersimpan: 'Simulasi tersimpan' }[asal]}</dd></div>
               </dl>
             </section>
           )}
@@ -1008,7 +1084,14 @@ export function SimulasiPage() {
             const s = await simpanSimulasi({
               networkId: unit.id,
               nama,
-              sumber: asal === 'unit' ? 'jaringan_arsgis' : asal === 'impor' ? 'impor_inp' : 'gambar_sendiri',
+              sumber:
+                asal === 'unit'
+                  ? 'jaringan_arsgis'
+                  : asal === 'impor'
+                    ? 'impor_inp'
+                    : asal === 'imporPeta'
+                      ? 'impor_peta'
+                      : 'gambar_sendiri',
               inp: inpAktif,
               asumsi,
               ringkasan: {
@@ -1041,6 +1124,18 @@ export function SimulasiPage() {
             setPesan(pesanSelesai)
             queryClient.invalidateQueries({ queryKey: ['features'] })
           }}
+        />
+      )}
+      {pratinjauPeta && (
+        <DialogPratinjauPeta
+          namaFile={pratinjauPeta.namaFile}
+          parse={pratinjauPeta.parse}
+          modelAda={model.nodes.length > 0}
+          idTerpakai={[...model.nodes.map((n) => n.id), ...model.links.map((l) => l.id)]}
+          onTutup={() => setPratinjauPeta(null)}
+          onTerapkan={(mode, modelImpor, laporan) =>
+            terapkanImporPeta(mode, modelImpor, laporan, pratinjauPeta.namaFile)
+          }
         />
       )}
       {konfirmasi && (
@@ -1119,6 +1214,15 @@ function FormNode({
           onChange={(e) => setIdTeks(e.target.value)}
           onBlur={() => idTeks !== node.id && onUbah({ id: idTeks.trim() })}
           onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+      </label>
+      <label className="sim-page-field">
+        Nama (opsional, mis. nama asli dari peta)
+        <input
+          type="text"
+          value={node.nama ?? ''}
+          maxLength={120}
+          onChange={(e) => onUbah({ nama: e.target.value || undefined })}
         />
       </label>
       {node.jenis === 'junction' && (
@@ -1209,6 +1313,15 @@ function FormLink({
           onChange={(e) => setIdTeks(e.target.value)}
           onBlur={() => idTeks !== link.id && onUbah({ id: idTeks.trim() })}
           onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+      </label>
+      <label className="sim-page-field">
+        Nama (opsional, mis. nama asli dari peta)
+        <input
+          type="text"
+          value={link.nama ?? ''}
+          maxLength={120}
+          onChange={(e) => onUbah({ nama: e.target.value || undefined })}
         />
       </label>
       {link.jenis === 'pipa' && (
@@ -1330,6 +1443,123 @@ function PilihUnit({
   )
 }
 
+function DialogPratinjauPeta({
+  namaFile,
+  parse,
+  modelAda,
+  idTerpakai,
+  onTutup,
+  onTerapkan,
+}: {
+  namaFile: string
+  parse: HasilParsePeta
+  modelAda: boolean
+  idTerpakai: string[]
+  onTutup: () => void
+  onTerapkan: (mode: 'ganti' | 'tambah', model: ModelEditor, laporan: LaporanImporPeta) => void
+}) {
+  const [asumsi, setAsumsi] = useState<AsumsiImporPeta>(ASUMSI_IMPOR_PETA_DEFAULT)
+  const ganti = useMemo(() => konversiPetaKeModel(parse, asumsi), [parse, asumsi])
+  const tambah = useMemo(
+    () => konversiPetaKeModel(parse, asumsi, idTerpakai),
+    // idTerpakai dibuat ulang tiap render induk; isinya yang menentukan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [parse, asumsi, idTerpakai.join(',')],
+  )
+  const { laporan } = ganti
+  const asumsiValid =
+    asumsi.toleransiSnapM >= 0 &&
+    asumsi.diameterDefaultMm > 0 &&
+    asumsi.demandPerSrLps >= 0 &&
+    Number.isFinite(asumsi.headReservoirDefaultM)
+  const kategoriTampil = (Object.entries(laporan.titikPerKategori) as [KategoriTitik, number][]).filter(
+    ([, jumlah]) => jumlah > 0,
+  )
+  return (
+    <DialogBungkus judul={`Impor peta: ${namaFile}`} onTutup={onTutup}>
+      <p className="sim-page-muted">
+        Garis menjadi pipa, titik diklasifikasikan dari namanya (reservoir/RV/bronkaptering menjadi
+        reservoir, SR/hidran menjadi demand, menara menjadi tangki). Periksa pratinjau dan asumsi
+        sebelum model diubah; belum ada yang ditulis ke database.
+      </p>
+      <dl className="sim-page-stat">
+        <div><dt>Garis menjadi pipa</dt><dd>{ganti.model.links.length} dari {laporan.jumlahGaris}</dd></div>
+        <div><dt>Node hasil konversi</dt><dd>{ganti.model.nodes.length}</dd></div>
+        <div><dt>Diameter terbaca dari nama</dt><dd>{laporan.diameterTerbaca} garis</dd></div>
+        <div><dt>Diameter kosong (pakai asumsi)</dt><dd>{laporan.diameterKosong} garis</dd></div>
+        <div><dt>Penggabungan snapping</dt><dd>{laporan.gabunganSnap}</dd></div>
+        <div><dt>Pembelahan sambungan T</dt><dd>{laporan.pembelahanT}</dd></div>
+      </dl>
+      {kategoriTampil.length > 0 && (
+        <p className="sim-page-muted">
+          Titik per jenis: {kategoriTampil.map(([k, jumlah]) => `${jumlah} ${LABEL_KATEGORI[k]}`).join(', ')}.
+        </p>
+      )}
+      {laporan.peringatan.map((p) => (
+        <p key={p} className="sim-page-peringatan">{p}</p>
+      ))}
+      <Angka
+        label="Toleransi snapping ujung garis/titik (m)"
+        nilai={asumsi.toleransiSnapM}
+        langkah={1}
+        onUbah={(v) => setAsumsi({ ...asumsi, toleransiSnapM: v ?? 0 })}
+      />
+      <Angka
+        label="Diameter asumsi garis tanpa diameter (mm)"
+        nilai={asumsi.diameterDefaultMm}
+        langkah={5}
+        onUbah={(v) => setAsumsi({ ...asumsi, diameterDefaultMm: v ?? 0 })}
+      />
+      <Angka
+        label="Demand per titik SR/hidran (L/detik)"
+        nilai={asumsi.demandPerSrLps}
+        langkah={0.001}
+        onUbah={(v) => setAsumsi({ ...asumsi, demandPerSrLps: v ?? 0 })}
+      />
+      <Angka
+        label="Head reservoir tanpa elevasi (m)"
+        nilai={asumsi.headReservoirDefaultM}
+        langkah={1}
+        onUbah={(v) => setAsumsi({ ...asumsi, headReservoirDefaultM: v ?? 0 })}
+      />
+      {!asumsiValid && (
+        <p className="sim-page-galat" role="alert">
+          Asumsi tidak valid: toleransi dan demand tidak boleh negatif, diameter harus lebih dari 0.
+        </p>
+      )}
+      <div className="impor-aksi">
+        <button type="button" className="impor-btn" onClick={onTutup}>
+          Batal
+        </button>
+        {modelAda && (
+          <button
+            type="button"
+            className="impor-btn"
+            disabled={!asumsiValid || tambah.model.links.length === 0}
+            onClick={() => onTerapkan('tambah', tambah.model, tambah.laporan)}
+          >
+            Tambahkan ke model
+          </button>
+        )}
+        <button
+          type="button"
+          className="impor-btn utama"
+          disabled={!asumsiValid || ganti.model.links.length === 0}
+          onClick={() => onTerapkan('ganti', ganti.model, ganti.laporan)}
+        >
+          Ganti model
+        </button>
+      </div>
+      {ganti.model.links.length === 0 && (
+        <p className="sim-page-galat" role="alert">
+          Tidak ada garis yang menjadi pipa. Periksa toleransi snapping (ujung garis mungkin tergabung
+          menjadi satu node) atau gambar jaringan sebagai garis di peta sumber.
+        </p>
+      )}
+    </DialogBungkus>
+  )
+}
+
 function DialogMuatUnit({
   units,
   unitId,
@@ -1418,7 +1648,14 @@ function DialogTersimpan({
             <button type="button" onClick={() => onBuka(s)}>
               <strong>{s.nama}</strong>
               <span>
-                {s.sumber === 'jaringan_arsgis' ? 'Jaringan arsgis' : s.sumber === 'gambar_sendiri' ? 'Gambar sendiri' : 'Impor .inp'} · {s.dibuat_oleh} ·{' '}
+                {s.sumber === 'jaringan_arsgis'
+                  ? 'Jaringan arsgis'
+                  : s.sumber === 'gambar_sendiri'
+                    ? 'Gambar sendiri'
+                    : s.sumber === 'impor_peta'
+                      ? 'Impor peta'
+                      : 'Impor .inp'}{' '}
+                · {s.dibuat_oleh} ·{' '}
                 {new Date(s.created_at).toLocaleDateString('id-ID')}
               </span>
             </button>
