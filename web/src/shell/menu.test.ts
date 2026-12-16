@@ -10,21 +10,21 @@ describe('menuUntukUser', () => {
     expect(menuUntukUser(null)).toEqual([])
   })
 
-  it('viewer dan kepala desa hanya melihat Peta, Dasbor, dan O&M', () => {
-    expect(idMenu('viewer')).toEqual(['peta', 'dashboard', 'om'])
-    expect(idMenu('kepala_desa')).toEqual(['peta', 'dashboard', 'om'])
+  it('viewer dan kepala desa hanya melihat Peta, Dasbor, Simulasi, dan O&M', () => {
+    expect(idMenu('viewer')).toEqual(['peta', 'dashboard', 'simulasi', 'om'])
+    expect(idMenu('kepala_desa')).toEqual(['peta', 'dashboard', 'simulasi', 'om'])
   })
 
   it('bendahara melihat Pelanggan tanpa Impor', () => {
-    expect(idMenu('bendahara')).toEqual(['peta', 'dashboard', 'pelanggan', 'om'])
+    expect(idMenu('bendahara')).toEqual(['peta', 'dashboard', 'simulasi', 'pelanggan', 'om'])
   })
 
   it('editor melihat Pelanggan dan Impor, tanpa Admin', () => {
-    expect(idMenu('editor')).toEqual(['peta', 'dashboard', 'pelanggan', 'om', 'impor'])
+    expect(idMenu('editor')).toEqual(['peta', 'dashboard', 'simulasi', 'pelanggan', 'om', 'impor'])
   })
 
   it('admin melihat semua item', () => {
-    expect(idMenu('admin')).toEqual(['peta', 'dashboard', 'pelanggan', 'om', 'impor', 'admin'])
+    expect(idMenu('admin')).toEqual(['peta', 'dashboard', 'simulasi', 'pelanggan', 'om', 'impor', 'admin'])
   })
 
   it('label Impor memakai "Impor data"', () => {
@@ -38,6 +38,7 @@ describe('itemAktif', () => {
   it('menandai item sesuai path', () => {
     expect(itemAktif('/peta')).toBe('peta')
     expect(itemAktif('/dashboard')).toBe('dashboard')
+    expect(itemAktif('/simulasi')).toBe('simulasi')
     expect(itemAktif('/pelanggan')).toBe('pelanggan')
     expect(itemAktif('/om')).toBe('om')
     expect(itemAktif('/impor')).toBe('impor')

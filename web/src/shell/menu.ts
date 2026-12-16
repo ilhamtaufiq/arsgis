@@ -1,6 +1,6 @@
 import { canReadPelanggan, canSeeCustomerData, type User } from '../api'
 
-export type IdMenu = 'peta' | 'dashboard' | 'pelanggan' | 'om' | 'impor' | 'admin'
+export type IdMenu = 'peta' | 'dashboard' | 'simulasi' | 'pelanggan' | 'om' | 'impor' | 'admin'
 
 export type ItemMenu = {
   id: IdMenu
@@ -14,6 +14,7 @@ export type ItemMenu = {
 export const SEMUA_MENU: readonly ItemMenu[] = [
   { id: 'peta', judul: 'Peta', href: '/peta' },
   { id: 'dashboard', judul: 'Dasbor', href: '/dashboard' },
+  { id: 'simulasi', judul: 'Simulasi', href: '/simulasi', keterangan: 'Workspace simulasi hidrolik EPANET' },
   { id: 'pelanggan', judul: 'Pelanggan', href: '/pelanggan' },
   { id: 'om', judul: 'O&M', href: '/om', keterangan: 'Operasi dan pemeliharaan' },
   { id: 'impor', judul: 'Impor data', href: '/impor' },

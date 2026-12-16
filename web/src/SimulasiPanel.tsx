@@ -5,6 +5,8 @@ import { canSeeCustomerData, fetchFeatures, fetchMe, fetchNetworks } from './api
 import { KonfirmasiDialog } from './KonfirmasiDialog'
 import {
   ASUMSI_DEFAULT,
+  BBOX_CIANJUR,
+  JENIS_FITUR_SIMULASI,
   InpTidakValid,
   KEKASARAN_HW,
   LEGENDA_KECEPATAN,
@@ -28,26 +30,8 @@ import {
   type SimulasiTersimpan,
 } from './simulasiApi'
 import { useMapStore } from './store'
-import type { Bbox, FeatureType } from './types'
 import './simulasi.css'
 
-/** Bbox seluas Cianjur (di bawah batas 2 derajat backend) untuk mengambil seluruh jaringan satu unit. */
-const BBOX_CIANJUR: Bbox = { west: 106.6, south: -7.55, east: 107.85, north: -6.35 }
-const SEMUA_JENIS: FeatureType[] = [
-  'pipa',
-  'valve',
-  'reservoir',
-  'sr',
-  'bronkaptering',
-  'bak_penahan_tekanan',
-  'menara_air',
-  'hidran_umum',
-  'intake',
-  'pompa',
-  'meter_induk',
-  'tapping',
-  'mata_air',
-]
 const LABEL_JENIS_ASET: Record<string, string> = {
   pipa: 'Pipa',
   reservoir: 'Reservoir',
@@ -167,7 +151,7 @@ export function SimulasiPanel() {
   const units = useMemo(() => (networks.data ?? []).filter((n) => n.unit_spam_id !== null), [networks.data])
   const unitAktif = units.find((n) => n.id === networkId) ?? null
 
-  const jenisDiminta = SEMUA_JENIS.filter((t) => bolehKelola || t !== 'sr')
+  const jenisDiminta = JENIS_FITUR_SIMULASI.filter((t) => bolehKelola || t !== 'sr')
   const fiturUnit = useQuery({
     queryKey: ['simulasi-fitur', networkId, bolehKelola],
     queryFn: ({ signal }) => fetchFeatures(networkId, BBOX_CIANJUR, jenisDiminta, signal),
@@ -446,7 +430,8 @@ export function SimulasiPanel() {
     <div className="stack simulasi">
       <p className="panel-muted">
         Simulasi hidrolik EPANET steady-state berjalan di browser. Pipa diwarnai menurut kecepatan, node
-        menurut tekanan. Hasil indikatif mengikuti asumsi di bawah.
+        menurut tekanan. Hasil indikatif mengikuti asumsi di bawah. Untuk menggambar dan mengedit model
+        sendiri, <a href="/simulasi">buka halaman simulasi</a>.
       </p>
 
       <div className="simulasi-tab" role="tablist" aria-label="Sumber model simulasi">
@@ -678,7 +663,7 @@ export function SimulasiPanel() {
                 <button type="button" className="simulasi-buka" onClick={() => void bukaTersimpan(s.id)}>
                   <strong>{s.nama}</strong>
                   <span>
-                    {s.sumber === 'jaringan_arsgis' ? 'Jaringan arsgis' : 'Impor .inp'} · {s.dibuat_oleh} ·{' '}
+                    {s.sumber === 'jaringan_arsgis' ? 'Jaringan arsgis' : s.sumber === 'gambar_sendiri' ? 'Gambar sendiri' : 'Impor .inp'} · {s.dibuat_oleh} ·{' '}
                     {new Date(s.created_at).toLocaleDateString('id-ID')}
                   </span>
                 </button>

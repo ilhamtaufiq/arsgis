@@ -20,6 +20,7 @@ const ImporPage = lazy(() => import('./ImporPage').then((m) => ({ default: m.Imp
 const DesaDetailPage = lazy(() => import('./DesaDetailPage').then((m) => ({ default: m.DesaDetailPage })))
 const PelangganPage = lazy(() => import('./pelanggan/PelangganPage').then((m) => ({ default: m.PelangganPage })))
 const OmPage = lazy(() => import('./om/OmPage').then((m) => ({ default: m.OmPage })))
+const SimulasiPage = lazy(() => import('./SimulasiPage').then((m) => ({ default: m.SimulasiPage })))
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
@@ -46,6 +47,8 @@ function Rute() {
   if (path === '/pelanggan') return berGerbang('Pelanggan dan cakupan', <PelangganPage />, { title: 'Pelanggan' })
   if (path === '/impor') return berGerbang('Impor data', <ImporPage />, { title: 'Impor data' })
   if (path === '/om') return berGerbang('Operasi dan pemeliharaan', <OmPage />, { title: 'O&M' })
+  // Workspace simulasi EPANET berlayar penuh dengan bar atas sendiri, seperti peta.
+  if (path === '/simulasi') return berGerbang('Simulasi EPANET', <SimulasiPage />)
   if (path === '/admin') return berGerbang('Admin', <AdminPage />)
   if (/^\/desa\/\d+$/.test(path)) {
     // Halaman detail punya header dan tombol masuk sendiri, jadi shell tidak menambah tombol masuk.

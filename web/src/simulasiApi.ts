@@ -8,7 +8,7 @@ export type SimulasiTersimpan = {
   unit_spam_id: number | null
   nama_unit: string | null
   nama: string
-  sumber: 'jaringan_arsgis' | 'impor_inp'
+  sumber: 'jaringan_arsgis' | 'impor_inp' | 'gambar_sendiri'
   inp?: string
   asumsi: Partial<AsumsiSimulasi>
   ringkasan: Record<string, unknown>
@@ -29,7 +29,7 @@ async function bacaError(res: Response): Promise<string> {
 export async function simpanSimulasi(input: {
   networkId: number
   nama: string
-  sumber: 'jaringan_arsgis' | 'impor_inp'
+  sumber: 'jaringan_arsgis' | 'impor_inp' | 'gambar_sendiri'
   inp: string
   asumsi: AsumsiSimulasi
   ringkasan: Record<string, unknown>
