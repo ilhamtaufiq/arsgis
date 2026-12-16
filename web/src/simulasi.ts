@@ -89,6 +89,8 @@ export type NodeModel = {
   lng: number
   /** Elevasi junction/tank (meter). Null bila tidak ada data; .inp memakai 0. */
   elevasiM: number | null
+  /** True bila elevasi junction berasal dari deteksi DEM, bukan data aset. */
+  elevasiDariDem?: boolean
   /** Head reservoir (meter). Hanya untuk jenis reservoir. */
   headM: number | null
   demandLps: number
@@ -137,6 +139,10 @@ export type ModelSimulasi = {
     srTidakTeralokasi: number
     pipaDiameterAsumsi: number
     nodeTanpaElevasi: number
+    /** Junction yang elevasinya dari data aset terdekat. */
+    elevasiDariAset: number
+    /** Junction yang elevasinya dari deteksi DEM. */
+    elevasiDariDem: number
     pipaTerputusDariSumber: number
   }
 }
@@ -535,12 +541,62 @@ export function bangunModel(
       srTeralokasi: srTeralokasi,
       srTidakTeralokasi: srTidakTeralokasi,
       pipaDiameterAsumsi,
-      nodeTanpaElevasi,
+      nodeTanpaElevasi: nodesTerhubung.filter(
+        (n) => n.jenis === 'junction' && n.elevasiM === null,
+      ).length,
+      elevasiDariAset: nodesTerhubung.filter(
+        (n) => n.jenis === 'junction' && n.elevasiM !== null,
+      ).length,
+      elevasiDariDem: 0,
       pipaTerputusDariSumber: pipaTerputus,
     },
   }
   model.inp = buatInp(model, asumsi)
   return model
+}
+
+/**
+ * Isi elevasi junction yang tidak punya elevasi dari aset terdekat dengan
+ * hasil deteksi DEM per id node, menggantikan asumsi 0 m. Junction yang
+ * deteksinya gagal (hasil null) tetap tanpa elevasi dan dilaporkan.
+ * Peringatan elevasi lama diganti ringkasan asal elevasi yang jujur dan
+ * teks .inp disusun ulang.
+ */
+export function terapkanElevasiDem(
+  model: ModelSimulasi,
+  hasil: ReadonlyMap<string, number | null>,
+  asumsi?: AsumsiSimulasi,
+): ModelSimulasi {
+  const nodes = model.nodes.map((n) => {
+    if (n.jenis !== 'junction' || n.elevasiM !== null) return n
+    const v = hasil.get(n.id)
+    return v === null || v === undefined ? n : { ...n, elevasiM: v, elevasiDariDem: true }
+  })
+  const junction = nodes.filter((n) => n.jenis === 'junction')
+  const dariDem = junction.filter((n) => n.elevasiDariDem).length
+  const dariAset = junction.filter((n) => n.elevasiM !== null && !n.elevasiDariDem).length
+  const tetapKosong = junction.filter((n) => n.elevasiM === null).length
+  const peringatan = model.peringatan.filter((p) => !p.includes('tidak punya elevasi (dianggap 0 m)'))
+  if (dariDem > 0 || tetapKosong > 0) {
+    peringatan.push(
+      `Elevasi junction: ${dariAset} dari data aset terdekat, ${dariDem} dari DEM Copernicus 90 m ` +
+        `(Open-Meteo), ${tetapKosong} tetap dianggap 0 m karena deteksi gagal. Nilai DEM adalah model ` +
+        `permukaan 90 m dan bisa meleset beberapa meter, jadi tekanan hasil simulasi indikatif.`,
+    )
+  }
+  const berikut: ModelSimulasi = {
+    ...model,
+    nodes,
+    peringatan,
+    statistik: {
+      ...model.statistik,
+      nodeTanpaElevasi: tetapKosong,
+      elevasiDariAset: dariAset,
+      elevasiDariDem: dariDem,
+    },
+  }
+  berikut.inp = buatInp(berikut, asumsi)
+  return berikut
 }
 
 function angka(n: number, desimal = 4): string {

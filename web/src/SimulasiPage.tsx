@@ -13,6 +13,7 @@ import {
   FolderOpen,
   Lightbulb,
   Map as MapIcon,
+  Mountain,
   MousePointer2,
   Play,
   Redo2,
@@ -67,8 +68,13 @@ import {
   simpanSimulasi,
   type SimulasiTersimpan,
 } from './simulasiApi'
+import { ATRIBUSI_ELEVASI, SUMBER_ELEVASI, ambilElevasi } from './elevasi'
 import {
   KEADAAN_AWAL,
+  bolehDeteksiOtomatis,
+  nodeElevasiKosong,
+  terapkanElevasi,
+  terapkanElevasiOtomatis,
   buatInpEditor,
   coordsLink,
   dariModelImpor,
@@ -228,6 +234,15 @@ export function SimulasiPage() {
   const desaReferensiRef = useRef<L.GeoJSON | null>(null)
   const asetReferensiRef = useRef<L.GeoJSON | null>(null)
   const [pinLokasi, setPinLokasi] = useState<HasilLokasi | null>(null)
+  const [deteksiOtomatis, setDeteksiOtomatis] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('arsgis:deteksi-elevasi-otomatis') !== 'mati'
+    } catch {
+      return true
+    }
+  })
+  const [statusElevasi, setStatusElevasi] = useState<{ id: string; keadaan: 'memuat' | 'gagal' } | null>(null)
+  const [mengisiElevasi, setMengisiElevasi] = useState(false)
   const pinLokasiRef = useRef<L.Marker | null>(null)
   const berkasRef = useRef<HTMLInputElement>(null)
   const berkasPetaRef = useRef<HTMLInputElement>(null)
@@ -295,6 +310,85 @@ export function SimulasiPage() {
     dispatch(aksi)
     if (aksi.tipe !== 'gantiModel') setKotor(true)
   }, [])
+
+  const modelRef = useRef(model)
+  modelRef.current = model
+
+  /**
+   * Ambil elevasi DEM untuk satu node. Otomatis (node baru/digeser) hanya
+   * mengisi bila nilai belum diubah manual dan node belum berpindah lagi
+   * selama menunggu; eksplisit (tombol Deteksi elevasi) boleh menimpa.
+   */
+  const deteksiElevasiNode = useCallback(
+    async (node: NodeEditor, eksplisit: boolean) => {
+      setStatusElevasi({ id: node.id, keadaan: 'memuat' })
+      const [v] = await ambilElevasi([{ lat: node.lat, lng: node.lng }]).catch(() => [null])
+      setStatusElevasi((sebelum) =>
+        sebelum?.id === node.id ? (v === null ? { id: node.id, keadaan: 'gagal' } : null) : sebelum,
+      )
+      if (v === null) {
+        if (eksplisit) setGalat(`Deteksi elevasi ${node.id} gagal (jaringan atau layanan tidak menjawab). Nilai lama tidak berubah.`)
+        return
+      }
+      if (eksplisit) {
+        ubah({
+          tipe: 'ubahNode',
+          id: node.id,
+          ubah:
+            node.jenis === 'reservoir'
+              ? { headM: v, elevasiOtomatis: true }
+              : { elevasiM: v, elevasiOtomatis: true },
+        })
+        setPesan(
+          `Elevasi ${node.id} terdeteksi ${fmt(v, 1)} m dari ${SUMBER_ELEVASI}.` +
+            (node.jenis === 'reservoir' ? ' Head reservoir disetel ke elevasi tanah; naikkan manual bila muka air lebih tinggi.' : ''),
+        )
+      } else {
+        const berikut = terapkanElevasiOtomatis(modelRef.current, node.id, node.lat, node.lng, v)
+        if (berikut !== modelRef.current) {
+          dispatch({ tipe: 'terapkanTanpaRiwayat', model: berikut })
+          setKotor(true)
+        }
+      }
+    },
+    [ubah],
+  )
+
+  /** Isi massal elevasi node yang masih kosong/0, satu langkah undo. */
+  const isiElevasiKosong = useCallback(() => {
+    const kosong = nodeElevasiKosong(modelRef.current)
+    if (kosong.length === 0) {
+      setPesan('Semua node sudah punya elevasi; tidak ada yang perlu diisi.')
+      return
+    }
+    setKonfirmasi({
+      judul: 'Isi elevasi kosong dari DEM?',
+      pesan:
+        `${kosong.length} node elevasinya masih kosong/0 akan diisi dari ${SUMBER_ELEVASI} ` +
+        `(model permukaan, bisa meleset beberapa meter). Node yang elevasinya sudah terisi tidak diubah. ` +
+        `Hasilnya bisa dibatalkan dengan satu kali Urungkan.`,
+      labelAksi: `Isi ${kosong.length} node`,
+      nada: 'utama',
+      aksi: () => {
+        setKonfirmasi(null)
+        setMengisiElevasi(true)
+        void ambilElevasi(kosong.map((n) => ({ lat: n.lat, lng: n.lng })))
+          .catch(() => kosong.map(() => null))
+          .then((hasil) => {
+            const perId = new Map(kosong.map((n, i) => [n.id, hasil[i]]))
+            const terisi = hasil.filter((v) => v !== null).length
+            if (terisi > 0) {
+              ubah({ tipe: 'terapkanModel', model: terapkanElevasi(modelRef.current, perId, true) })
+            }
+            setPesan(
+              `Isi elevasi kosong selesai: ${terisi} node terisi dari DEM, ${kosong.length - terisi} gagal ` +
+                `dan tetap kosong. ${ATRIBUSI_ELEVASI}`,
+            )
+          })
+          .finally(() => setMengisiElevasi(false))
+      },
+    })
+  }, [ubah])
 
   const muatModel = useCallback(
     (baru: ModelEditor, judulBaru: string, asalBaru: AsalModel, catatanBaru: string[] = []) => {
@@ -557,6 +651,7 @@ export function SimulasiPage() {
         }
         const node = nodeBaru(model, alat, latlng.lat, latlng.lng)
         ubah({ tipe: 'tambahNode', node })
+        if (deteksiOtomatis) void deteksiElevasiNode(node, false)
         setPilihan({ kind: 'node', id: node.id })
         setPanelBuka(true)
         setPesan(`${LABEL_NODE[node.jenis]} ${node.id} ditambahkan. Atur propertinya di panel kanan.`)
@@ -577,7 +672,7 @@ export function SimulasiPage() {
       }
       if (alat === 'pilih') setPilihan(null)
     },
-    [alat, draf, klikNode, model, nodeDekat, ubah],
+    [alat, draf, klikNode, model, nodeDekat, ubah, deteksiOtomatis, deteksiElevasiNode],
   )
   const klikPetaRef = useRef(klikPeta)
   klikPetaRef.current = klikPeta
@@ -683,6 +778,11 @@ export function SimulasiPage() {
         const pos = marker.getLatLng()
         ubah({ tipe: 'geserNode', id: node.id, lat: pos.lat, lng: pos.lng })
         setPilihan({ kind: 'node', id: node.id })
+        // Nilai manual tidak ditimpa: hanya node hasil deteksi/kosong yang
+        // elevasinya mengikuti posisi baru.
+        if (deteksiOtomatis && bolehDeteksiOtomatis(node)) {
+          void deteksiElevasiNode({ ...node, lat: pos.lat, lng: pos.lng }, false)
+        }
       })
       marker.addTo(layer)
     }
@@ -692,7 +792,7 @@ export function SimulasiPage() {
       const batas = L.latLngBounds(model.nodes.map((n) => [n.lat, n.lng] as [number, number]))
       map.fitBounds(batas.pad(0.15), { maxZoom: 17 })
     }
-  }, [model, pilihan, draf, hasil, hasilBasi, alat, ubah])
+  }, [model, pilihan, draf, hasil, hasilBasi, alat, ubah, deteksiOtomatis, deteksiElevasiNode])
 
   // Pintasan keyboard: undo/redo, hapus pilihan, batalkan draf.
   useEffect(() => {
@@ -1032,6 +1132,14 @@ export function SimulasiPage() {
           </button>
           <button
             type="button"
+            disabled={model.nodes.length === 0 || mengisiElevasi}
+            title="Isi elevasi node yang masih kosong/0 dari DEM Copernicus 90 m"
+            onClick={isiElevasiKosong}
+          >
+            <Mountain size={16} aria-hidden="true" /> {mengisiElevasi ? 'Mengisi elevasi…' : 'Isi elevasi kosong'}
+          </button>
+          <button
+            type="button"
             disabled={!bolehKelola || model.nodes.length === 0}
             title={bolehKelola ? undefined : 'Butuh peran operator atau admin'}
             onClick={() => setDialog('aset')}
@@ -1175,6 +1283,8 @@ export function SimulasiPage() {
               }}
               onHapus={() => hapusNode(nodeTerpilih)}
               onTutup={() => setPilihan(null)}
+              onDeteksiElevasi={() => void deteksiElevasiNode(nodeTerpilih, true)}
+              statusElevasi={statusElevasi?.id === nodeTerpilih.id ? statusElevasi.keadaan : null}
             />
           ) : linkTerpilih ? (
             <FormLink
@@ -1216,6 +1326,24 @@ export function SimulasiPage() {
                 <div><dt>Demand total</dt><dd>{fmt(demandTotal, 3)} L/detik</dd></div>
                 <div><dt>Asal model</dt><dd>{{ kosong: 'Gambar sendiri', impor: 'Impor .inp', imporPeta: 'Impor peta KML/KMZ/GPX', unit: 'Jaringan unit SPAM', tersimpan: 'Simulasi tersimpan' }[asal]}</dd></div>
               </dl>
+              <label className="sim-page-field sim-page-centang">
+                <input
+                  type="checkbox"
+                  checked={deteksiOtomatis}
+                  onChange={(e) => {
+                    setDeteksiOtomatis(e.target.checked)
+                    try {
+                      localStorage.setItem('arsgis:deteksi-elevasi-otomatis', e.target.checked ? 'aktif' : 'mati')
+                    } catch {
+                      // Pilihan hanya diingat lokal; gagal simpan tidak menghalangi.
+                    }
+                  }}
+                />
+                Deteksi elevasi otomatis saat node ditaruh/digeser
+              </label>
+              <p className="sim-page-muted">
+                Nilai yang diubah manual tidak ditimpa deteksi otomatis. {ATRIBUSI_ELEVASI}
+              </p>
             </section>
           )}
 
@@ -1657,12 +1785,16 @@ function FormNode({
   onUbah,
   onHapus,
   onTutup,
+  onDeteksiElevasi,
+  statusElevasi,
 }: {
   node: NodeEditor
   hasilTekanan: number | null
   onUbah: (ubah: Partial<NodeEditor>) => void
   onHapus: () => void
   onTutup: () => void
+  onDeteksiElevasi: () => void
+  statusElevasi: 'memuat' | 'gagal' | null
 }) {
   const [idTeks, setIdTeks] = useState(node.id)
   return (
@@ -1698,16 +1830,16 @@ function FormNode({
       </label>
       {node.jenis === 'junction' && (
         <>
-          <Angka label="Elevasi (m)" nilai={node.elevasiM} langkah={0.5} onUbah={(v) => onUbah({ elevasiM: v ?? 0 })} />
+          <Angka label="Elevasi (m)" nilai={node.elevasiM} langkah={0.5} onUbah={(v) => onUbah({ elevasiM: v ?? 0, elevasiOtomatis: false })} />
           <Angka label="Demand (L/detik)" nilai={node.demandLps} langkah={0.1} onUbah={(v) => onUbah({ demandLps: v ?? 0 })} />
         </>
       )}
       {node.jenis === 'reservoir' && (
-        <Angka label="Head (m)" nilai={node.headM} langkah={0.5} onUbah={(v) => onUbah({ headM: v ?? 0 })} />
+        <Angka label="Head (m)" nilai={node.headM} langkah={0.5} onUbah={(v) => onUbah({ headM: v ?? 0, elevasiOtomatis: false })} />
       )}
       {node.jenis === 'tank' && node.tank && (
         <>
-          <Angka label="Elevasi dasar (m)" nilai={node.elevasiM} langkah={0.5} onUbah={(v) => onUbah({ elevasiM: v ?? 0 })} />
+          <Angka label="Elevasi dasar (m)" nilai={node.elevasiM} langkah={0.5} onUbah={(v) => onUbah({ elevasiM: v ?? 0, elevasiOtomatis: false })} />
           <Angka
             label="Diameter (m)"
             nilai={node.tank.diameterM}
@@ -1737,6 +1869,27 @@ function FormNode({
       <p className="sim-page-muted">
         Posisi {fmt(node.lat, 6)}, {fmt(node.lng, 6)}. Seret node di peta (alat Pilih) untuk memindahkannya.
       </p>
+      {node.elevasiOtomatis && (node.jenis === 'reservoir' ? node.headM !== 30 : node.elevasiM !== 0) && (
+        <p className="sim-page-muted">
+          {node.jenis === 'reservoir' ? 'Head' : 'Elevasi'} dari {SUMBER_ELEVASI}; ubah manual bila ada data
+          pengukuran, nilai manual tidak ditimpa deteksi otomatis.
+        </p>
+      )}
+      {statusElevasi === 'memuat' && (
+        <p className="sim-page-muted" role="status">Mendeteksi elevasi dari DEM…</p>
+      )}
+      {statusElevasi === 'gagal' && (
+        <p className="sim-page-peringatan">Deteksi elevasi gagal; nilai sekarang tidak berubah.</p>
+      )}
+      <button
+        type="button"
+        className="sim-page-deteksi-elevasi"
+        disabled={statusElevasi === 'memuat'}
+        onClick={onDeteksiElevasi}
+      >
+        <Mountain size={15} aria-hidden="true" /> Deteksi elevasi
+      </button>
+      <p className="sim-page-muted">{ATRIBUSI_ELEVASI}</p>
       <button type="button" className="sim-page-hapus" onClick={onHapus}>
         <Trash2 size={15} aria-hidden="true" /> Hapus node
       </button>

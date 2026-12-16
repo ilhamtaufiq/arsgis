@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { History, MoreHorizontal, Pencil, X } from 'lucide-react'
 import { fetchNetworks } from './api'
@@ -31,6 +31,7 @@ import {
   type NilaiForm,
 } from './asetForm'
 import { geometriPindah } from './asetEditing'
+import { ATRIBUSI_ELEVASI, SUMBER_ELEVASI, ambilElevasi } from './elevasi'
 import { useMapStore } from './store'
 import type { PipeFeature } from './types'
 import './aset.css'
@@ -74,10 +75,48 @@ function FormulirIsi({
     [formulir],
   )
   const [nilai, setNilai] = useState<NilaiForm>(awal)
+  const [sumberElevasi, setSumberElevasi] = useState<'dem' | null>(null)
+  const [statusElevasi, setStatusElevasi] = useState<'diam' | 'memuat' | 'gagal'>('diam')
   const [coba, setCoba] = useState(false)
   const [galat, setGalat] = useState<string | null>(null)
   const galatIsian = useMemo(() => validasiAset(jenis, nilai), [jenis, nilai])
   const wajib = new Set(wajibUntuk(jenis))
+
+  // Titik aset untuk deteksi elevasi: geometri baru (buat) atau geometri
+  // fitur existing (ubah). Garis pipa tidak punya satu elevasi titik.
+  const geometriAset = formulir.kind === 'buat' ? formulir.geometry : formulir.feature.geometry
+  const titikAset =
+    geometriAset.type === 'Point'
+      ? { lat: geometriAset.coordinates[1], lng: geometriAset.coordinates[0] }
+      : null
+  const adaFieldElevasi = fieldUntuk(jenis).includes('elevasi_m')
+
+  async function deteksiElevasi(eksplisit: boolean) {
+    if (!titikAset) return
+    setStatusElevasi('memuat')
+    const [v] = await ambilElevasi([titikAset]).catch(() => [null])
+    if (v === null) {
+      setStatusElevasi('gagal')
+      return
+    }
+    setStatusElevasi('diam')
+    setNilai((n) => {
+      // Otomatis hanya mengisi yang masih kosong; nilai manual tidak ditimpa.
+      if (!eksplisit && n.elevasi_m !== '') return n
+      setSumberElevasi('dem')
+      return { ...n, elevasi_m: String(v).replace('.', ',') }
+    })
+  }
+
+  // Isi otomatis sekali saat form dibuka bila elevasi masih kosong.
+  const deteksiAwalRef = useRef(false)
+  useEffect(() => {
+    if (deteksiAwalRef.current) return
+    deteksiAwalRef.current = true
+    if (adaFieldElevasi && titikAset && awal.elevasi_m === '') void deteksiElevasi(false)
+    // Hanya sekali per form; deteksiElevasi membaca keadaan awal form ini.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const simpan = useMutation({
     mutationFn: () => {
@@ -151,8 +190,33 @@ function FormulirIsi({
                 value={nilai[f]}
                 invalid={Boolean(pesan)}
                 kondisiSekarang={awal.kondisi}
-                onChange={(v) => setNilai((n) => ({ ...n, [f]: v }))}
+                onChange={(v) => {
+                  if (f === 'elevasi_m') setSumberElevasi(null)
+                  setNilai((n) => ({ ...n, [f]: v }))
+                }}
               />
+              {f === 'elevasi_m' && titikAset && (
+                <span className="aset-elevasi">
+                  {sumberElevasi === 'dem' && nilai.elevasi_m !== '' && (
+                    <span className="panel-muted">Dari {SUMBER_ELEVASI}; ubah manual bila ada data pengukuran.</span>
+                  )}
+                  {statusElevasi === 'memuat' && (
+                    <span className="panel-muted" role="status">Mendeteksi elevasi dari DEM…</span>
+                  )}
+                  {statusElevasi === 'gagal' && (
+                    <span className="panel-muted">Deteksi elevasi gagal; isi manual bila perlu.</span>
+                  )}
+                  <button
+                    type="button"
+                    className="tool-btn aset-deteksi-elevasi"
+                    disabled={statusElevasi === 'memuat'}
+                    onClick={() => void deteksiElevasi(true)}
+                  >
+                    Deteksi elevasi
+                  </button>
+                  <span className="panel-muted">{ATRIBUSI_ELEVASI}</span>
+                </span>
+              )}
               {pesan && <span className="aset-galat">{pesan}</span>}
             </div>
           )
@@ -238,9 +302,23 @@ export function AsetModeBar() {
   const [galat, setGalat] = useState<string | null>(null)
 
   const pindah = useMutation({
-    mutationFn: (id: number) => {
+    mutationFn: async (id: number) => {
       const geometri = geometriPindah()
       if (!geometri) throw new AsetApiError(400, 'Posisi belum terbaca. Coba seret lagi.')
+      // Aset titik yang elevasinya masih kosong sekalian diisi dari DEM di
+      // posisi baru; elevasi existing (manual) tidak ditimpa.
+      const fitur = editor?.kind === 'pindah' ? editor.feature : null
+      if (
+        geometri.type === 'Point' &&
+        fitur &&
+        fitur.properties.elevasi_m === null &&
+        fieldUntuk(fitur.properties.feature_type).includes('elevasi_m')
+      ) {
+        const [v] = await ambilElevasi([
+          { lat: geometri.coordinates[1], lng: geometri.coordinates[0] },
+        ]).catch(() => [null])
+        if (v !== null) return ubahAset(id, { geometry: geometri, elevasi_m: v })
+      }
       return pindahAset(id, geometri)
     },
     onSuccess: (data) => {
