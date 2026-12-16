@@ -1,10 +1,14 @@
 /**
  * Cari lokasi: parser koordinat lokal (desimal, belahan, DMS, UTM 48S) dan
- * pembentukan permintaan geocoding Nominatim OpenStreetMap.
+ * pencarian tempat/alamat OpenStreetMap lewat Photon publik komoot sebagai
+ * sumber utama, dengan Nominatim publik sebagai cadangan bila Photon gagal
+ * atau hasilnya kosong. Keduanya tanpa kunci API dan berbasis data yang
+ * sama; Photon dipilih karena memang dibuat untuk pencarian sambil mengetik
+ * (toleran typo dan bisa dibias ke tengah peta).
  *
  * Parser murni tanpa jaringan: ketikan yang berbentuk koordinat dikenali
- * seketika, alamat dicari ke Nominatim publik dengan jeda dan cache sesi
- * (lihat hook di CariLokasi.tsx) sesuai kebijakan pemakaian layanan itu.
+ * seketika, alamat dicari dengan jeda dan cache sesi (lihat hook di
+ * CariLokasi.tsx) supaya pemakaian layanan publiknya tetap wajar.
  */
 
 export type HasilLokasi = {
@@ -14,6 +18,10 @@ export type HasilLokasi = {
   lat: number
   lng: number
   sumber: 'koordinat' | 'alamat'
+  /** Layanan geocoding yang menghasilkan baris ini, untuk label sumber. */
+  layanan?: 'photon' | 'nominatim'
+  /** Kotak pembatas hasil [barat, selatan, timur, utara] bila layanan memberikannya. */
+  extent?: [number, number, number, number]
 }
 
 export type TafsirKoordinat =
@@ -305,15 +313,53 @@ export function hasilDariKoordinat(tafsir: Extract<TafsirKoordinat, { jenis: 'ko
   }
 }
 
-// --- Nominatim -------------------------------------------------------------
+// --- Pencarian alamat: Photon utama, Nominatim cadangan --------------------
 
-/** Jeda sebelum meminta ke Nominatim publik, sesuai kebijakan pemakaiannya. */
+/**
+ * Jeda sebelum meminta ke layanan publik. Photon memang untuk autocomplete,
+ * tetapi instansi publik komoot hanya untuk pemakaian wajar tanpa jaminan
+ * ketersediaan, dan cadangan Nominatim membatasi 1 permintaan per detik,
+ * jadi jedanya dipertahankan seperti sebelumnya.
+ */
 export const JEDA_CARI_ALAMAT_MS = 650
 export const MIN_CARI_ALAMAT = 3
 export const SUMBER_ALAMAT = '© OpenStreetMap contributors'
+export const BATAS_WAKTU_CARI_MS = 8000
 
 /** Kotak pandang sekitar Kabupaten Cianjur: kiri, atas, kanan, bawah. */
 export const VIEWBOX_CIANJUR = '106.65,-6.30,107.50,-7.50'
+
+export type BiasLokasi = { lat: number; lng: number }
+
+/** Alamat hanya dicari untuk teks cukup panjang yang bukan koordinat. */
+export function layakCariAlamat(query: string): boolean {
+  const bersih = query.trim()
+  return bersih.length >= MIN_CARI_ALAMAT && parseKoordinat(bersih) === null
+}
+
+function biasValid(bias: BiasLokasi | null | undefined): BiasLokasi {
+  if (bias && Number.isFinite(bias.lat) && Number.isFinite(bias.lng) && Math.abs(bias.lat) <= 90 && Math.abs(bias.lng) <= 180) {
+    return bias
+  }
+  return ACUAN_CIANJUR
+}
+
+/**
+ * URL Photon publik. Tanpa parameter lang: instansi publik komoot hanya
+ * mendukung en/de/fr/it dan menjawab 400 untuk bahasa lain, jadi nama lokal
+ * dari data OSM yang dipakai. Tanpa bbox supaya hasil sah di luar Cianjur
+ * tidak terkunci; bias lat/lon hanya mengutamakan yang dekat tengah peta.
+ */
+export function urlCariPhoton(query: string, bias?: BiasLokasi | null): string {
+  const titik = biasValid(bias)
+  const params = new URLSearchParams({
+    q: query.trim(),
+    limit: '5',
+    lat: titik.lat.toFixed(5),
+    lon: titik.lng.toFixed(5),
+  })
+  return `https://photon.komoot.io/api/?${params.toString()}`
+}
 
 export function urlCariAlamat(query: string): string {
   const params = new URLSearchParams({
@@ -329,10 +375,109 @@ export function urlCariAlamat(query: string): string {
   return `https://nominatim.openstreetmap.org/search?${params.toString()}`
 }
 
-/** Alamat hanya dicari untuk teks cukup panjang yang bukan koordinat. */
-export function layakCariAlamat(query: string): boolean {
-  const bersih = query.trim()
-  return bersih.length >= MIN_CARI_ALAMAT && parseKoordinat(bersih) === null
+function extentValid(barat: number, selatan: number, timur: number, utara: number): HasilLokasi['extent'] {
+  const semua = [barat, selatan, timur, utara]
+  if (!semua.every(Number.isFinite)) return undefined
+  if (Math.abs(selatan) > 90 || Math.abs(utara) > 90 || Math.abs(barat) > 180 || Math.abs(timur) > 180) return undefined
+  if (barat > timur || selatan > utara) return undefined
+  return [barat, selatan, timur, utara]
+}
+
+/** Buang hasil ganda (objek OSM sama, atau nama dan titik yang sama). */
+export function dedupeHasilAlamat(hasil: HasilLokasi[]): HasilLokasi[] {
+  const terlihat = new Set<string>()
+  return hasil.filter((h) => {
+    const kunci = `${h.label.trim().toLowerCase()}|${h.lat.toFixed(5)}|${h.lng.toFixed(5)}`
+    if (terlihat.has(h.kunci) || terlihat.has(kunci)) return false
+    terlihat.add(h.kunci)
+    terlihat.add(kunci)
+    return true
+  })
+}
+
+const LABEL_JENIS_PHOTON: Record<string, string> = {
+  house: 'Bangunan',
+  street: 'Jalan',
+  locality: 'Kampung/Dusun',
+  district: 'Kecamatan/Kelurahan',
+  city: 'Kota/Kabupaten',
+  county: 'Kabupaten',
+  state: 'Provinsi',
+  country: 'Negara',
+  postcode: 'Kode pos',
+  other: 'Tempat',
+}
+
+type FiturPhoton = {
+  geometry?: { coordinates?: unknown }
+  properties?: {
+    osm_id?: number
+    osm_type?: string
+    type?: string
+    name?: string
+    street?: string
+    housenumber?: string
+    postcode?: string
+    district?: string
+    city?: string
+    county?: string
+    state?: string
+    country?: string
+    extent?: unknown
+  }
+}
+
+/**
+ * Petakan GeoJSON Photon menjadi hasil lokasi. Respons yang bukan
+ * FeatureCollection dilempar sebagai galat supaya pemanggil jatuh ke
+ * cadangan, bukan dianggap "tidak ditemukan".
+ */
+export function petakanHasilPhoton(data: unknown): HasilLokasi[] {
+  const fitur = (data as { features?: unknown } | null)?.features
+  if (!Array.isArray(fitur)) throw new Error('Respons Photon tidak valid')
+  const hasil: HasilLokasi[] = []
+  for (const baris of fitur as FiturPhoton[]) {
+    const koordinat = baris?.geometry?.coordinates
+    if (!Array.isArray(koordinat) || koordinat.length < 2) continue
+    const lng = Number(koordinat[0])
+    const lat = Number(koordinat[1])
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue
+    const p = baris.properties ?? {}
+    const jalan = [p.street?.trim(), p.housenumber?.trim()].filter(Boolean).join(' ')
+    const label =
+      p.name?.trim() ||
+      jalan ||
+      p.district?.trim() ||
+      p.city?.trim() ||
+      p.county?.trim() ||
+      (p.type ? (LABEL_JENIS_PHOTON[p.type] ?? p.type) : '') ||
+      formatKoordinat(lat, lng)
+    const bagian = [jalan, p.district, p.city, p.county, p.state, p.postcode, p.country]
+      .map((b) => b?.trim())
+      .filter((b): b is string => Boolean(b))
+    const subBagian: string[] = []
+    for (const b of bagian) {
+      if (b.toLowerCase() === label.toLowerCase()) continue
+      if (subBagian.some((s) => s.toLowerCase() === b.toLowerCase())) continue
+      subBagian.push(b)
+    }
+    const sub =
+      subBagian.slice(0, 4).join(', ') ||
+      (p.type ? (LABEL_JENIS_PHOTON[p.type] ?? p.type) : 'Alamat')
+    // extent Photon urutannya [barat, utara, timur, selatan].
+    const e = Array.isArray(p.extent) && p.extent.length === 4 ? p.extent.map(Number) : null
+    hasil.push({
+      kunci: `alamat-photon-${p.osm_type ?? 'x'}-${p.osm_id ?? `${lat},${lng}`}`,
+      label,
+      sub,
+      lat,
+      lng,
+      sumber: 'alamat',
+      layanan: 'photon',
+      extent: e ? extentValid(e[0], e[3], e[2], e[1]) : undefined,
+    })
+  }
+  return dedupeHasilAlamat(hasil)
 }
 
 type BarisNominatim = {
@@ -342,6 +487,7 @@ type BarisNominatim = {
   lat?: string
   lon?: string
   type?: string
+  boundingbox?: string[]
   address?: Record<string, string | undefined>
 }
 
@@ -356,6 +502,8 @@ export function petakanHasilAlamat(data: unknown): HasilLokasi[] {
     const label = baris.name?.trim() || bagian[0] || formatKoordinat(lat, lng)
     const sisa = bagian.filter((b) => b !== label)
     const sub = sisa.slice(0, 3).join(', ') || baris.type || 'Alamat'
+    // boundingbox Nominatim urutannya [selatan, utara, barat, timur].
+    const bb = Array.isArray(baris.boundingbox) && baris.boundingbox.length === 4 ? baris.boundingbox.map(Number) : null
     hasil.push({
       kunci: `alamat-${baris.place_id ?? `${lat},${lng}`}`,
       label,
@@ -363,24 +511,95 @@ export function petakanHasilAlamat(data: unknown): HasilLokasi[] {
       lat,
       lng,
       sumber: 'alamat',
+      layanan: 'nominatim',
+      extent: bb ? extentValid(bb[2], bb[0], bb[3], bb[1]) : undefined,
     })
   }
-  return hasil
+  return dedupeHasilAlamat(hasil)
+}
+
+type AmbilJson = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<{
+  ok: boolean
+  status: number
+  json: () => Promise<unknown>
+}>
+
+async function ambilJson(
+  url: string,
+  signal: AbortSignal | undefined,
+  fetchFn: AmbilJson,
+  batasWaktuMs: number,
+): Promise<unknown> {
+  const kontrol = new AbortController()
+  const teruskanBatal = () => kontrol.abort()
+  if (signal?.aborted) kontrol.abort()
+  else signal?.addEventListener('abort', teruskanBatal, { once: true })
+  let waktuHabis = false
+  const batas = setTimeout(() => {
+    waktuHabis = true
+    kontrol.abort()
+  }, batasWaktuMs)
+  try {
+    const res = await fetchFn(url, { signal: kontrol.signal, headers: { Accept: 'application/json' } })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return await res.json()
+  } catch (err) {
+    if (waktuHabis) throw new Error('Kehabisan waktu')
+    throw err
+  } finally {
+    clearTimeout(batas)
+    signal?.removeEventListener('abort', teruskanBatal)
+  }
+}
+
+function dibatalkanPemanggil(err: unknown, signal: AbortSignal | undefined): boolean {
+  return Boolean(signal?.aborted) && err instanceof Error && err.name === 'AbortError'
+}
+
+/**
+ * Cari alamat: Photon dulu; Nominatim hanya bila Photon gagal (jaringan,
+ * batas waktu, HTTP galat, respons tidak valid) atau hasilnya kosong.
+ * Keduanya tidak pernah dipanggil paralel untuk satu ketikan.
+ */
+export async function cariAlamat(
+  query: string,
+  opsi: {
+    bias?: BiasLokasi | null
+    signal?: AbortSignal
+    fetchFn?: AmbilJson
+    batasWaktuMs?: number
+  } = {},
+): Promise<HasilLokasi[]> {
+  const fetchFn: AmbilJson = opsi.fetchFn ?? ((url, init) => fetch(url, init))
+  const batasWaktuMs = opsi.batasWaktuMs ?? BATAS_WAKTU_CARI_MS
+  try {
+    const data = await ambilJson(urlCariPhoton(query, opsi.bias), opsi.signal, fetchFn, batasWaktuMs)
+    const hasil = petakanHasilPhoton(data)
+    if (hasil.length > 0) return hasil
+  } catch (err) {
+    if (dibatalkanPemanggil(err, opsi.signal)) throw err
+    // Photon gagal: lanjut ke cadangan di bawah.
+  }
+  const dataCadangan = await ambilJson(urlCariAlamat(query), opsi.signal, fetchFn, batasWaktuMs)
+  return petakanHasilAlamat(dataCadangan)
 }
 
 /** Cache hasil alamat selama sesi, supaya query sama tidak diminta ulang. */
 export class CacheCariAlamat {
   private isi = new Map<string, HasilLokasi[]>()
 
-  private kunci(query: string): string {
-    return query.trim().toLowerCase().replace(/\s+/g, ' ')
+  private kunci(query: string, bias?: BiasLokasi | null): string {
+    const titik = biasValid(bias)
+    // Bias dibulatkan ~1 km: geser peta sedikit tidak menghanguskan cache,
+    // pindah daerah tetap mencari ulang dengan bias baru.
+    return `${query.trim().toLowerCase().replace(/\s+/g, ' ')}|${titik.lat.toFixed(2)},${titik.lng.toFixed(2)}`
   }
 
-  ambil(query: string): HasilLokasi[] | undefined {
-    return this.isi.get(this.kunci(query))
+  ambil(query: string, bias?: BiasLokasi | null): HasilLokasi[] | undefined {
+    return this.isi.get(this.kunci(query, bias))
   }
 
-  simpan(query: string, hasil: HasilLokasi[]): void {
-    this.isi.set(this.kunci(query), hasil)
+  simpan(query: string, hasil: HasilLokasi[], bias?: BiasLokasi | null): void {
+    this.isi.set(this.kunci(query, bias), hasil)
   }
 }

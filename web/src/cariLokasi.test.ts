@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   CacheCariAlamat,
   JEDA_CARI_ALAMAT_MS,
+  cariAlamat,
   layakCariAlamat,
   parseKoordinat,
   petakanHasilAlamat,
+  petakanHasilPhoton,
   urlCariAlamat,
+  urlCariPhoton,
   utm48sKeLatLng,
 } from './cariLokasi'
 
@@ -151,6 +154,7 @@ describe('Nominatim', () => {
         lat: -6.817,
         lng: 107.142,
         sumber: 'alamat',
+        layanan: 'nominatim',
       },
     ])
     expect(petakanHasilAlamat({ bukan: 'array' })).toEqual([])
@@ -162,5 +166,173 @@ describe('Nominatim', () => {
     cache.simpan('  Kantor   Desa ', hasil)
     expect(cache.ambil('kantor desa')).toEqual(hasil)
     expect(cache.ambil('lain')).toBeUndefined()
+  })
+})
+
+const CONTOH_PHOTON = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [107.1419222, -6.8199328] },
+      properties: {
+        osm_id: 1111223424,
+        osm_type: 'W',
+        type: 'other',
+        name: 'Alun-alun Cianjur',
+        street: 'Jalan Siti Jenab',
+        housenumber: '27',
+        postcode: '43211',
+        district: 'Pamoyanan',
+        city: 'Cianjur',
+        county: 'Kabupaten Cianjur',
+        state: 'Jawa Barat',
+        country: 'Indonesia',
+        extent: [107.1411722, -6.8191828, 107.1426722, -6.8206828],
+      },
+    },
+  ],
+}
+
+describe('Photon', () => {
+  it('URL berisi query, batas hasil, dan bias tengah peta tanpa lang', () => {
+    const url = new URL(urlCariPhoton('  Alun-alun Cianjur ', { lat: -6.9, lng: 107.2 }))
+    expect(url.origin + url.pathname).toBe('https://photon.komoot.io/api/')
+    expect(url.searchParams.get('q')).toBe('Alun-alun Cianjur')
+    expect(url.searchParams.get('limit')).toBe('5')
+    expect(url.searchParams.get('lat')).toBe('-6.90000')
+    expect(url.searchParams.get('lon')).toBe('107.20000')
+    // lang=id tidak didukung instansi publik komoot, jadi tidak dikirim.
+    expect(url.searchParams.has('lang')).toBe(false)
+    expect(url.searchParams.has('bbox')).toBe(false)
+  })
+
+  it('bias kosong atau rusak jatuh ke pusat Cianjur', () => {
+    const url = new URL(urlCariPhoton('Sukamaju'))
+    expect(url.searchParams.get('lat')).toBe('-6.82000')
+    expect(url.searchParams.get('lon')).toBe('107.14000')
+    const rusak = new URL(urlCariPhoton('Sukamaju', { lat: 999, lng: 107 }))
+    expect(rusak.searchParams.get('lat')).toBe('-6.82000')
+  })
+
+  it('memetakan GeoJSON: label, alamat tersusun, extent dibalik urutannya', () => {
+    const hasil = petakanHasilPhoton(CONTOH_PHOTON)
+    expect(hasil).toEqual([
+      {
+        kunci: 'alamat-photon-W-1111223424',
+        label: 'Alun-alun Cianjur',
+        sub: 'Jalan Siti Jenab 27, Pamoyanan, Cianjur, Kabupaten Cianjur',
+        lat: -6.8199328,
+        lng: 107.1419222,
+        sumber: 'alamat',
+        layanan: 'photon',
+        extent: [107.1411722, -6.8206828, 107.1426722, -6.8191828],
+      },
+    ])
+  })
+
+  it('hasil tanpa nama memakai jalan/jenisnya dan baris rusak dibuang', () => {
+    const hasil = petakanHasilPhoton({
+      features: [
+        {
+          geometry: { coordinates: [107.14, -6.82] },
+          properties: { osm_id: 1, osm_type: 'W', type: 'street', street: 'Jalan Raya Cianjur', city: 'Cianjur' },
+        },
+        {
+          geometry: { coordinates: [107.15, -6.83] },
+          properties: { osm_id: 2, osm_type: 'N', type: 'locality', district: 'Sukamaju', city: 'Cianjur' },
+        },
+        { geometry: { coordinates: ['bukan', -6.8] }, properties: { name: 'Rusak' } },
+        { geometry: { coordinates: [107.1, -96] }, properties: { name: 'Di luar rentang' } },
+        { properties: { name: 'Tanpa geometri' } },
+      ],
+    })
+    expect(hasil.map((h) => h.label)).toEqual(['Jalan Raya Cianjur', 'Sukamaju'])
+    expect(hasil[0].sub).toBe('Cianjur')
+  })
+
+  it('dedupe objek OSM sama dan nama+titik sama', () => {
+    const fitur = CONTOH_PHOTON.features[0]
+    const hasil = petakanHasilPhoton({ features: [fitur, fitur, { ...fitur, properties: { ...fitur.properties, osm_id: 999 } }] })
+    expect(hasil).toHaveLength(1)
+  })
+
+  it('respons bukan FeatureCollection adalah galat, bukan kosong', () => {
+    expect(() => petakanHasilPhoton({ bukan: 'geojson' })).toThrow()
+    expect(() => petakanHasilPhoton(null)).toThrow()
+    expect(petakanHasilPhoton({ features: [] })).toEqual([])
+  })
+
+  it('cache membedakan bias yang jauh, menyamakan bias yang dekat', () => {
+    const cache = new CacheCariAlamat()
+    const hasil = petakanHasilPhoton(CONTOH_PHOTON)
+    cache.simpan('Sukamaju', hasil, { lat: -6.821, lng: 107.141 })
+    expect(cache.ambil('sukamaju', { lat: -6.824, lng: 107.144 })).toEqual(hasil)
+    expect(cache.ambil('sukamaju', { lat: -6.3, lng: 106.8 })).toBeUndefined()
+  })
+})
+
+describe('Photon utama, Nominatim cadangan', () => {
+  function fetchPalsu(jawaban: Record<string, { status?: number; data?: unknown }>) {
+    const panggilan: string[] = []
+    const fetchFn = async (url: string) => {
+      panggilan.push(url)
+      const kunci = url.includes('photon.komoot.io') ? 'photon' : 'nominatim'
+      const j = jawaban[kunci]
+      if (!j) throw new Error('jaringan putus')
+      return { ok: (j.status ?? 200) < 400, status: j.status ?? 200, json: async () => j.data }
+    }
+    return { fetchFn, panggilan }
+  }
+
+  const CONTOH_NOMINATIM = [
+    { place_id: 7, name: 'Sukamaju', display_name: 'Sukamaju, Cianjur, Jawa Barat', lat: '-6.8', lon: '107.1' },
+  ]
+
+  it('Photon berhasil: Nominatim tidak dipanggil', async () => {
+    const { fetchFn, panggilan } = fetchPalsu({ photon: { data: CONTOH_PHOTON }, nominatim: { data: CONTOH_NOMINATIM } })
+    const hasil = await cariAlamat('Alun-alun Cianjur', { fetchFn })
+    expect(hasil[0].layanan).toBe('photon')
+    expect(panggilan).toHaveLength(1)
+    expect(panggilan[0]).toContain('photon.komoot.io')
+  })
+
+  it('Photon kosong: jatuh ke Nominatim', async () => {
+    const { fetchFn, panggilan } = fetchPalsu({ photon: { data: { features: [] } }, nominatim: { data: CONTOH_NOMINATIM } })
+    const hasil = await cariAlamat('Sukamaju', { fetchFn })
+    expect(hasil[0].layanan).toBe('nominatim')
+    expect(panggilan).toHaveLength(2)
+  })
+
+  it('Photon 429/gagal/respons rusak: jatuh ke Nominatim', async () => {
+    for (const photon of [{ status: 429 }, { status: 500 }, { data: { rusak: true } }]) {
+      const { fetchFn } = fetchPalsu({ photon, nominatim: { data: CONTOH_NOMINATIM } })
+      const hasil = await cariAlamat('Sukamaju', { fetchFn })
+      expect(hasil[0].label).toBe('Sukamaju')
+    }
+    const jaringan = fetchPalsu({ nominatim: { data: CONTOH_NOMINATIM } })
+    expect((await cariAlamat('Sukamaju', { fetchFn: jaringan.fetchFn }))[0].layanan).toBe('nominatim')
+  })
+
+  it('keduanya gagal: galat diteruskan', async () => {
+    const { fetchFn } = fetchPalsu({ photon: { status: 429 }, nominatim: { status: 503 } })
+    await expect(cariAlamat('Sukamaju', { fetchFn })).rejects.toThrow('HTTP 503')
+  })
+
+  it('keduanya kosong: hasil kosong, bukan galat', async () => {
+    const { fetchFn } = fetchPalsu({ photon: { data: { features: [] } }, nominatim: { data: [] } })
+    await expect(cariAlamat('Tidakada', { fetchFn })).resolves.toEqual([])
+  })
+
+  it('bias diteruskan ke Photon', async () => {
+    const { fetchFn, panggilan } = fetchPalsu({ photon: { data: CONTOH_PHOTON } })
+    await cariAlamat('Alun-alun', { bias: { lat: -6.9, lng: 107.2 }, fetchFn })
+    expect(panggilan[0]).toContain('lat=-6.90000')
+    expect(panggilan[0]).toContain('lon=107.20000')
+  })
+
+  it('koordinat tetap menang: tidak layak dicari sebagai alamat', () => {
+    expect(layakCariAlamat('-6.817, 107.142')).toBe(false)
+    expect(layakCariAlamat('48S 736731 9245956')).toBe(false)
   })
 })

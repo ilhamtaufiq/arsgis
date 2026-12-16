@@ -34,7 +34,10 @@ export function SearchBox({ features, units, desa }: Props) {
   const setDesaFokus = useMapStore((s) => s.setDesaFokus)
   const lokasiPin = useMapStore((s) => s.lokasiPin)
   const setLokasiPin = useMapStore((s) => s.setLokasiPin)
-  const alamat = useCariAlamat(query)
+  const bbox = useMapStore((s) => s.bbox)
+  // Bias hasil alamat ke tengah area peta yang sedang tampil.
+  const bias = bbox ? { lat: (bbox.south + bbox.north) / 2, lng: (bbox.west + bbox.east) / 2 } : null
+  const alamat = useCariAlamat(query, bias)
   const tafsir = parseKoordinat(query)
 
   const term = query.trim().toLowerCase()
@@ -197,7 +200,7 @@ export function SearchBox({ features, units, desa }: Props) {
               Tidak ada yang cocok. Fitur hanya dicari di area peta saat ini; alamat bergantung data OpenStreetMap.
             </li>
           )}
-          {term !== '' && <li className="cari-lokasi-sumber">Alamat: {SUMBER_ALAMAT}</li>}
+          {term !== '' && <li className="cari-lokasi-sumber">Alamat: Photon/Nominatim · {SUMBER_ALAMAT}</li>}
         </ul>
       )}
     </div>

@@ -4,12 +4,12 @@ import {
   CacheCariAlamat,
   JEDA_CARI_ALAMAT_MS,
   SUMBER_ALAMAT,
+  cariAlamat,
   formatKoordinat,
   hasilDariKoordinat,
   layakCariAlamat,
   parseKoordinat,
-  petakanHasilAlamat,
-  urlCariAlamat,
+  type BiasLokasi,
   type HasilLokasi,
 } from './cariLokasi'
 import { SUMBER_ELEVASI, ambilElevasi } from './elevasi'
@@ -18,67 +18,65 @@ import './cari-lokasi.css'
 export type StatusCariAlamat = 'diam' | 'memuat' | 'selesai' | 'galat'
 
 const cacheAlamat = new CacheCariAlamat()
-const BATAS_WAKTU_MS = 8000
 
 /**
- * Hasil alamat dari Nominatim publik untuk query saat ini. Permintaan
- * di-debounce, dibatalkan bila query berubah, dan hasil query sama diambil
- * dari cache sesi, sesuai kebijakan pemakaian layanan publik itu.
+ * Hasil alamat untuk query saat ini: Photon publik sebagai sumber utama
+ * (dibias ke tengah peta bila pemanggil memberikannya), Nominatim publik
+ * sebagai cadangan bila Photon gagal atau kosong. Permintaan di-debounce,
+ * dibatalkan bila query berubah, dan hasil query sama diambil dari cache
+ * sesi, supaya pemakaian layanan publiknya tetap wajar.
  */
-export function useCariAlamat(query: string): { hasil: HasilLokasi[]; status: StatusCariAlamat; pesan: string | null } {
+export function useCariAlamat(
+  query: string,
+  bias?: BiasLokasi | null,
+): { hasil: HasilLokasi[]; status: StatusCariAlamat; pesan: string | null } {
   const [keadaan, setKeadaan] = useState<{
     query: string
     hasil: HasilLokasi[]
     status: StatusCariAlamat
     pesan: string | null
   }>({ query: '', hasil: [], status: 'diam', pesan: null })
+  // Bias dibulatkan supaya geser peta sedikit tidak memicu pencarian ulang.
+  const biasLat = bias ? Math.round(bias.lat * 100) / 100 : null
+  const biasLng = bias ? Math.round(bias.lng * 100) / 100 : null
 
   useEffect(() => {
     if (!layakCariAlamat(query)) {
       setKeadaan({ query, hasil: [], status: 'diam', pesan: null })
       return
     }
-    const tersimpan = cacheAlamat.ambil(query)
+    const titikBias = biasLat !== null && biasLng !== null ? { lat: biasLat, lng: biasLng } : null
+    const tersimpan = cacheAlamat.ambil(query, titikBias)
     if (tersimpan) {
       setKeadaan({ query, hasil: tersimpan, status: 'selesai', pesan: null })
       return
     }
     setKeadaan({ query, hasil: [], status: 'memuat', pesan: null })
     const kontrol = new AbortController()
-    let waktuHabis = false
     const jeda = setTimeout(() => {
-      const batas = setTimeout(() => {
-        waktuHabis = true
-        kontrol.abort()
-      }, BATAS_WAKTU_MS)
-      fetch(urlCariAlamat(query), { signal: kontrol.signal, headers: { Accept: 'application/json' } })
-        .then(async (res) => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`)
-          return res.json() as Promise<unknown>
-        })
-        .then((data) => {
-          const hasil = petakanHasilAlamat(data)
-          cacheAlamat.simpan(query, hasil)
+      cariAlamat(query, { bias: titikBias, signal: kontrol.signal })
+        .then((hasil) => {
+          cacheAlamat.simpan(query, hasil, titikBias)
           setKeadaan({ query, hasil, status: 'selesai', pesan: null })
         })
         .catch((err: unknown) => {
-          if (kontrol.signal.aborted && !waktuHabis) return // query berubah, hasil basi dibuang
+          if (kontrol.signal.aborted) return // query berubah, hasil basi dibuang
           setKeadaan({
             query,
             hasil: [],
             status: 'galat',
-            pesan: waktuHabis
-              ? 'Pencarian alamat kehabisan waktu. Coba lagi, atau cari dengan koordinat.'
-              : `Pencarian alamat gagal${err instanceof Error && err.message.startsWith('HTTP') ? ` (${err.message})` : ' (jaringan)'}. Pencarian lain tetap bisa dipakai.`,
+            pesan:
+              err instanceof Error && err.message === 'Kehabisan waktu'
+                ? 'Pencarian alamat kehabisan waktu. Coba lagi, atau cari dengan koordinat.'
+                : `Pencarian alamat gagal${err instanceof Error && err.message.startsWith('HTTP') ? ` (${err.message})` : ' (jaringan)'}. Pencarian lain tetap bisa dipakai.`,
           })
         })
-        .finally(() => clearTimeout(batas))
     }, JEDA_CARI_ALAMAT_MS)
     return () => {
       clearTimeout(jeda)
       kontrol.abort()
     }
-  }, [query])
+  }, [query, biasLat, biasLng])
 
   // Hasil query sebelumnya tidak ditampilkan untuk ketikan yang baru.
   return keadaan.query === query ? keadaan : { hasil: [], status: 'diam' as StatusCariAlamat, pesan: null }
@@ -169,7 +167,11 @@ export function pasangPinLokasi(map: L.Map, lokasi: HasilLokasi, onHapus: () => 
   return marker
 }
 
-/** Terbang ke hasil pencarian dan buka popup pinnya. */
+/**
+ * Terbang ke hasil pencarian dan buka popup pinnya. Bila hasil punya kotak
+ * pembatas yang wajar (desa/kecamatan/kota), peta menyesuaikan ke kotak itu;
+ * hasil titik terbang ke zoom 17 seperti sebelumnya.
+ */
 export function terbangKeLokasi(map: L.Map, lokasi: HasilLokasi, marker: L.Marker): void {
   const tujuan = L.latLng(lokasi.lat, lokasi.lng)
   if (map.getCenter().distanceTo(tujuan) < 50 && map.getZoom() >= 16) {
@@ -184,25 +186,33 @@ export function terbangKeLokasi(map: L.Map, lokasi: HasilLokasi, marker: L.Marke
   }
   map.once('moveend', buka)
   setTimeout(buka, 1500)
-  map.flyTo(tujuan, 17, { duration: 0.8 })
+  const e = lokasi.extent
+  if (e && (e[2] - e[0] > 0.002 || e[3] - e[1] > 0.002)) {
+    map.flyToBounds(L.latLngBounds([e[1], e[0]], [e[3], e[2]]), { padding: [40, 40], maxZoom: 17, duration: 0.8 })
+  } else {
+    map.flyTo(tujuan, 17, { duration: 0.8 })
+  }
 }
 
 type PropsKotak = {
   onPilih: (lokasi: HasilLokasi) => void
   pin: HasilLokasi | null
   onHapusPin: () => void
+  /** Pusat peta saat ini untuk bias hasil; dibaca saat kotak difokuskan/diketik. */
+  ambilPusatPeta?: () => BiasLokasi | null
 }
 
 /**
  * Kotak cari lokasi mandiri untuk halaman /simulasi: alamat dan koordinat.
  * Di /peta pencarian yang sama menyatu ke SearchBox sebagai grup Lokasi.
  */
-export function KotakCariLokasi({ onPilih, pin, onHapusPin }: PropsKotak) {
+export function KotakCariLokasi({ onPilih, pin, onHapusPin, ambilPusatPeta }: PropsKotak) {
   const [query, setQuery] = useState('')
   const [fokus, setFokus] = useState(false)
   const [kursor, setKursor] = useState(0)
+  const [bias, setBias] = useState<BiasLokasi | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const alamat = useCariAlamat(query)
+  const alamat = useCariAlamat(query, bias)
   const tafsir = parseKoordinat(query)
   const hasil: HasilLokasi[] = [
     ...(tafsir?.jenis === 'koordinat' ? [hasilDariKoordinat(tafsir)] : []),
@@ -249,8 +259,12 @@ export function KotakCariLokasi({ onPilih, pin, onHapusPin }: PropsKotak) {
           onChange={(e) => {
             setQuery(e.target.value)
             setKursor(0)
+            setBias(ambilPusatPeta?.() ?? null)
           }}
-          onFocus={() => setFokus(true)}
+          onFocus={() => {
+            setFokus(true)
+            setBias(ambilPusatPeta?.() ?? null)
+          }}
           onBlur={() => setFokus(false)}
           onKeyDown={tekan}
         />
@@ -305,7 +319,7 @@ export function KotakCariLokasi({ onPilih, pin, onHapusPin }: PropsKotak) {
           {alamat.status === 'selesai' && alamat.hasil.length === 0 && tafsir?.jenis !== 'koordinat' && (
             <li className="cari-lokasi-catatan">Alamat tidak ditemukan di data OpenStreetMap.</li>
           )}
-          <li className="cari-lokasi-sumber">Alamat: {SUMBER_ALAMAT}</li>
+          <li className="cari-lokasi-sumber">Alamat: Photon/Nominatim · {SUMBER_ALAMAT}</li>
         </ul>
       )}
     </div>
