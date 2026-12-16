@@ -12,6 +12,7 @@ import {
   urlCariAlamat,
   type HasilLokasi,
 } from './cariLokasi'
+import { SUMBER_ELEVASI, ambilElevasi } from './elevasi'
 import './cari-lokasi.css'
 
 export type StatusCariAlamat = 'diam' | 'memuat' | 'selesai' | 'galat'
@@ -121,6 +122,20 @@ export function pasangPinLokasi(map: L.Map, lokasi: HasilLokasi, onHapus: () => 
   const titik = document.createElement('span')
   titik.className = 'cari-lokasi-popup-koordinat'
   titik.textContent = koordinat
+  // Elevasi tanah dari DEM, diisi async; gagal = barisnya tidak tampil.
+  const elevasi = document.createElement('span')
+  elevasi.className = 'cari-lokasi-popup-koordinat'
+  elevasi.textContent = 'Elevasi tanah: mendeteksi…'
+  void ambilElevasi([{ lat: lokasi.lat, lng: lokasi.lng }])
+    .then(([v]) => {
+      elevasi.textContent =
+        v === null
+          ? ''
+          : `Elevasi tanah ±${v.toFixed(1).replace('.', ',')} m (${SUMBER_ELEVASI})`
+    })
+    .catch(() => {
+      elevasi.textContent = ''
+    })
   const aksi = document.createElement('div')
   aksi.className = 'cari-lokasi-popup-aksi'
   const tombolSalin = document.createElement('button')
@@ -136,7 +151,7 @@ export function pasangPinLokasi(map: L.Map, lokasi: HasilLokasi, onHapus: () => 
   tombolHapus.textContent = 'Hapus pin'
   tombolHapus.addEventListener('click', onHapus)
   aksi.append(tombolSalin, tombolHapus)
-  isi.append(judul, sub, titik, aksi)
+  isi.append(judul, sub, titik, elevasi, aksi)
 
   const marker = L.marker([lokasi.lat, lokasi.lng], {
     icon: L.divIcon({

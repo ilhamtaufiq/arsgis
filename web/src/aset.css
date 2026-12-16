@@ -99,3 +99,6 @@
 .impor-dialog h2 { margin: 0; font-size: 17px; }
 .impor-dialog p { margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+.aset-elevasi { display: grid; gap: 4px; justify-items: start; }
+.aset-deteksi-elevasi { min-height: 44px; }

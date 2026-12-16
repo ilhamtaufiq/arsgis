@@ -29,6 +29,13 @@ export type NodeEditor = {
   demandLps: number
   /** Head reservoir (meter). */
   headM: number
+  /**
+   * True bila elevasi/head terakhir berasal dari deteksi DEM otomatis
+   * (atau belum pernah diubah manual), sehingga boleh diperbarui saat node
+   * digeser. Nilai manual tidak pernah ditimpa deteksi otomatis. Flag ini
+   * lokal editor: tidak ikut export .inp, simpan, atau jadikan aset.
+   */
+  elevasiOtomatis?: boolean
   tank: { levelAwalM: number; levelMinM: number; levelMaksM: number; diameterM: number } | null
 }
 
@@ -89,6 +96,7 @@ export function nodeBaru(model: ModelEditor, jenis: JenisNode, lat: number, lng:
     elevasiM: 0,
     demandLps: jenis === 'junction' ? 0.1 : 0,
     headM: 30,
+    elevasiOtomatis: true,
     tank: jenis === 'tank' ? { levelAwalM: 2, levelMinM: 0.5, levelMaksM: 3, diameterM: 5 } : null,
   }
 }
@@ -155,6 +163,7 @@ export type AksiEditor =
   | { tipe: 'gantiModel'; model: ModelEditor }
   | { tipe: 'tambahModel'; model: ModelEditor }
   | { tipe: 'terapkanModel'; model: ModelEditor }
+  | { tipe: 'terapkanTanpaRiwayat'; model: ModelEditor }
   | { tipe: 'undo' }
   | { tipe: 'redo' }
 
@@ -263,6 +272,13 @@ export function reducerEditor(keadaan: KeadaanEditor, aksi: AksiEditor): Keadaan
       // Terapkan varian rekomendasi sebagai satu langkah undo.
       return denganRiwayat(keadaan, aksi.model)
     }
+    case 'terapkanTanpaRiwayat': {
+      // Hasil deteksi elevasi async yang menempel pada aksi yang sudah
+      // tercatat (tambah/geser node): bukan langkah undo tersendiri, jadi
+      // satu Urungkan membatalkan aksi asalnya beserta elevasinya.
+      if (aksi.model === keadaan.model) return keadaan
+      return { ...keadaan, model: aksi.model }
+    }
     case 'undo': {
       const sebelumnya = keadaan.lampau[keadaan.lampau.length - 1]
       if (!sebelumnya) return keadaan
@@ -281,6 +297,82 @@ export function reducerEditor(keadaan: KeadaanEditor, aksi: AksiEditor): Keadaan
         depan: keadaan.depan.slice(1),
       }
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Elevasi otomatis (DEM)
+// ---------------------------------------------------------------------------
+
+/** Nilai elevasi yang berlaku untuk node: head reservoir, elevasi junction/tangki. */
+export function nilaiElevasiNode(node: NodeEditor): number {
+  return node.jenis === 'reservoir' ? node.headM : node.elevasiM
+}
+
+/** Elevasi dianggap kosong bila 0 (default editor/impor tanpa data). */
+export function elevasiKosongNode(node: NodeEditor): boolean {
+  return nilaiElevasiNode(node) === 0
+}
+
+/**
+ * Deteksi otomatis boleh mengisi node ini: nilainya masih kosong atau
+ * hasil deteksi sebelumnya. Nilai yang diubah manual tidak ditimpa.
+ */
+export function bolehDeteksiOtomatis(node: NodeEditor): boolean {
+  return node.elevasiOtomatis === true || elevasiKosongNode(node)
+}
+
+/** Node yang elevasinya masih kosong/0, untuk isi massal. */
+export function nodeElevasiKosong(model: ModelEditor): NodeEditor[] {
+  return model.nodes.filter(elevasiKosongNode)
+}
+
+function nodeDenganElevasi(node: NodeEditor, elevasiM: number): NodeEditor {
+  return node.jenis === 'reservoir'
+    ? { ...node, headM: elevasiM, elevasiOtomatis: true }
+    : { ...node, elevasiM, elevasiOtomatis: true }
+}
+
+/**
+ * Terapkan hasil deteksi elevasi per id node. Dengan hanyaKosong, node yang
+ * elevasinya sudah terisi dilewati. Hasil null (deteksi gagal) tidak
+ * mengubah node. Model yang sama dikembalikan bila tidak ada yang berubah.
+ */
+export function terapkanElevasi(
+  model: ModelEditor,
+  hasil: ReadonlyMap<string, number | null>,
+  hanyaKosong = false,
+): ModelEditor {
+  let berubah = false
+  const nodes = model.nodes.map((n) => {
+    const v = hasil.get(n.id)
+    if (v === null || v === undefined) return n
+    if (hanyaKosong && !elevasiKosongNode(n)) return n
+    berubah = true
+    return nodeDenganElevasi(n, v)
+  })
+  return berubah ? { ...model, nodes } : model
+}
+
+/**
+ * Terapkan satu hasil deteksi otomatis yang tiba async untuk node di posisi
+ * (lat, lng) saat permintaan dibuat. Dihanguskan bila node sudah dihapus,
+ * sudah digeser lagi, atau nilainya sudah diubah manual selama menunggu.
+ */
+export function terapkanElevasiOtomatis(
+  model: ModelEditor,
+  id: string,
+  lat: number,
+  lng: number,
+  elevasiM: number | null,
+): ModelEditor {
+  if (elevasiM === null) return model
+  const node = model.nodes.find((n) => n.id === id)
+  if (!node || !bolehDeteksiOtomatis(node)) return model
+  if (Math.abs(node.lat - lat) > 1e-9 || Math.abs(node.lng - lng) > 1e-9) return model
+  return {
+    ...model,
+    nodes: model.nodes.map((n) => (n.id === id ? nodeDenganElevasi(n, elevasiM) : n)),
   }
 }
 

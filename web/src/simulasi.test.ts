@@ -7,6 +7,7 @@ import {
   kekasaranDariMaterial,
   parseInp,
   petakanKeAset,
+  terapkanElevasiDem,
 } from './simulasi'
 import { jalankanEpanet } from './epanetRun'
 import type { FeatureType, PipeFeature } from './types'
@@ -250,5 +251,50 @@ describe('jalankanEpanet', () => {
     expect(Math.min(...tekanan)).toBeGreaterThan(-0.01)
     expect(hasil.pipes.get('P2')?.debitLps).toBeCloseTo(1, 1)
     expect(hasil.laporan).toContain('E P A N E T')
+  })
+})
+
+
+describe('terapkanElevasiDem (panel simulasi)', () => {
+  it('junction tanpa elevasi aset diisi DEM, yang gagal tetap 0 dan dilaporkan', () => {
+    const model = bangunModel(jaringanContoh(), ASUMSI_DEFAULT, 'Uji', {
+      networkId: 7,
+      unitSpamId: 11,
+      namaUnit: 'Unit contoh',
+    })
+    const kosong = model.nodes.filter((n) => n.jenis === 'junction' && n.elevasiM === null)
+    expect(kosong.length).toBeGreaterThan(0)
+    // Satu junction berhasil terdeteksi, sisanya gagal (null).
+    const hasil = new Map<string, number | null>(
+      kosong.map((n, i) => [n.id, i === 0 ? 612.3 : null]),
+    )
+    const berikut = terapkanElevasiDem(model, hasil, ASUMSI_DEFAULT)
+    const terisi = berikut.nodes.find((n) => n.id === kosong[0].id)
+    expect(terisi?.elevasiM).toBe(612.3)
+    expect(terisi?.elevasiDariDem).toBe(true)
+    expect(berikut.statistik.elevasiDariDem).toBe(1)
+    expect(berikut.statistik.nodeTanpaElevasi).toBe(kosong.length - 1)
+    expect(berikut.inp).toContain(`${kosong[0].id} 612.3`)
+    // Peringatan lama diganti ringkasan asal elevasi.
+    expect(berikut.peringatan.some((p) => p.includes('tidak punya elevasi (dianggap 0 m)'))).toBe(false)
+    expect(berikut.peringatan.some((p) => p.includes('dari DEM Copernicus 90 m'))).toBe(true)
+    expect(berikut.peringatan.some((p) => p.includes('tetap dianggap 0 m'))).toBe(true)
+  })
+
+  it('elevasi dari aset tidak ditimpa hasil DEM', () => {
+    const model = bangunModel(jaringanContoh(), ASUMSI_DEFAULT, 'Uji', {
+      networkId: 7,
+      unitSpamId: 11,
+      namaUnit: 'Unit contoh',
+    })
+    const berelevasi = model.nodes.find((n) => n.jenis === 'junction' && n.elevasiM !== null)
+    expect(berelevasi).toBeDefined()
+    const berikut = terapkanElevasiDem(
+      model,
+      new Map([[berelevasi!.id, 999]]),
+      ASUMSI_DEFAULT,
+    )
+    expect(berikut.nodes.find((n) => n.id === berelevasi!.id)?.elevasiM).toBe(berelevasi!.elevasiM)
+    expect(berikut.statistik.elevasiDariAset).toBeGreaterThan(0)
   })
 })

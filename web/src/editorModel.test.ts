@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   KEADAAN_AWAL,
+  bolehDeteksiOtomatis,
   buatInpEditor,
   dariModelImpor,
   idBaru,
   keModelImpor,
   linkBaru,
   nodeBaru,
+  nodeElevasiKosong,
+  terapkanElevasi,
+  terapkanElevasiOtomatis,
   panjangLinkM,
   reducerEditor,
   validasiEditor,
@@ -202,5 +206,65 @@ describe('simulasi model editor', () => {
     expect(tekananJ2 as number).toBeGreaterThan(20)
     expect(tekananJ2 as number).toBeLessThan(35)
     expect(h.pipes.get('P2')?.debitLps).toBeCloseTo(2, 1)
+  })
+})
+
+
+describe('elevasi otomatis (DEM)', () => {
+  it('node baru boleh diisi otomatis; nilai manual tidak ditimpa saat digeser', () => {
+    const m = modelContoh()
+    const j1 = m.nodes.find((n) => n.id === 'J1')!
+    const j2 = m.nodes.find((n) => n.id === 'J2')!
+    // J1 belum diubah manual (elevasi 0), J2 sudah diisi manual 5 m.
+    expect(bolehDeteksiOtomatis(j1)).toBe(true)
+    const manual = { ...j2, elevasiOtomatis: false }
+    expect(bolehDeteksiOtomatis(manual)).toBe(false)
+    // Hasil deteksi async untuk node manual dihanguskan.
+    const modelManual = { ...m, nodes: m.nodes.map((n) => (n.id === 'J2' ? manual : n)) }
+    expect(terapkanElevasiOtomatis(modelManual, 'J2', manual.lat, manual.lng, 612)).toBe(modelManual)
+  })
+
+  it('hasil deteksi otomatis menempel tanpa langkah undo tersendiri', () => {
+    let k: KeadaanEditor = KEADAAN_AWAL
+    const node = nodeBaru(k.model, 'junction', -6.82, 107.14)
+    k = reducerEditor(k, { tipe: 'tambahNode', node })
+    const terisi = terapkanElevasiOtomatis(k.model, node.id, node.lat, node.lng, 612.3)
+    k = reducerEditor(k, { tipe: 'terapkanTanpaRiwayat', model: terisi })
+    expect(k.model.nodes[0].elevasiM).toBe(612.3)
+    expect(k.model.nodes[0].elevasiOtomatis).toBe(true)
+    // Satu Urungkan membatalkan penambahan node beserta elevasinya.
+    k = reducerEditor(k, { tipe: 'undo' })
+    expect(k.model.nodes).toHaveLength(0)
+  })
+
+  it('hasil deteksi basi dihanguskan bila node sudah digeser lagi atau dihapus', () => {
+    const m = modelContoh()
+    const j1 = m.nodes.find((n) => n.id === 'J1')!
+    expect(terapkanElevasiOtomatis(m, 'J1', j1.lat + 0.01, j1.lng, 612)).toBe(m)
+    expect(terapkanElevasiOtomatis(m, 'JX', j1.lat, j1.lng, 612)).toBe(m)
+    expect(terapkanElevasiOtomatis(m, 'J1', j1.lat, j1.lng, null)).toBe(m)
+  })
+
+  it('isi massal hanya node kosong/0 dan reservoir head-nya dari elevasi tanah', () => {
+    const m = modelContoh()
+    // R1 head manual 40 (terisi), J1 kosong, J2 terisi 5.
+    expect(nodeElevasiKosong(m).map((n) => n.id)).toEqual(['J1'])
+    const hasil = new Map<string, number | null>([
+      ['R1', 700],
+      ['J1', 612.3],
+      ['J2', 800],
+    ])
+    const terisi = terapkanElevasi(m, hasil, true)
+    expect(terisi.nodes.find((n) => n.id === 'J1')?.elevasiM).toBe(612.3)
+    expect(terisi.nodes.find((n) => n.id === 'J2')?.elevasiM).toBe(5)
+    expect(terisi.nodes.find((n) => n.id === 'R1')?.headM).toBe(40)
+    // Tanpa hanyaKosong (deteksi eksplisit massal) reservoir head ikut elevasi.
+    const semua = terapkanElevasi(m, hasil)
+    expect(semua.nodes.find((n) => n.id === 'R1')?.headM).toBe(700)
+    // Isi massal sebagai satu langkah undo.
+    let k: KeadaanEditor = { model: m, lampau: [], depan: [] }
+    k = reducerEditor(k, { tipe: 'terapkanModel', model: terisi })
+    k = reducerEditor(k, { tipe: 'undo' })
+    expect(k.model).toBe(m)
   })
 })

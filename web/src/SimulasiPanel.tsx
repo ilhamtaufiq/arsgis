@@ -14,6 +14,7 @@ import {
   hasilCsv,
   parseInp,
   petakanKeAset,
+  terapkanElevasiDem,
   warnaTekanan,
   type AsumsiSimulasi,
   type ModelImpor,
@@ -29,6 +30,7 @@ import {
   simpanSimulasi,
   type SimulasiTersimpan,
 } from './simulasiApi'
+import { ATRIBUSI_ELEVASI, ambilElevasi } from './elevasi'
 import { useMapStore } from './store'
 import './simulasi.css'
 
@@ -158,7 +160,7 @@ export function SimulasiPanel() {
     enabled: mode === 'unit' && networkId !== null,
   })
 
-  const model = useMemo<ModelSimulasi | null>(() => {
+  const modelDasar = useMemo<ModelSimulasi | null>(() => {
     if (mode !== 'unit' || !fiturUnit.data || !unitAktif) return null
     return bangunModel(fiturUnit.data, asumsi, `Simulasi ${unitAktif.nama}`, {
       networkId: unitAktif.id,
@@ -166,6 +168,45 @@ export function SimulasiPanel() {
       namaUnit: unitAktif.nama,
     })
   }, [mode, fiturUnit.data, unitAktif, asumsi])
+
+  // Junction turunan yang tidak punya elevasi dari aset terdekat diambilkan
+  // dari DEM (batch), menggantikan asumsi 0 m. Gagal deteksi jatuh ke model
+  // dasar dengan peringatan asalnya; simulasi tetap bisa dijalankan.
+  const [modelDem, setModelDem] = useState<{ untuk: ModelSimulasi; model: ModelSimulasi } | null>(null)
+  const [statusElevasi, setStatusElevasi] = useState<'diam' | 'memuat' | 'gagal'>('diam')
+  useEffect(() => {
+    if (!modelDasar) {
+      setStatusElevasi('diam')
+      return
+    }
+    const kosong = modelDasar.nodes.filter((n) => n.jenis === 'junction' && n.elevasiM === null)
+    if (kosong.length === 0) {
+      setStatusElevasi('diam')
+      return
+    }
+    let batal = false
+    setStatusElevasi('memuat')
+    ambilElevasi(kosong.map((n) => ({ lat: n.lat, lng: n.lng })))
+      .then((hasil) => {
+        if (batal) return
+        if (hasil.some((v) => v !== null)) {
+          const perId = new Map(kosong.map((n, i) => [n.id, hasil[i]]))
+          setModelDem({ untuk: modelDasar, model: terapkanElevasiDem(modelDasar, perId, asumsi) })
+          setStatusElevasi('diam')
+        } else {
+          setStatusElevasi('gagal')
+        }
+      })
+      .catch(() => {
+        if (!batal) setStatusElevasi('gagal')
+      })
+    return () => {
+      batal = true
+    }
+    // asumsi sudah tercermin di modelDasar; tidak perlu memicu ulang sendiri.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelDasar])
+  const model = modelDem && modelDem.untuk === modelDasar ? modelDem.model : modelDasar
 
   const tersimpan = useQuery({
     queryKey: ['simulasi-tersimpan', networkId],
@@ -518,6 +559,18 @@ export function SimulasiPanel() {
           {model.peringatan.map((p) => (
             <p key={p} className="simulasi-peringatan">{p}</p>
           ))}
+          {statusElevasi === 'memuat' && (
+            <p className="panel-muted" role="status">
+              Mendeteksi elevasi junction tanpa data dari DEM…
+            </p>
+          )}
+          {statusElevasi === 'gagal' && (
+            <p className="simulasi-peringatan">
+              Deteksi elevasi DEM gagal (jaringan atau layanan tidak menjawab); junction tanpa elevasi
+              tetap dianggap 0 m.
+            </p>
+          )}
+          {model.statistik.elevasiDariDem > 0 && <p className="panel-muted">{ATRIBUSI_ELEVASI}</p>}
           {model.belumDimodelkan.length > 0 && (
             <p className="panel-muted">
               Belum dimodelkan hidroliknya:{' '}
