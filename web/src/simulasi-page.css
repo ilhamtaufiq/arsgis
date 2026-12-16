@@ -596,3 +596,102 @@
     display: none;
   }
 }
+
+/* Panel rekomendasi aturan + uji skenario */
+.sim-page-ambang {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 10px;
+  margin-top: 10px;
+}
+
+.sim-page-temuan,
+.sim-page-rekomendasi {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 8px 0;
+  list-style: none;
+}
+
+.sim-page-temuan button {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
+  background: var(--map-bg);
+  color: var(--map-text);
+  font: inherit;
+  font-size: var(--map-text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sim-page-temuan button:hover {
+  background: var(--map-accent-soft);
+}
+
+.sim-page-temuan small {
+  display: block;
+  margin-top: 2px;
+  color: var(--map-text-muted);
+}
+
+.sim-page-lencana {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--map-radius-pill);
+  font-size: var(--map-text-xs);
+  font-weight: 700;
+}
+
+.sim-page-lencana.kritis {
+  background: #fef2f2;
+  color: var(--map-danger-strong);
+}
+
+.sim-page-lencana.peringatan {
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.sim-page-lencana.info {
+  background: var(--map-surface);
+  color: var(--map-text-muted);
+}
+
+.sim-page-rekomendasi > li {
+  padding: 10px;
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
+  background: var(--map-surface);
+  font-size: var(--map-text-sm);
+}
+
+.sim-page-rekomendasi ul {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+
+.sim-page-rekomendasi > li > button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--map-accent);
+  border-radius: var(--map-radius-md);
+  background: var(--map-bg);
+  color: var(--map-accent-strong);
+  font: inherit;
+  font-size: var(--map-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sim-page-rekomendasi > li > button:hover {
+  background: var(--map-accent-soft);
+}
