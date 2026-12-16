@@ -1212,7 +1212,15 @@ export function SimulasiPage() {
         <div className="sim-page-peta-bungkus">
           <div ref={petaRef} className="sim-page-peta" aria-label="Peta editor model simulasi" />
           <div className="sim-page-peta-kontrol">
-            <KotakCariLokasi onPilih={setPinLokasi} pin={pinLokasi} onHapusPin={() => setPinLokasi(null)} />
+            <KotakCariLokasi
+              onPilih={setPinLokasi}
+              pin={pinLokasi}
+              onHapusPin={() => setPinLokasi(null)}
+              ambilPusatPeta={() => {
+                const tengah = mapRef.current?.getCenter()
+                return tengah ? { lat: tengah.lat, lng: tengah.lng } : null
+              }}
+            />
             <PemilihPetaDasar pilihan={pilihanPetaDasar} onPilih={pilihPetaDasar} />
             <div className="sim-page-referensi" role="group" aria-label="Lapisan referensi">
               <button
