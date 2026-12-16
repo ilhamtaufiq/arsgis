@@ -73,8 +73,11 @@ fn periksa_simpan(body: &SimpanBody) -> Result<(), String> {
     if nama.is_empty() || nama.chars().count() > 120 {
         return Err("nama simulasi wajib diisi, maksimal 120 karakter".into());
     }
-    if body.sumber != "jaringan_arsgis" && body.sumber != "impor_inp" {
-        return Err("sumber simulasi harus jaringan_arsgis atau impor_inp".into());
+    if !matches!(
+        body.sumber.as_str(),
+        "jaringan_arsgis" | "impor_inp" | "gambar_sendiri"
+    ) {
+        return Err("sumber simulasi harus jaringan_arsgis, impor_inp, atau gambar_sendiri".into());
     }
     if body.inp.trim().is_empty() {
         return Err("teks .inp kosong".into());
@@ -334,6 +337,9 @@ mod tests {
     #[test]
     fn simpan_valid() {
         assert!(periksa_simpan(&body_simpan()).is_ok());
+        let mut b = body_simpan();
+        b.sumber = "gambar_sendiri".into();
+        assert!(periksa_simpan(&b).is_ok());
     }
 
     #[test]

@@ -1,0 +1,1576 @@
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+import { leafletLayer } from 'protomaps-leaflet'
+import {
+  ArrowLeft,
+  Building2,
+  CircleDot,
+  Download,
+  Fan,
+  FilePlus2,
+  FolderOpen,
+  MousePointer2,
+  Play,
+  Redo2,
+  Route,
+  Save,
+  SlidersHorizontal,
+  Square,
+  Trash2,
+  Triangle,
+  Undo2,
+  Upload,
+  X,
+} from 'lucide-react'
+import { canSeeCustomerData, fetchFeatures, fetchMe, fetchNetworks } from './api'
+import type { Network } from './types'
+import { KonfirmasiDialog } from './KonfirmasiDialog'
+import {
+  ASUMSI_DEFAULT,
+  BBOX_CIANJUR,
+  InpTidakValid,
+  JENIS_FITUR_SIMULASI,
+  LEGENDA_KECEPATAN,
+  bangunModel,
+  hasilCsv,
+  parseInp,
+  petakanKeAset,
+  warnaKecepatan,
+  warnaTekanan,
+  type AsumsiSimulasi,
+} from './simulasi'
+import {
+  ImporDuplikat,
+  daftarSimulasi,
+  detailSimulasi,
+  hapusSimulasi,
+  imporAsetEpanet,
+  simpanSimulasi,
+  type SimulasiTersimpan,
+} from './simulasiApi'
+import {
+  KEADAAN_AWAL,
+  PUSAT_CIANJUR,
+  buatInpEditor,
+  coordsLink,
+  dariModelImpor,
+  dariModelSimulasi,
+  idValid,
+  keModelImpor,
+  linkBaru,
+  nodeBaru,
+  panjangLinkM,
+  reducerEditor,
+  validasiEditor,
+  type JenisLinkEditor,
+  type LinkEditor,
+  type ModelEditor,
+  type NodeEditor,
+} from './editorModel'
+import type { HasilSimulasi } from './epanetRun'
+import type { JenisNode } from './simulasi'
+import './map-tokens.css'
+import './aset.css'
+import './simulasi-page.css'
+
+/**
+ * Halaman workspace simulasi EPANET (/simulasi): menggambar dan mengedit
+ * model jaringan di peta seperti aplikasi pemodelan EPANET, lalu
+ * mensimulasikannya di browser dengan paket epanet-js.
+ *
+ * Ini implementasi sendiri di atas modul PR #11 (simulasi.ts, epanetRun.ts,
+ * simulasiApi.ts); aplikasi app.epanetjs.com tidak ditanam/difork.
+ */
+
+const BASEMAP_URL = '/basemap/basemap-cianjur.pmtiles'
+const BASEMAP_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="https://protomaps.com">Protomaps</a>'
+/** Jarak piksel klik yang masih dianggap menempel ke node existing. */
+const SNAP_PIKSEL = 16
+
+type Alat = 'pilih' | 'junction' | 'reservoir' | 'tank' | 'pipa' | 'pompa' | 'katup' | 'hapus'
+type Pilihan = { kind: 'node' | 'link'; id: string } | null
+type AsalModel = 'kosong' | 'impor' | 'unit' | 'tersimpan'
+type Dialog = 'muatUnit' | 'tersimpan' | 'simpan' | 'aset' | null
+
+const ALAT: { id: Alat; label: string; ikon: typeof MousePointer2; petunjuk: string }[] = [
+  { id: 'pilih', label: 'Pilih / geser', ikon: MousePointer2, petunjuk: 'Klik elemen untuk memilih, seret node untuk memindahkannya.' },
+  { id: 'junction', label: 'Junction', ikon: CircleDot, petunjuk: 'Klik peta untuk menaruh junction.' },
+  { id: 'reservoir', label: 'Reservoir', ikon: Square, petunjuk: 'Klik peta untuk menaruh reservoir (sumber head tetap).' },
+  { id: 'tank', label: 'Tangki', ikon: Triangle, petunjuk: 'Klik peta untuk menaruh tangki.' },
+  { id: 'pipa', label: 'Pipa', ikon: Route, petunjuk: 'Klik node awal, klik titik belok bila perlu, lalu klik node akhir.' },
+  { id: 'pompa', label: 'Pompa', ikon: Fan, petunjuk: 'Klik node awal (sisi hisap), lalu node akhir (sisi tekan).' },
+  { id: 'katup', label: 'Katup', ikon: SlidersHorizontal, petunjuk: 'Klik node awal, lalu node akhir katup.' },
+  { id: 'hapus', label: 'Hapus', ikon: Trash2, petunjuk: 'Klik node atau link untuk menghapusnya.' },
+]
+
+const LABEL_NODE: Record<JenisNode, string> = { junction: 'Junction', reservoir: 'Reservoir', tank: 'Tangki' }
+const LABEL_LINK: Record<JenisLinkEditor, string> = { pipa: 'Pipa', pompa: 'Pompa', katup: 'Katup' }
+const LABEL_ASET: Record<string, string> = {
+  pipa: 'Pipa',
+  reservoir: 'Reservoir',
+  menara_air: 'Menara air',
+  pompa: 'Pompa',
+  valve: 'Katup (valve)',
+  sr: 'Sambungan rumah',
+}
+
+function unduh(nama: string, isi: string, mime = 'text/plain') {
+  const url = URL.createObjectURL(new Blob([isi], { type: `${mime};charset=utf-8` }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nama
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+function fmt(n: number | null | undefined, desimal = 2): string {
+  if (n === null || n === undefined || Number.isNaN(n)) return '–'
+  return n.toFixed(desimal).replace('.', ',')
+}
+
+type HasilJalan = {
+  hasil: HasilSimulasi
+  csv: string
+  /** Sidik model saat simulasi dijalankan; beda dari model sekarang = hasil basi. */
+  sidikModel: string
+}
+
+export function SimulasiPage() {
+  const queryClient = useQueryClient()
+  const [keadaan, dispatch] = useReducer(reducerEditor, KEADAAN_AWAL)
+  const model = keadaan.model
+  const [judul, setJudul] = useState('Model simulasi baru')
+  const [alat, setAlat] = useState<Alat>('pilih')
+  const [pilihan, setPilihan] = useState<Pilihan>(null)
+  const [draf, setDraf] = useState<{ jenis: JenisLinkEditor; dari: string; vertices: [number, number][] } | null>(null)
+  const [asal, setAsal] = useState<AsalModel>('kosong')
+  const [kotor, setKotor] = useState(false)
+  const [catatan, setCatatan] = useState<string[]>([])
+  const [pesan, setPesan] = useState<string | null>(null)
+  const [galat, setGalat] = useState<string | null>(null)
+  const [berjalan, setBerjalan] = useState(false)
+  const [hasil, setHasil] = useState<HasilJalan | null>(null)
+  const [dialog, setDialog] = useState<Dialog>(null)
+  const [unitId, setUnitId] = useState<number | null>(null)
+  const [asumsi, setAsumsi] = useState<AsumsiSimulasi>(ASUMSI_DEFAULT)
+  const [panelBuka, setPanelBuka] = useState(false)
+  const [konfirmasi, setKonfirmasi] = useState<{
+    judul: string
+    pesan: string
+    labelAksi: string
+    nada: 'bahaya' | 'utama'
+    aksi: () => void
+  } | null>(null)
+
+  const petaRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<L.Map | null>(null)
+  const layerRef = useRef<L.LayerGroup | null>(null)
+  const berkasRef = useRef<HTMLInputElement>(null)
+  const mintaFitRef = useRef(false)
+
+  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
+  const bolehKelola = canSeeCustomerData(me.data ?? null)
+  const networks = useQuery({ queryKey: ['networks'], queryFn: fetchNetworks })
+  const units = useMemo(() => (networks.data ?? []).filter((n) => n.unit_spam_id !== null), [networks.data])
+
+  const validasi = useMemo(() => validasiEditor(model), [model])
+  const sidikModel = useMemo(() => JSON.stringify(model), [model])
+  const hasilBasi = hasil !== null && hasil.sidikModel !== sidikModel
+  const nodeTerpilih = pilihan?.kind === 'node' ? (model.nodes.find((n) => n.id === pilihan.id) ?? null) : null
+  const linkTerpilih = pilihan?.kind === 'link' ? (model.links.find((l) => l.id === pilihan.id) ?? null) : null
+  const demandTotal = model.nodes.reduce((s, n) => s + (n.jenis === 'junction' ? n.demandLps : 0), 0)
+
+  const ubah = useCallback((aksi: Parameters<typeof dispatch>[0]) => {
+    dispatch(aksi)
+    if (aksi.tipe !== 'gantiModel') setKotor(true)
+  }, [])
+
+  const muatModel = useCallback(
+    (baru: ModelEditor, judulBaru: string, asalBaru: AsalModel, catatanBaru: string[] = []) => {
+      dispatch({ tipe: 'gantiModel', model: baru })
+      setJudul(judulBaru)
+      setAsal(asalBaru)
+      setPilihan(null)
+      setDraf(null)
+      setHasil(null)
+      setGalat(null)
+      setCatatan(catatanBaru)
+      setKotor(false)
+      mintaFitRef.current = baru.nodes.length > 0
+    },
+    [],
+  )
+
+  /** Jalankan aksi yang mengganti model; minta konfirmasi bila ada perubahan belum disimpan. */
+  const mintaGantiModel = useCallback(
+    (aksi: () => void) => {
+      if (!kotor || model.nodes.length === 0) {
+        aksi()
+        return
+      }
+      setKonfirmasi({
+        judul: 'Buang perubahan model?',
+        pesan: 'Model yang sedang diedit punya perubahan yang belum disimpan ke unit SPAM. Melanjutkan akan menggantinya.',
+        labelAksi: 'Buang dan lanjutkan',
+        nada: 'bahaya',
+        aksi: () => {
+          setKonfirmasi(null)
+          aksi()
+        },
+      })
+    },
+    [kotor, model.nodes.length],
+  )
+
+  // --- Peta -----------------------------------------------------------------
+  useEffect(() => {
+    if (!petaRef.current || mapRef.current) return
+    const map = L.map(petaRef.current, { center: PUSAT_CIANJUR, zoom: 14, zoomControl: false, maxZoom: 18 })
+    L.control.zoom({ position: 'bottomright', zoomInTitle: 'Perbesar', zoomOutTitle: 'Perkecil' }).addTo(map)
+    L.control.scale({ position: 'bottomright', imperial: false }).addTo(map)
+    leafletLayer({ url: BASEMAP_URL, flavor: 'light', lang: 'id', attribution: BASEMAP_ATTRIBUTION, maxDataZoom: 15 }).addTo(map)
+    layerRef.current = L.layerGroup().addTo(map)
+    mapRef.current = map
+    map.on('click', (e: L.LeafletMouseEvent) => klikPetaRef.current(e.latlng))
+    return () => {
+      map.remove()
+      mapRef.current = null
+      layerRef.current = null
+    }
+  }, [])
+
+  const nodeDekat = useCallback(
+    (latlng: L.LatLng): NodeEditor | null => {
+      const map = mapRef.current
+      if (!map) return null
+      const titik = map.latLngToContainerPoint(latlng)
+      let terbaik: NodeEditor | null = null
+      let jarakTerbaik = SNAP_PIKSEL
+      for (const n of model.nodes) {
+        const d = titik.distanceTo(map.latLngToContainerPoint([n.lat, n.lng]))
+        if (d <= jarakTerbaik) {
+          jarakTerbaik = d
+          terbaik = n
+        }
+      }
+      return terbaik
+    },
+    [model.nodes],
+  )
+
+  const selesaiLink = useCallback(
+    (keId: string) => {
+      if (!draf) return
+      if (draf.dari === keId) {
+        setPesan('Node akhir sama dengan node awal; klik node lain atau tekan Escape untuk membatalkan.')
+        return
+      }
+      const link = linkBaru(model, draf.jenis, draf.dari, keId, draf.vertices)
+      ubah({ tipe: 'tambahLink', link })
+      setDraf(null)
+      setPilihan({ kind: 'link', id: link.id })
+      setPanelBuka(true)
+      setPesan(`${LABEL_LINK[link.jenis]} ${link.id} ditambahkan (${link.dari} → ${link.ke}).`)
+    },
+    [draf, model, ubah],
+  )
+
+  const hapusNode = useCallback(
+    (node: NodeEditor) => {
+      const terhubung = model.links.filter((l) => l.dari === node.id || l.ke === node.id)
+      const lakukan = () => {
+        ubah({ tipe: 'hapusNode', id: node.id })
+        setPilihan(null)
+        setKonfirmasi(null)
+        setPesan(`Node ${node.id} dihapus${terhubung.length ? ` beserta ${terhubung.length} link terhubung` : ''}.`)
+      }
+      if (terhubung.length > 0) {
+        setKonfirmasi({
+          judul: `Hapus node ${node.id}?`,
+          pesan: `Node ini terhubung ke ${terhubung.length} link (${terhubung.map((l) => l.id).join(', ')}). Link itu ikut terhapus.`,
+          labelAksi: 'Hapus node dan link',
+          nada: 'bahaya',
+          aksi: lakukan,
+        })
+      } else {
+        lakukan()
+      }
+    },
+    [model.links, ubah],
+  )
+
+  const klikNode = useCallback(
+    (node: NodeEditor) => {
+      if (alat === 'pipa' || alat === 'pompa' || alat === 'katup') {
+        if (!draf) {
+          setDraf({ jenis: alat, dari: node.id, vertices: [] })
+          setPesan(`${LABEL_LINK[alat]} dimulai dari ${node.id}. Klik titik belok atau node akhir.`)
+        } else {
+          selesaiLink(node.id)
+        }
+        return
+      }
+      if (alat === 'hapus') {
+        hapusNode(node)
+        return
+      }
+      setPilihan({ kind: 'node', id: node.id })
+      setPanelBuka(true)
+    },
+    [alat, draf, selesaiLink, hapusNode],
+  )
+
+  const klikPeta = useCallback(
+    (latlng: L.LatLng) => {
+      setGalat(null)
+      if (alat === 'junction' || alat === 'reservoir' || alat === 'tank') {
+        const dekat = nodeDekat(latlng)
+        if (dekat) {
+          setPilihan({ kind: 'node', id: dekat.id })
+          setPanelBuka(true)
+          setPesan(`Klik menempel ke node ${dekat.id} yang sudah ada; node baru tidak dibuat.`)
+          return
+        }
+        const node = nodeBaru(model, alat, latlng.lat, latlng.lng)
+        ubah({ tipe: 'tambahNode', node })
+        setPilihan({ kind: 'node', id: node.id })
+        setPanelBuka(true)
+        setPesan(`${LABEL_NODE[node.jenis]} ${node.id} ditambahkan. Atur propertinya di panel kanan.`)
+        return
+      }
+      if (alat === 'pipa' || alat === 'pompa' || alat === 'katup') {
+        const dekat = nodeDekat(latlng)
+        if (dekat) {
+          klikNode(dekat)
+          return
+        }
+        if (draf) {
+          setDraf({ ...draf, vertices: [...draf.vertices, [latlng.lng, latlng.lat]] })
+        } else {
+          setPesan(`Klik node awal untuk memulai ${LABEL_LINK[alat].toLowerCase()}. Tambahkan node dulu bila belum ada.`)
+        }
+        return
+      }
+      if (alat === 'pilih') setPilihan(null)
+    },
+    [alat, draf, klikNode, model, nodeDekat, ubah],
+  )
+  const klikPetaRef = useRef(klikPeta)
+  klikPetaRef.current = klikPeta
+  const klikNodeRef = useRef(klikNode)
+  klikNodeRef.current = klikNode
+
+  // Gambar ulang model setiap berubah.
+  useEffect(() => {
+    const map = mapRef.current
+    const layer = layerRef.current
+    if (!map || !layer) return
+    layer.clearLayers()
+
+    for (const link of model.links) {
+      const coords = coordsLink(model, link).map(([lng, lat]) => [lat, lng] as [number, number])
+      if (coords.length < 2) continue
+      const hasilLink = hasil && !hasilBasi ? hasil.hasil.pipes.get(link.id) : undefined
+      const terpilih = pilihan?.kind === 'link' && pilihan.id === link.id
+      const warna = hasilLink
+        ? warnaKecepatan(hasilLink.kecepatanMps)
+        : link.jenis === 'pompa'
+          ? '#b45309'
+          : link.jenis === 'katup'
+            ? '#7c3aed'
+            : link.status === 'tutup'
+              ? '#9ca3af'
+              : '#2563eb'
+      const garis = L.polyline(coords, {
+        color: warna,
+        weight: terpilih ? 6 : 4,
+        opacity: 0.95,
+        dashArray: link.status === 'tutup' ? '6 6' : undefined,
+        bubblingMouseEvents: false,
+      })
+      const labelHasil = hasilLink
+        ? `<br/>Debit ${fmt(hasilLink.debitLps, 3)} L/detik · kecepatan ${fmt(hasilLink.kecepatanMps)} m/detik`
+        : ''
+      garis.bindTooltip(
+        `<strong>${link.id}</strong> · ${LABEL_LINK[link.jenis]} ${link.dari} → ${link.ke}${labelHasil}`,
+        { sticky: true },
+      )
+      garis.on('click', () => {
+        if (alat === 'hapus') {
+          ubah({ tipe: 'hapusLink', id: link.id })
+          setPilihan(null)
+          setPesan(`${LABEL_LINK[link.jenis]} ${link.id} dihapus.`)
+        } else if (alat === 'pilih') {
+          setPilihan({ kind: 'link', id: link.id })
+          setPanelBuka(true)
+        }
+      })
+      // Garis tak terlihat yang lebih lebar supaya mudah diklik/disentuh.
+      const hit = L.polyline(coords, { color: '#000', weight: 18, opacity: 0, bubblingMouseEvents: false })
+      hit.on('click', () => garis.fire('click'))
+      hit.addTo(layer)
+      garis.addTo(layer)
+      // Penanda arah di tengah link untuk pompa/katup.
+      if (link.jenis !== 'pipa') {
+        const tengah = coords[Math.floor(coords.length / 2)]
+        L.marker(tengah, {
+          interactive: false,
+          icon: L.divIcon({
+            className: 'sim-page-ikon-link',
+            html: `<span class="${link.jenis}">${link.jenis === 'pompa' ? 'P' : 'K'}</span>`,
+            iconSize: [18, 18],
+            iconAnchor: [9, 9],
+          }),
+        }).addTo(layer)
+      }
+    }
+
+    if (draf) {
+      const dari = model.nodes.find((n) => n.id === draf.dari)
+      if (dari) {
+        L.polyline(
+          [[dari.lat, dari.lng], ...draf.vertices.map(([lng, lat]) => [lat, lng] as [number, number])],
+          { color: '#df5e3a', weight: 3, dashArray: '4 6', interactive: false },
+        ).addTo(layer)
+      }
+    }
+
+    for (const node of model.nodes) {
+      const hasilNode = hasil && !hasilBasi ? hasil.hasil.nodes.get(node.id) : undefined
+      const terpilih = pilihan?.kind === 'node' && pilihan.id === node.id
+      const warna = hasilNode ? warnaTekanan(hasilNode.tekananM) : undefined
+      const marker = L.marker([node.lat, node.lng], {
+        draggable: alat === 'pilih',
+        bubblingMouseEvents: false,
+        icon: L.divIcon({
+          className: 'sim-page-ikon-node',
+          html: `<span class="node ${node.jenis}${terpilih ? ' terpilih' : ''}"${warna ? ` style="background:${warna}"` : ''}>${node.id}</span>`,
+          iconSize: [34, 22],
+          iconAnchor: [17, 11],
+        }),
+      })
+      const labelHasil = hasilNode ? `<br/>Tekanan ${fmt(hasilNode.tekananM, 1)} m` : ''
+      marker.bindTooltip(`<strong>${node.id}</strong> · ${LABEL_NODE[node.jenis]}${labelHasil}`, {
+        direction: 'top',
+        offset: [0, -12],
+      })
+      marker.on('click', () => klikNodeRef.current(node))
+      marker.on('dragend', () => {
+        const pos = marker.getLatLng()
+        ubah({ tipe: 'geserNode', id: node.id, lat: pos.lat, lng: pos.lng })
+        setPilihan({ kind: 'node', id: node.id })
+      })
+      marker.addTo(layer)
+    }
+
+    if (mintaFitRef.current && model.nodes.length > 0) {
+      mintaFitRef.current = false
+      const batas = L.latLngBounds(model.nodes.map((n) => [n.lat, n.lng] as [number, number]))
+      map.fitBounds(batas.pad(0.15), { maxZoom: 17 })
+    }
+  }, [model, pilihan, draf, hasil, hasilBasi, alat, ubah])
+
+  // Pintasan keyboard: undo/redo, hapus pilihan, batalkan draf.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        ubah({ tipe: e.shiftKey ? 'redo' : 'undo' })
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault()
+        ubah({ tipe: 'redo' })
+      } else if (e.key === 'Escape') {
+        setDraf(null)
+        setPilihan(null)
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && pilihan) {
+        e.preventDefault()
+        if (pilihan.kind === 'node' && nodeTerpilih) hapusNode(nodeTerpilih)
+        if (pilihan.kind === 'link' && linkTerpilih) {
+          ubah({ tipe: 'hapusLink', id: linkTerpilih.id })
+          setPilihan(null)
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [pilihan, nodeTerpilih, linkTerpilih, hapusNode, ubah])
+
+  // --- Aksi berkas ------------------------------------------------------------
+  function modelBaru() {
+    mintaGantiModel(() => {
+      muatModel({ nodes: [], links: [] }, 'Model simulasi baru', 'kosong')
+      setPesan('Model kosong. Tambahkan reservoir/tangki dan junction dari toolbar kiri.')
+      mapRef.current?.setView(PUSAT_CIANJUR, 14)
+    })
+  }
+
+  async function pilihBerkas(file: File) {
+    if (!file.name.toLowerCase().endsWith('.inp')) {
+      setGalat('Berkas harus berekstensi .inp (model EPANET).')
+      return
+    }
+    try {
+      const teks = await file.text()
+      const parsed = parseInp(teks)
+      const { model: editor, peringatan } = dariModelImpor(parsed)
+      mintaGantiModel(() => {
+        muatModel(editor, parsed.judul, 'impor', [...parsed.peringatan, ...peringatan])
+        setPesan(`Berkas ${file.name} dimuat: ${editor.nodes.length} node, ${editor.links.length} link. Model bisa diedit lalu disimulasikan.`)
+      })
+    } catch (e) {
+      setGalat(e instanceof InpTidakValid ? e.message : `Berkas tidak bisa dibaca: ${String(e)}`)
+    }
+  }
+
+  const muatUnitMutasi = useMutation({
+    mutationFn: async (unit: Network) => {
+      const jenis = JENIS_FITUR_SIMULASI.filter((t) => bolehKelola || t !== 'sr')
+      const fitur = await fetchFeatures(unit.id, BBOX_CIANJUR, jenis)
+      return bangunModel(fitur, asumsi, `Simulasi ${unit.nama}`, {
+        networkId: unit.id,
+        unitSpamId: unit.unit_spam_id,
+        namaUnit: unit.nama,
+      })
+    },
+    onSuccess: (m, unit) => {
+      setDialog(null)
+      mintaGantiModel(() => {
+        muatModel(dariModelSimulasi(m), `Simulasi ${unit.nama}`, 'unit', [
+          ...m.kesalahan,
+          ...m.peringatan,
+          ...(m.belumDimodelkan.length
+            ? [`Belum dimodelkan hidroliknya: ${m.belumDimodelkan.map((b) => `${b.jumlah} ${b.label}`).join(', ')}. Tambahkan manual sebagai pompa/katup bila perlu.`]
+            : []),
+        ])
+        setUnitId(unit.id)
+        setPesan(
+          `Jaringan ${unit.nama} dimuat sebagai model editable: ${m.nodes.length} node, ${m.pipes.length} pipa. Periksa catatan di panel kanan sebelum mensimulasi.`,
+        )
+      })
+    },
+    onError: (e) => setGalat(e instanceof Error ? e.message : String(e)),
+  })
+
+  async function bukaTersimpan(s: SimulasiTersimpan) {
+    try {
+      const detail = await detailSimulasi(s.id)
+      if (!detail.inp) throw new Error('Simulasi tersimpan tidak memuat teks .inp.')
+      const parsed = parseInp(detail.inp)
+      const { model: editor, peringatan } = dariModelImpor(parsed)
+      setAsumsi({ ...ASUMSI_DEFAULT, ...detail.asumsi })
+      setDialog(null)
+      mintaGantiModel(() => {
+        muatModel(editor, detail.nama, 'tersimpan', [...parsed.peringatan, ...peringatan])
+        setUnitId(detail.network_id)
+        setPesan(`Simulasi "${detail.nama}" dibuka sebagai model editable.`)
+      })
+    } catch (e) {
+      setGalat(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  async function jalankan() {
+    if (validasi.kesalahan.length > 0) {
+      setGalat(`Model belum bisa disimulasikan: ${validasi.kesalahan[0]}`)
+      setPanelBuka(true)
+      return
+    }
+    setBerjalan(true)
+    setGalat(null)
+    try {
+      const { jalankanEpanet } = await import('./epanetRun')
+      const inp = buatInpEditor(model, judul)
+      const h = await jalankanEpanet(
+        inp,
+        model.nodes.map((n) => n.id),
+        model.links.map((l) => l.id),
+      )
+      setHasil({
+        hasil: h,
+        sidikModel,
+        csv: hasilCsv(
+          model.nodes.map((n) => ({
+            id: n.id,
+            jenis: n.jenis,
+            elevasiM: n.jenis === 'reservoir' ? n.headM : n.elevasiM,
+            demandLps: h.nodes.get(n.id)?.demandLps ?? n.demandLps,
+            tekananM: h.nodes.get(n.id)?.tekananM ?? null,
+          })),
+          model.links.map((l) => ({
+            id: l.id,
+            dari: l.dari,
+            ke: l.ke,
+            panjangM: l.jenis === 'pipa' ? panjangLinkM(model, l) : null,
+            diameterMm: l.jenis === 'pompa' ? null : l.diameterMm,
+            debitLps: h.pipes.get(l.id)?.debitLps ?? null,
+            kecepatanMps: h.pipes.get(l.id)?.kecepatanMps ?? null,
+          })),
+        ),
+      })
+      setPanelBuka(true)
+      setPesan('Simulasi selesai. Node diwarnai menurut tekanan, link menurut kecepatan.')
+    } catch (e) {
+      setGalat(
+        `Simulasi gagal dijalankan: ${e instanceof Error ? e.message : String(e)}. Periksa validasi model di panel kanan, lalu coba lagi.`,
+      )
+    } finally {
+      setBerjalan(false)
+    }
+  }
+
+  const inpAktif = useMemo(() => buatInpEditor(model, judul), [model, judul])
+  const namaBerkas = judul.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'model-simulasi'
+  const ringkasanHasil = useMemo(() => {
+    if (!hasil) return null
+    const tekanan = model.nodes
+      .filter((n) => n.jenis === 'junction')
+      .map((n) => hasil.hasil.nodes.get(n.id)?.tekananM)
+      .filter((v): v is number => v !== null && v !== undefined)
+    const kecepatan = model.links
+      .map((l) => ({ id: l.id, v: hasil.hasil.pipes.get(l.id)?.kecepatanMps ?? null }))
+      .filter((x): x is { id: string; v: number } => x.v !== null)
+    const tercepat = kecepatan.reduce<{ id: string; v: number } | null>(
+      (best, cur) => (Math.abs(cur.v) > Math.abs(best?.v ?? 0) ? cur : best),
+      null,
+    )
+    return {
+      tekananMinM: tekanan.length ? Math.min(...tekanan) : null,
+      tekananMaksM: tekanan.length ? Math.max(...tekanan) : null,
+      kecepatanMaksMps: tercepat?.v ?? null,
+      linkTercepat: tercepat?.id ?? null,
+    }
+  }, [hasil, model])
+
+  return (
+    <div className="sim-page">
+      <header className="sim-page-bar">
+        <a className="sim-page-kembali" href="/peta" aria-label="Kembali ke peta">
+          <ArrowLeft size={18} aria-hidden="true" /> <span>arsgis</span>
+        </a>
+        <input
+          className="sim-page-judul"
+          aria-label="Nama model"
+          value={judul}
+          maxLength={120}
+          onChange={(e) => {
+            setJudul(e.target.value)
+            setKotor(true)
+          }}
+        />
+        <nav className="sim-page-menu" aria-label="Berkas model">
+          <button type="button" onClick={modelBaru}>
+            <FilePlus2 size={16} aria-hidden="true" /> Baru
+          </button>
+          <button type="button" onClick={() => berkasRef.current?.click()}>
+            <Upload size={16} aria-hidden="true" /> Impor .inp
+          </button>
+          <button type="button" onClick={() => setDialog('muatUnit')}>
+            <Building2 size={16} aria-hidden="true" /> Muat unit SPAM
+          </button>
+          <button
+            type="button"
+            disabled={!bolehKelola}
+            title={bolehKelola ? undefined : 'Butuh peran operator atau admin'}
+            onClick={() => setDialog('tersimpan')}
+          >
+            <FolderOpen size={16} aria-hidden="true" /> Tersimpan
+          </button>
+          <button type="button" disabled={model.nodes.length === 0} onClick={() => unduh(`${namaBerkas}.inp`, inpAktif)}>
+            <Download size={16} aria-hidden="true" /> Export .inp
+          </button>
+          <button
+            type="button"
+            disabled={!bolehKelola || model.nodes.length === 0}
+            title={bolehKelola ? undefined : 'Butuh peran operator atau admin'}
+            onClick={() => setDialog('simpan')}
+          >
+            <Save size={16} aria-hidden="true" /> Simpan ke unit
+          </button>
+          <button
+            type="button"
+            disabled={!bolehKelola || model.nodes.length === 0}
+            title={bolehKelola ? undefined : 'Butuh peran operator atau admin'}
+            onClick={() => setDialog('aset')}
+          >
+            <Building2 size={16} aria-hidden="true" /> Jadikan aset
+          </button>
+        </nav>
+        <input
+          ref={berkasRef}
+          type="file"
+          accept=".inp"
+          className="sim-page-file"
+          aria-label="Pilih berkas .inp"
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) void pilihBerkas(f)
+            e.target.value = ''
+          }}
+        />
+        <button
+          type="button"
+          className="sim-page-jalan"
+          disabled={berjalan || model.nodes.length === 0}
+          onClick={() => void jalankan()}
+        >
+          <Play size={16} aria-hidden="true" /> {berjalan ? 'Menjalankan…' : 'Simulasikan'}
+        </button>
+      </header>
+
+      <div className="sim-page-utama">
+        <div className="sim-page-alat" role="toolbar" aria-label="Alat editor model" aria-orientation="vertical">
+          {ALAT.map(({ id, label, ikon: Ikon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={alat === id}
+              title={label}
+              onClick={() => {
+                setAlat(id)
+                setDraf(null)
+              }}
+            >
+              <Ikon size={19} aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          ))}
+          <div className="sim-page-alat-pisah" />
+          <button type="button" disabled={keadaan.lampau.length === 0} title="Urungkan (Ctrl+Z)" onClick={() => ubah({ tipe: 'undo' })}>
+            <Undo2 size={19} aria-hidden="true" />
+            <span>Urungkan</span>
+          </button>
+          <button type="button" disabled={keadaan.depan.length === 0} title="Ulangi (Ctrl+Y)" onClick={() => ubah({ tipe: 'redo' })}>
+            <Redo2 size={19} aria-hidden="true" />
+            <span>Ulangi</span>
+          </button>
+        </div>
+
+        <div className="sim-page-peta-bungkus">
+          <div ref={petaRef} className="sim-page-peta" aria-label="Peta editor model simulasi" />
+          {model.nodes.length === 0 && (
+            <div className="sim-page-kosong" role="status">
+              <strong>Model masih kosong.</strong>
+              <span>
+                Taruh reservoir atau tangki dan beberapa junction dari toolbar kiri, hubungkan dengan pipa,
+                lalu tekan Simulasikan. Atau impor berkas .inp / muat jaringan unit SPAM dari menu atas.
+              </span>
+            </div>
+          )}
+          <button
+            type="button"
+            className={`sim-page-panel-toggle${panelBuka ? ' panel-buka' : ''}`}
+            aria-expanded={panelBuka}
+            onClick={() => setPanelBuka(!panelBuka)}
+          >
+            {panelBuka ? 'Tutup panel' : 'Panel properti & hasil'}
+          </button>
+        </div>
+
+        <aside className={`sim-page-panel${panelBuka ? ' buka' : ''}`} aria-label="Panel properti dan hasil">
+          {nodeTerpilih ? (
+            <FormNode
+              key={nodeTerpilih.id}
+              node={nodeTerpilih}
+              hasilTekanan={hasil && !hasilBasi ? (hasil.hasil.nodes.get(nodeTerpilih.id)?.tekananM ?? null) : null}
+              onUbah={(ubahNode) => {
+                if (ubahNode.id !== undefined && ubahNode.id !== nodeTerpilih.id) {
+                  if (!idValid(ubahNode.id)) {
+                    setGalat('ID hanya boleh huruf, angka, strip, dan garis bawah (maks 31 karakter), tanpa spasi.')
+                    return
+                  }
+                  if (model.nodes.some((n) => n.id === ubahNode.id)) {
+                    setGalat(`ID ${ubahNode.id} sudah dipakai node lain.`)
+                    return
+                  }
+                  setPilihan({ kind: 'node', id: ubahNode.id })
+                }
+                setGalat(null)
+                ubah({ tipe: 'ubahNode', id: nodeTerpilih.id, ubah: ubahNode })
+              }}
+              onHapus={() => hapusNode(nodeTerpilih)}
+              onTutup={() => setPilihan(null)}
+            />
+          ) : linkTerpilih ? (
+            <FormLink
+              key={linkTerpilih.id}
+              link={linkTerpilih}
+              panjangM={panjangLinkM(model, linkTerpilih)}
+              hasilLink={hasil && !hasilBasi ? (hasil.hasil.pipes.get(linkTerpilih.id) ?? null) : null}
+              onUbah={(ubahLink) => {
+                if (ubahLink.id !== undefined && ubahLink.id !== linkTerpilih.id) {
+                  if (!idValid(ubahLink.id)) {
+                    setGalat('ID hanya boleh huruf, angka, strip, dan garis bawah (maks 31 karakter), tanpa spasi.')
+                    return
+                  }
+                  if (model.links.some((l) => l.id === ubahLink.id)) {
+                    setGalat(`ID ${ubahLink.id} sudah dipakai link lain.`)
+                    return
+                  }
+                  setPilihan({ kind: 'link', id: ubahLink.id })
+                }
+                setGalat(null)
+                ubah({ tipe: 'ubahLink', id: linkTerpilih.id, ubah: ubahLink })
+              }}
+              onHapus={() => {
+                ubah({ tipe: 'hapusLink', id: linkTerpilih.id })
+                setPilihan(null)
+              }}
+              onTutup={() => setPilihan(null)}
+            />
+          ) : (
+            <section aria-label="Pengaturan model">
+              <h2>Model</h2>
+              <p className="sim-page-muted">
+                Satuan LPS (demand/debit L/detik, tekanan meter), headloss Hazen-Williams, steady-state.
+                Klik elemen di peta untuk mengedit propertinya.
+              </p>
+              <dl className="sim-page-stat">
+                <div><dt>Node</dt><dd>{model.nodes.length}</dd></div>
+                <div><dt>Link</dt><dd>{model.links.length}</dd></div>
+                <div><dt>Demand total</dt><dd>{fmt(demandTotal, 3)} L/detik</dd></div>
+                <div><dt>Asal model</dt><dd>{{ kosong: 'Gambar sendiri', impor: 'Impor .inp', unit: 'Jaringan unit SPAM', tersimpan: 'Simulasi tersimpan' }[asal]}</dd></div>
+              </dl>
+            </section>
+          )}
+
+          {galat && (
+            <p className="sim-page-galat" role="alert">
+              {galat}
+            </p>
+          )}
+          {validasi.kesalahan.map((k) => (
+            <p key={k} className="sim-page-galat" role="alert">
+              {k}
+            </p>
+          ))}
+          {validasi.peringatan.map((p) => (
+            <p key={p} className="sim-page-peringatan">
+              {p}
+            </p>
+          ))}
+          {catatan.length > 0 && (
+            <section aria-label="Catatan pemuatan model">
+              <h3>Catatan pemuatan</h3>
+              {catatan.map((c) => (
+                <p key={c} className="sim-page-peringatan">
+                  {c}
+                </p>
+              ))}
+            </section>
+          )}
+
+          {hasil && ringkasanHasil && (
+            <section aria-label="Hasil simulasi">
+              <h2>Hasil simulasi{hasilBasi ? ' (basi)' : ''}</h2>
+              {hasilBasi && (
+                <p className="sim-page-peringatan">
+                  Model berubah setelah simulasi terakhir; warna hasil disembunyikan. Jalankan ulang untuk hasil terbaru.
+                </p>
+              )}
+              <dl className="sim-page-stat">
+                <div><dt>Tekanan terendah</dt><dd>{fmt(ringkasanHasil.tekananMinM, 1)} m</dd></div>
+                <div><dt>Tekanan tertinggi</dt><dd>{fmt(ringkasanHasil.tekananMaksM, 1)} m</dd></div>
+                <div>
+                  <dt>Kecepatan tertinggi</dt>
+                  <dd>
+                    {fmt(ringkasanHasil.kecepatanMaksMps)} m/detik
+                    {ringkasanHasil.linkTercepat ? ` (${ringkasanHasil.linkTercepat})` : ''}
+                  </dd>
+                </div>
+              </dl>
+              <ul className="sim-page-legenda" aria-label="Legenda kecepatan link">
+                {LEGENDA_KECEPATAN.map((l) => (
+                  <li key={l.label}>
+                    <span className="sim-page-swatch" style={{ background: l.warna }} aria-hidden="true" /> {l.label}
+                  </li>
+                ))}
+              </ul>
+              <ul className="sim-page-legenda" aria-label="Legenda tekanan node">
+                {(
+                  [
+                    ['< 0 m', -1],
+                    ['0–10 m', 5],
+                    ['10–20 m', 15],
+                    ['20–40 m', 30],
+                    ['> 40 m', 50],
+                  ] as [string, number][]
+                ).map(([label, nilai]) => (
+                  <li key={label}>
+                    <span className="sim-page-swatch bulat" style={{ background: warnaTekanan(nilai) }} aria-hidden="true" />{' '}
+                    {label}
+                  </li>
+                ))}
+              </ul>
+
+              <h3>Tabel node</h3>
+              <div className="sim-page-tabel-bungkus">
+                <table className="sim-page-tabel">
+                  <thead>
+                    <tr><th>ID</th><th>Jenis</th><th>Demand</th><th>Tekanan</th></tr>
+                  </thead>
+                  <tbody>
+                    {model.nodes.map((n) => (
+                      <tr key={n.id} onClick={() => setPilihan({ kind: 'node', id: n.id })}>
+                        <td>{n.id}</td>
+                        <td>{LABEL_NODE[n.jenis]}</td>
+                        <td>{fmt(hasil.hasil.nodes.get(n.id)?.demandLps ?? n.demandLps, 3)}</td>
+                        <td>{fmt(hasil.hasil.nodes.get(n.id)?.tekananM, 1)} m</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <h3>Tabel link</h3>
+              <div className="sim-page-tabel-bungkus">
+                <table className="sim-page-tabel">
+                  <thead>
+                    <tr><th>ID</th><th>Dari → Ke</th><th>Debit</th><th>Kecepatan</th></tr>
+                  </thead>
+                  <tbody>
+                    {model.links.map((l) => (
+                      <tr key={l.id} onClick={() => setPilihan({ kind: 'link', id: l.id })}>
+                        <td>{l.id}</td>
+                        <td>{l.dari} → {l.ke}</td>
+                        <td>{fmt(hasil.hasil.pipes.get(l.id)?.debitLps, 3)}</td>
+                        <td>{fmt(hasil.hasil.pipes.get(l.id)?.kecepatanMps)} m/detik</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="sim-page-aksi">
+                <button
+                  type="button"
+                  disabled={hasilBasi}
+                  onClick={() => unduh(`${namaBerkas}.rpt`, hasil.hasil.laporan)}
+                >
+                  <Download size={15} aria-hidden="true" /> Laporan .rpt
+                </button>
+                <button
+                  type="button"
+                  disabled={hasilBasi}
+                  onClick={() => unduh(`${namaBerkas}-hasil.csv`, hasil.csv, 'text/csv')}
+                >
+                  <Download size={15} aria-hidden="true" /> Hasil CSV
+                </button>
+              </div>
+              <details>
+                <summary>Laporan EPANET</summary>
+                <pre className="sim-page-laporan">{hasil.hasil.laporan || '(laporan kosong)'}</pre>
+              </details>
+            </section>
+          )}
+        </aside>
+      </div>
+
+      <footer className="sim-page-status" role="status">
+        <span>{ALAT.find((a) => a.id === alat)?.petunjuk}</span>
+        {draf && <span>Menggambar {LABEL_LINK[draf.jenis].toLowerCase()} dari {draf.dari} — Escape untuk batal.</span>}
+        {hasilBasi && <span className="sim-page-basi">Hasil basi, jalankan ulang</span>}
+        {kotor && <span>Perubahan belum disimpan</span>}
+        {pesan && <span>{pesan}</span>}
+      </footer>
+
+      {dialog === 'muatUnit' && (
+        <DialogMuatUnit
+          units={units}
+          unitId={unitId}
+          asumsi={asumsi}
+          bolehKelola={bolehKelola}
+          sibuk={muatUnitMutasi.isPending}
+          onTutup={() => setDialog(null)}
+          onAsumsi={setAsumsi}
+          onMuat={(unit) => muatUnitMutasi.mutate(unit)}
+        />
+      )}
+      {dialog === 'tersimpan' && (
+        <DialogTersimpan
+          units={units}
+          unitId={unitId}
+          onUnit={setUnitId}
+          onTutup={() => setDialog(null)}
+          onBuka={(s) => void bukaTersimpan(s)}
+          onPesan={setPesan}
+        />
+      )}
+      {dialog === 'simpan' && (
+        <DialogSimpan
+          units={units}
+          unitId={unitId}
+          judul={judul}
+          onTutup={() => setDialog(null)}
+          onSimpan={async (unit, nama) => {
+            const s = await simpanSimulasi({
+              networkId: unit.id,
+              nama,
+              sumber: asal === 'unit' ? 'jaringan_arsgis' : asal === 'impor' ? 'impor_inp' : 'gambar_sendiri',
+              inp: inpAktif,
+              asumsi,
+              ringkasan: {
+                ...(ringkasanHasil ?? {}),
+                asal_model: asal,
+                jumlah_node: model.nodes.length,
+                jumlah_link: model.links.length,
+                demand_total_lps: demandTotal,
+              },
+            })
+            setUnitId(unit.id)
+            setKotor(false)
+            setDialog(null)
+            setPesan(`Simulasi "${s.nama}" tersimpan untuk ${s.nama_unit ?? unit.nama}.`)
+            queryClient.invalidateQueries({ queryKey: ['simulasi-tersimpan'] })
+          }}
+        />
+      )}
+      {dialog === 'aset' && (
+        <DialogAset
+          units={units}
+          unitId={unitId}
+          model={model}
+          judul={judul}
+          inp={inpAktif}
+          onTutup={() => setDialog(null)}
+          onSelesai={(pesanSelesai, unit) => {
+            setDialog(null)
+            setUnitId(unit.id)
+            setPesan(pesanSelesai)
+            queryClient.invalidateQueries({ queryKey: ['features'] })
+          }}
+        />
+      )}
+      {konfirmasi && (
+        <KonfirmasiDialog
+          judul={konfirmasi.judul}
+          pesan={konfirmasi.pesan}
+          labelAksi={konfirmasi.labelAksi}
+          nada={konfirmasi.nada}
+          onBatal={() => setKonfirmasi(null)}
+          onKonfirmasi={konfirmasi.aksi}
+        />
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Formulir properti
+// ---------------------------------------------------------------------------
+
+function Angka({
+  label,
+  nilai,
+  langkah = 1,
+  onUbah,
+}: {
+  label: string
+  nilai: number | null
+  langkah?: number
+  onUbah: (v: number | null) => void
+}) {
+  return (
+    <label className="sim-page-field">
+      {label}
+      <input
+        type="number"
+        step={langkah}
+        value={nilai === null ? '' : nilai}
+        onChange={(e) => onUbah(e.target.value === '' ? null : Number(e.target.value))}
+      />
+    </label>
+  )
+}
+
+function FormNode({
+  node,
+  hasilTekanan,
+  onUbah,
+  onHapus,
+  onTutup,
+}: {
+  node: NodeEditor
+  hasilTekanan: number | null
+  onUbah: (ubah: Partial<NodeEditor>) => void
+  onHapus: () => void
+  onTutup: () => void
+}) {
+  const [idTeks, setIdTeks] = useState(node.id)
+  return (
+    <section aria-label={`Properti ${LABEL_NODE[node.jenis]} ${node.id}`}>
+      <div className="sim-page-panel-kepala">
+        <h2>
+          {LABEL_NODE[node.jenis]} {node.id}
+        </h2>
+        <button type="button" aria-label="Tutup properti" onClick={onTutup}>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      {hasilTekanan !== null && <p className="sim-page-muted">Tekanan hasil simulasi: {fmt(hasilTekanan, 1)} m</p>}
+      <label className="sim-page-field">
+        ID
+        <input
+          type="text"
+          value={idTeks}
+          maxLength={31}
+          onChange={(e) => setIdTeks(e.target.value)}
+          onBlur={() => idTeks !== node.id && onUbah({ id: idTeks.trim() })}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+      </label>
+      {node.jenis === 'junction' && (
+        <>
+          <Angka label="Elevasi (m)" nilai={node.elevasiM} langkah={0.5} onUbah={(v) => onUbah({ elevasiM: v ?? 0 })} />
+          <Angka label="Demand (L/detik)" nilai={node.demandLps} langkah={0.1} onUbah={(v) => onUbah({ demandLps: v ?? 0 })} />
+        </>
+      )}
+      {node.jenis === 'reservoir' && (
+        <Angka label="Head (m)" nilai={node.headM} langkah={0.5} onUbah={(v) => onUbah({ headM: v ?? 0 })} />
+      )}
+      {node.jenis === 'tank' && node.tank && (
+        <>
+          <Angka label="Elevasi dasar (m)" nilai={node.elevasiM} langkah={0.5} onUbah={(v) => onUbah({ elevasiM: v ?? 0 })} />
+          <Angka
+            label="Diameter (m)"
+            nilai={node.tank.diameterM}
+            langkah={0.5}
+            onUbah={(v) => onUbah({ tank: { ...node.tank!, diameterM: v ?? 0 } })}
+          />
+          <Angka
+            label="Level awal (m)"
+            nilai={node.tank.levelAwalM}
+            langkah={0.1}
+            onUbah={(v) => onUbah({ tank: { ...node.tank!, levelAwalM: v ?? 0 } })}
+          />
+          <Angka
+            label="Level minimum (m)"
+            nilai={node.tank.levelMinM}
+            langkah={0.1}
+            onUbah={(v) => onUbah({ tank: { ...node.tank!, levelMinM: v ?? 0 } })}
+          />
+          <Angka
+            label="Level maksimum (m)"
+            nilai={node.tank.levelMaksM}
+            langkah={0.1}
+            onUbah={(v) => onUbah({ tank: { ...node.tank!, levelMaksM: v ?? 0 } })}
+          />
+        </>
+      )}
+      <p className="sim-page-muted">
+        Posisi {fmt(node.lat, 6)}, {fmt(node.lng, 6)}. Seret node di peta (alat Pilih) untuk memindahkannya.
+      </p>
+      <button type="button" className="sim-page-hapus" onClick={onHapus}>
+        <Trash2 size={15} aria-hidden="true" /> Hapus node
+      </button>
+    </section>
+  )
+}
+
+function FormLink({
+  link,
+  panjangM,
+  hasilLink,
+  onUbah,
+  onHapus,
+  onTutup,
+}: {
+  link: LinkEditor
+  panjangM: number
+  hasilLink: { debitLps: number | null; kecepatanMps: number | null } | null
+  onUbah: (ubah: Partial<LinkEditor>) => void
+  onHapus: () => void
+  onTutup: () => void
+}) {
+  const [idTeks, setIdTeks] = useState(link.id)
+  return (
+    <section aria-label={`Properti ${LABEL_LINK[link.jenis]} ${link.id}`}>
+      <div className="sim-page-panel-kepala">
+        <h2>
+          {LABEL_LINK[link.jenis]} {link.id}
+        </h2>
+        <button type="button" aria-label="Tutup properti" onClick={onTutup}>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <p className="sim-page-muted">
+        {link.dari} → {link.ke}
+        {hasilLink &&
+          ` · debit ${fmt(hasilLink.debitLps, 3)} L/detik, kecepatan ${fmt(hasilLink.kecepatanMps)} m/detik`}
+      </p>
+      <label className="sim-page-field">
+        ID
+        <input
+          type="text"
+          value={idTeks}
+          maxLength={31}
+          onChange={(e) => setIdTeks(e.target.value)}
+          onBlur={() => idTeks !== link.id && onUbah({ id: idTeks.trim() })}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+      </label>
+      {link.jenis === 'pipa' && (
+        <>
+          <Angka
+            label={`Panjang manual (m), kosong = geodetik ${fmt(panjangM, 0)} m`}
+            nilai={link.panjangManualM}
+            langkah={10}
+            onUbah={(v) => onUbah({ panjangManualM: v })}
+          />
+          <Angka label="Diameter (mm)" nilai={link.diameterMm} langkah={5} onUbah={(v) => onUbah({ diameterMm: v ?? 0 })} />
+          <Angka label="Kekasaran Hazen-Williams (C)" nilai={link.kekasaranC} langkah={5} onUbah={(v) => onUbah({ kekasaranC: v ?? 0 })} />
+          <label className="sim-page-field">
+            Status
+            <select value={link.status} onChange={(e) => onUbah({ status: e.target.value as 'buka' | 'tutup' })}>
+              <option value="buka">Terbuka</option>
+              <option value="tutup">Tertutup</option>
+            </select>
+          </label>
+        </>
+      )}
+      {link.jenis === 'pompa' && link.pompa && (
+        <>
+          <p className="sim-page-muted">
+            Kurva pompa satu titik: head pada debit desain. EPANET menurunkan kurva penuh dari titik ini.
+          </p>
+          <Angka
+            label="Debit desain (L/detik)"
+            nilai={link.pompa.debitLps}
+            langkah={1}
+            onUbah={(v) => onUbah({ pompa: { ...link.pompa!, debitLps: v ?? 0 } })}
+          />
+          <Angka
+            label="Head pada debit desain (m)"
+            nilai={link.pompa.headM}
+            langkah={1}
+            onUbah={(v) => onUbah({ pompa: { ...link.pompa!, headM: v ?? 0 } })}
+          />
+        </>
+      )}
+      {link.jenis === 'katup' && link.katup && (
+        <>
+          <label className="sim-page-field">
+            Jenis katup
+            <select
+              value={link.katup.jenis}
+              onChange={(e) => onUbah({ katup: { ...link.katup!, jenis: e.target.value as 'PRV' | 'PSV' | 'TCV' } })}
+            >
+              <option value="PRV">PRV — penurun tekanan hilir</option>
+              <option value="PSV">PSV — penahan tekanan hulu</option>
+              <option value="TCV">TCV — pengatur aliran (koefisien)</option>
+            </select>
+          </label>
+          <Angka label="Diameter (mm)" nilai={link.diameterMm} langkah={5} onUbah={(v) => onUbah({ diameterMm: v ?? 0 })} />
+          <Angka
+            label={link.katup.jenis === 'TCV' ? 'Setting koefisien kehilangan' : 'Setting tekanan (m)'}
+            nilai={link.katup.setting}
+            langkah={1}
+            onUbah={(v) => onUbah({ katup: { ...link.katup!, setting: v ?? 0 } })}
+          />
+        </>
+      )}
+      <button type="button" className="sim-page-hapus" onClick={onHapus}>
+        <Trash2 size={15} aria-hidden="true" /> Hapus {LABEL_LINK[link.jenis].toLowerCase()}
+      </button>
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Dialog
+// ---------------------------------------------------------------------------
+
+function DialogBungkus({
+  judul,
+  onTutup,
+  children,
+}: {
+  judul: string
+  onTutup: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <div className="impor-overlay" onKeyDown={(e) => e.key === 'Escape' && onTutup()}>
+      <div role="dialog" aria-modal="true" aria-label={judul} className="impor-dialog sim-page-dialog">
+        <div className="sim-page-panel-kepala">
+          <h2>{judul}</h2>
+          <button type="button" aria-label="Tutup dialog" onClick={onTutup} autoFocus>
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function PilihUnit({
+  units,
+  unitId,
+  onUnit,
+}: {
+  units: Network[]
+  unitId: number | null
+  onUnit: (id: number | null) => void
+}) {
+  return (
+    <label className="sim-page-field">
+      Unit SPAM
+      <select value={unitId === null ? '' : String(unitId)} onChange={(e) => onUnit(e.target.value === '' ? null : Number(e.target.value))}>
+        <option value="">Pilih unit SPAM…</option>
+        {units.map((n) => (
+          <option key={n.id} value={n.id}>
+            {n.nama}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+function DialogMuatUnit({
+  units,
+  unitId,
+  asumsi,
+  bolehKelola,
+  sibuk,
+  onTutup,
+  onAsumsi,
+  onMuat,
+}: {
+  units: Network[]
+  unitId: number | null
+  asumsi: AsumsiSimulasi
+  bolehKelola: boolean
+  sibuk: boolean
+  onTutup: () => void
+  onAsumsi: (a: AsumsiSimulasi) => void
+  onMuat: (unit: Network) => void
+}) {
+  const [pilih, setPilih] = useState<number | null>(unitId)
+  const unit = units.find((n) => n.id === pilih) ?? null
+  return (
+    <DialogBungkus judul="Muat jaringan unit SPAM" onTutup={onTutup}>
+      <p className="sim-page-muted">
+        Jaringan unit disusun menjadi model (junction dari ujung pipa, SR menjadi demand) lalu bisa diedit
+        bebas di halaman ini. Aset asal tidak berubah.
+      </p>
+      <PilihUnit units={units} unitId={pilih} onUnit={setPilih} />
+      <Angka label="Demand per SR (L/detik)" nilai={asumsi.demandPerSrLps} langkah={0.001} onUbah={(v) => onAsumsi({ ...asumsi, demandPerSrLps: v ?? 0 })} />
+      <Angka label="Diameter asumsi pipa kosong (mm)" nilai={asumsi.diameterAsumsiMm} langkah={5} onUbah={(v) => onAsumsi({ ...asumsi, diameterAsumsiMm: v ?? 50 })} />
+      <Angka label="Head sumber manual (m)" nilai={asumsi.headSumberManualM} langkah={1} onUbah={(v) => onAsumsi({ ...asumsi, headSumberManualM: v })} />
+      {!bolehKelola && (
+        <>
+          <p className="sim-page-muted">Peran Anda tidak membaca data sambungan rumah; isi jumlah SR manual agar demand terhitung.</p>
+          <Angka label="Jumlah SR manual" nilai={asumsi.jumlahSrManual} langkah={1} onUbah={(v) => onAsumsi({ ...asumsi, jumlahSrManual: v })} />
+        </>
+      )}
+      <div className="impor-aksi">
+        <button type="button" className="impor-btn" onClick={onTutup}>
+          Kembali
+        </button>
+        <button type="button" className="impor-btn utama" disabled={!unit || sibuk} onClick={() => unit && onMuat(unit)}>
+          {sibuk ? 'Memuat…' : 'Muat sebagai model'}
+        </button>
+      </div>
+    </DialogBungkus>
+  )
+}
+
+function DialogTersimpan({
+  units,
+  unitId,
+  onUnit,
+  onTutup,
+  onBuka,
+  onPesan,
+}: {
+  units: Network[]
+  unitId: number | null
+  onUnit: (id: number | null) => void
+  onTutup: () => void
+  onBuka: (s: SimulasiTersimpan) => void
+  onPesan: (p: string) => void
+}) {
+  const queryClient = useQueryClient()
+  const daftar = useQuery({
+    queryKey: ['simulasi-tersimpan', unitId],
+    queryFn: () => daftarSimulasi(unitId as number),
+    enabled: unitId !== null,
+  })
+  const hapus = useMutation({
+    mutationFn: (id: number) => hapusSimulasi(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['simulasi-tersimpan', unitId] }),
+    onError: (e) => onPesan(e instanceof Error ? e.message : String(e)),
+  })
+  return (
+    <DialogBungkus judul="Simulasi tersimpan" onTutup={onTutup}>
+      <PilihUnit units={units} unitId={unitId} onUnit={onUnit} />
+      {unitId === null && <p className="sim-page-muted">Pilih unit untuk melihat simulasi tersimpannya.</p>}
+      {daftar.isPending && unitId !== null && <p className="sim-page-muted">Memuat daftar…</p>}
+      {daftar.isError && <p className="sim-page-galat">{(daftar.error as Error).message}</p>}
+      {daftar.data?.length === 0 && <p className="sim-page-muted">Belum ada simulasi tersimpan untuk unit ini.</p>}
+      <ul className="sim-page-daftar">
+        {(daftar.data ?? []).map((s) => (
+          <li key={s.id}>
+            <button type="button" onClick={() => onBuka(s)}>
+              <strong>{s.nama}</strong>
+              <span>
+                {s.sumber === 'jaringan_arsgis' ? 'Jaringan arsgis' : s.sumber === 'gambar_sendiri' ? 'Gambar sendiri' : 'Impor .inp'} · {s.dibuat_oleh} ·{' '}
+                {new Date(s.created_at).toLocaleDateString('id-ID')}
+              </span>
+            </button>
+            <button type="button" aria-label={`Hapus simulasi ${s.nama}`} onClick={() => hapus.mutate(s.id)}>
+              <Trash2 size={15} aria-hidden="true" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </DialogBungkus>
+  )
+}
+
+function DialogSimpan({
+  units,
+  unitId,
+  judul,
+  onTutup,
+  onSimpan,
+}: {
+  units: Network[]
+  unitId: number | null
+  judul: string
+  onTutup: () => void
+  onSimpan: (unit: Network, nama: string) => Promise<void>
+}) {
+  const [pilih, setPilih] = useState<number | null>(unitId)
+  const [nama, setNama] = useState(judul)
+  const [sibuk, setSibuk] = useState(false)
+  const [galat, setGalat] = useState<string | null>(null)
+  const unit = units.find((n) => n.id === pilih) ?? null
+  return (
+    <DialogBungkus judul="Simpan ke unit SPAM" onTutup={onTutup}>
+      <PilihUnit units={units} unitId={pilih} onUnit={setPilih} />
+      <label className="sim-page-field">
+        Nama simulasi
+        <input type="text" value={nama} maxLength={120} onChange={(e) => setNama(e.target.value)} />
+      </label>
+      {galat && <p className="sim-page-galat" role="alert">{galat}</p>}
+      <div className="impor-aksi">
+        <button type="button" className="impor-btn" onClick={onTutup} disabled={sibuk}>
+          Kembali
+        </button>
+        <button
+          type="button"
+          className="impor-btn utama"
+          disabled={!unit || sibuk || nama.trim() === ''}
+          onClick={async () => {
+            if (!unit) return
+            setSibuk(true)
+            setGalat(null)
+            try {
+              await onSimpan(unit, nama.trim())
+            } catch (e) {
+              setGalat(e instanceof Error ? e.message : String(e))
+            } finally {
+              setSibuk(false)
+            }
+          }}
+        >
+          {sibuk ? 'Menyimpan…' : 'Simpan'}
+        </button>
+      </div>
+    </DialogBungkus>
+  )
+}
+
+function DialogAset({
+  units,
+  unitId,
+  model,
+  judul,
+  inp,
+  onTutup,
+  onSelesai,
+}: {
+  units: Network[]
+  unitId: number | null
+  model: ModelEditor
+  judul: string
+  inp: string
+  onTutup: () => void
+  onSelesai: (pesan: string, unit: Network) => void
+}) {
+  const [pilih, setPilih] = useState<number | null>(unitId)
+  const [sibuk, setSibuk] = useState(false)
+  const [galat, setGalat] = useState<string | null>(null)
+  const [duplikat, setDuplikat] = useState<ImporDuplikat | null>(null)
+  const unit = units.find((n) => n.id === pilih) ?? null
+  const { aset, perJenis } = useMemo(() => petakanKeAset(keModelImpor(model, judul, inp)), [model, judul, inp])
+  const rincian = Object.entries(perJenis)
+    .map(([jenis, jumlah]) => `${jumlah} ${LABEL_ASET[jenis] ?? jenis}`)
+    .join(', ')
+
+  async function tulis(izinkanGanda: boolean) {
+    if (!unit) return
+    setSibuk(true)
+    setGalat(null)
+    try {
+      const h = await imporAsetEpanet({
+        networkId: unit.id,
+        namaFile: `${judul.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'model'}.inp`,
+        inp,
+        izinkanGanda,
+        aset,
+      })
+      const rincianHasil = Object.entries(h.per_jenis)
+        .map(([jenis, jumlah]) => `${jumlah} ${LABEL_ASET[jenis] ?? jenis}`)
+        .join(', ')
+      onSelesai(
+        `${h.ditulis} aset ditambahkan ke ${unit.nama} (${rincianHasil})` +
+          (h.dilewati_luar_batas > 0 ? `. ${h.dilewati_luar_batas} aset dilewati karena di luar batas desa unit.` : '.'),
+        unit,
+      )
+    } catch (e) {
+      if (e instanceof ImporDuplikat) setDuplikat(e)
+      else setGalat(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSibuk(false)
+    }
+  }
+
+  return (
+    <DialogBungkus judul="Jadikan aset unit SPAM" onTutup={onTutup}>
+      <p className="sim-page-muted">
+        Pratinjau: {aset.length} aset ({rincian}). Junction tanpa demand hanya menjadi ujung pipa. Aset
+        existing tidak ditimpa; aset di luar batas desa unit dilewati dan dilaporkan. Periksa posisi node
+        sebelum menulis, terutama model hasil impor tanpa koordinat.
+      </p>
+      <PilihUnit units={units} unitId={pilih} onUnit={setPilih} />
+      {duplikat && (
+        <>
+          <p className="sim-page-galat" role="alert">{duplikat.message}</p>
+          <button type="button" className="impor-btn" disabled={sibuk} onClick={() => void tulis(true)}>
+            Tetap impor lagi
+          </button>
+        </>
+      )}
+      {galat && <p className="sim-page-galat" role="alert">{galat}</p>}
+      <div className="impor-aksi">
+        <button type="button" className="impor-btn" onClick={onTutup} disabled={sibuk}>
+          Kembali
+        </button>
+        <button
+          type="button"
+          className="impor-btn utama"
+          disabled={!unit || sibuk || aset.length === 0}
+          onClick={() => void tulis(false)}
+        >
+          {sibuk ? 'Menulis…' : unit ? `Tambahkan ke ${unit.nama}` : 'Tambahkan aset'}
+        </button>
+      </div>
+    </DialogBungkus>
+  )
+}

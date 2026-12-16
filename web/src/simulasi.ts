@@ -1,4 +1,24 @@
-import type { PipeFeature } from './types'
+import type { Bbox, FeatureType, PipeFeature } from './types'
+
+/** Bbox seluas Cianjur (di bawah batas 2 derajat backend) untuk mengambil seluruh jaringan satu unit. */
+export const BBOX_CIANJUR: Bbox = { west: 106.6, south: -7.55, east: 107.85, north: -6.35 }
+
+/** Semua jenis fitur yang ikut menyusun model dari jaringan unit SPAM. */
+export const JENIS_FITUR_SIMULASI: FeatureType[] = [
+  'pipa',
+  'valve',
+  'reservoir',
+  'sr',
+  'bronkaptering',
+  'bak_penahan_tekanan',
+  'menara_air',
+  'hidran_umum',
+  'intake',
+  'pompa',
+  'meter_induk',
+  'tapping',
+  'mata_air',
+]
 
 /**
  * Penyusun model EPANET dari fitur jaringan arsgis dan parser berkas .inp.
@@ -604,6 +624,8 @@ export type NodeImpor = {
   koordinat: [number, number] | null
 }
 
+export type JenisKatup = 'PRV' | 'PSV' | 'TCV'
+
 export type LinkImpor = {
   id: string
   jenis: 'pipa' | 'pompa' | 'valve'
@@ -613,6 +635,12 @@ export type LinkImpor = {
   diameterMm: number | null
   kekasaranC: number | null
   vertices: [number, number][]
+  /** Status pipa dari .inp (Open/Closed); null bila tidak tertulis. */
+  status: 'buka' | 'tutup' | null
+  /** Pompa: titik kurva pertama dari [CURVES] yang dirujuk, bila ada. */
+  pompa: { debitLps: number; headM: number } | null
+  /** Katup: jenis dan setting (tekanan meter untuk PRV/PSV, koefisien untuk TCV). */
+  katup: { jenis: JenisKatup; setting: number } | null
 }
 
 export type ModelImpor = {
@@ -738,8 +766,16 @@ export function parseInp(teks: string): ModelImpor {
     }
   }
 
+  // Kurva pompa: titik pertama tiap kurva di [CURVES] (ID Debit Head).
+  const titikKurva = new Map<string, { debitLps: number; headM: number }>()
+  for (const [id, debit, head] of sections.get('CURVES') ?? []) {
+    const d = parseAngka(debit)
+    const h = parseAngka(head)
+    if (id && d !== null && h !== null && !titikKurva.has(id)) titikKurva.set(id, { debitLps: d, headM: h })
+  }
+
   const links: LinkImpor[] = []
-  for (const [id, dari, ke, panjang, diameter, kekasaran] of pipes) {
+  for (const [id, dari, ke, panjang, diameter, kekasaran, , status] of pipes) {
     if (!id || !dari || !ke) continue
     links.push({
       id,
@@ -750,16 +786,59 @@ export function parseInp(teks: string): ModelImpor {
       diameterMm: parseAngka(diameter),
       kekasaranC: parseAngka(kekasaran),
       vertices: verticesPerPipa.get(id) ?? [],
+      status: status?.toLowerCase() === 'closed' ? 'tutup' : status?.toLowerCase() === 'open' ? 'buka' : null,
+      pompa: null,
+      katup: null,
     })
   }
-  for (const [section, jenis] of [
-    ['PUMPS', 'pompa'],
-    ['VALVES', 'valve'],
-  ] as const) {
-    for (const [id, dari, ke] of sections.get(section) ?? []) {
-      if (!id || !dari || !ke) continue
-      links.push({ id, jenis, dari, ke, panjangM: null, diameterMm: null, kekasaranC: null, vertices: [] })
+  for (const baris of sections.get('PUMPS') ?? []) {
+    const [id, dari, ke] = baris
+    if (!id || !dari || !ke) continue
+    // Bentuk: ID Dari Ke HEAD KurvaID | POWER Nilai | SPEED Nilai ...
+    const idxHead = baris.findIndex((b) => b.toUpperCase() === 'HEAD')
+    const kurvaId = idxHead >= 0 ? baris[idxHead + 1] : undefined
+    const pompa = kurvaId ? (titikKurva.get(kurvaId) ?? null) : null
+    if (!pompa) {
+      peringatan.push(
+        `Pompa ${id} tidak memakai kurva HEAD yang terbaca; di editor halaman simulasi pompa ini memakai titik kurva bawaan dan perlu diperiksa.`,
+      )
     }
+    links.push({
+      id,
+      jenis: 'pompa',
+      dari,
+      ke,
+      panjangM: null,
+      diameterMm: null,
+      kekasaranC: null,
+      vertices: verticesPerPipa.get(id) ?? [],
+      status: null,
+      pompa,
+      katup: null,
+    })
+  }
+  for (const [id, dari, ke, diameter, jenisKatup, setting] of sections.get('VALVES') ?? []) {
+    if (!id || !dari || !ke) continue
+    const jenisUpper = (jenisKatup ?? '').toUpperCase()
+    const jenis: JenisKatup = jenisUpper === 'PSV' || jenisUpper === 'TCV' ? jenisUpper : 'PRV'
+    if (jenisUpper && jenisUpper !== jenis) {
+      peringatan.push(
+        `Katup ${id} berjenis ${jenisUpper} yang belum didukung editor; diperlakukan sebagai PRV dan perlu diperiksa.`,
+      )
+    }
+    links.push({
+      id,
+      jenis: 'valve',
+      dari,
+      ke,
+      panjangM: null,
+      diameterMm: parseAngka(diameter),
+      kekasaranC: null,
+      vertices: verticesPerPipa.get(id) ?? [],
+      status: null,
+      pompa: null,
+      katup: { jenis, setting: parseAngka(setting) ?? 0 },
+    })
   }
 
   const idNode = new Set(nodes.map((n) => n.id))
@@ -891,7 +970,7 @@ export function petakanKeAset(model: ModelImpor): { aset: AsetImpor[]; perJenis:
       aset.push({
         feature_type: l.jenis,
         nama: l.id,
-        diameter_mm: null,
+        diameter_mm: l.diameterMm === null ? null : Math.round(l.diameterMm),
         elevasi_m: null,
         kapasitas_m3: null,
         geometry: { type: 'Point', coordinates: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] },
