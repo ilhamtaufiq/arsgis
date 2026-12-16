@@ -18,6 +18,8 @@ import {
 
 export type NodeEditor = {
   id: string
+  /** Nama asli elemen (mis. dari impor peta KML/GPX); ID tetap yang dipakai EPANET. */
+  nama?: string
   jenis: JenisNode
   lat: number
   lng: number
@@ -34,6 +36,8 @@ export type JenisLinkEditor = 'pipa' | 'pompa' | 'katup'
 
 export type LinkEditor = {
   id: string
+  /** Nama asli elemen (mis. dari impor peta KML/GPX); ID tetap yang dipakai EPANET. */
+  nama?: string
   jenis: JenisLinkEditor
   dari: string
   ke: string
@@ -149,6 +153,7 @@ export type AksiEditor =
   | { tipe: 'ubahLink'; id: string; ubah: Partial<LinkEditor> }
   | { tipe: 'hapusLink'; id: string }
   | { tipe: 'gantiModel'; model: ModelEditor }
+  | { tipe: 'tambahModel'; model: ModelEditor }
   | { tipe: 'undo' }
   | { tipe: 'redo' }
 
@@ -232,6 +237,26 @@ export function reducerEditor(keadaan: KeadaanEditor, aksi: AksiEditor): Keadaan
     case 'gantiModel': {
       // Muat model baru (kosong/impor/unit/tersimpan): riwayat dibersihkan.
       return { model: aksi.model, lampau: [], depan: [] }
+    }
+    case 'tambahModel': {
+      // Gabung model lain (mis. hasil impor peta) sebagai satu langkah undo.
+      // ID yang bentrok dilewati supaya tidak ada elemen ganda; pemanggil
+      // menjamin ID unik lewat idTerpakai saat konversi.
+      const idNodeAda = new Set(model.nodes.map((n) => n.id))
+      const idLinkAda = new Set(model.links.map((l) => l.id))
+      const nodesBaru = aksi.model.nodes.filter((n) => !idNodeAda.has(n.id))
+      const idNodeBaru = new Set(nodesBaru.map((n) => n.id))
+      const linksBaru = aksi.model.links.filter(
+        (l) =>
+          !idLinkAda.has(l.id) &&
+          (idNodeAda.has(l.dari) || idNodeBaru.has(l.dari)) &&
+          (idNodeAda.has(l.ke) || idNodeBaru.has(l.ke)),
+      )
+      if (nodesBaru.length === 0 && linksBaru.length === 0) return keadaan
+      return denganRiwayat(keadaan, {
+        nodes: [...model.nodes, ...nodesBaru],
+        links: [...model.links, ...linksBaru],
+      })
     }
     case 'undo': {
       const sebelumnya = keadaan.lampau[keadaan.lampau.length - 1]
@@ -517,6 +542,7 @@ export function keModelImpor(model: ModelEditor, judul: string, inp: string): Mo
     inp,
     nodes: model.nodes.map((n) => ({
       id: n.id,
+      nama: n.nama,
       jenis: n.jenis,
       elevasiM: n.jenis === 'reservoir' ? null : n.elevasiM,
       demandLps: n.demandLps,
@@ -526,6 +552,7 @@ export function keModelImpor(model: ModelEditor, judul: string, inp: string): Mo
     })),
     links: model.links.map((l) => ({
       id: l.id,
+      nama: l.nama,
       jenis: l.jenis === 'katup' ? 'valve' : l.jenis,
       dari: l.dari,
       ke: l.ke,

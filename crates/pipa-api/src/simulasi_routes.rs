@@ -75,9 +75,11 @@ fn periksa_simpan(body: &SimpanBody) -> Result<(), String> {
     }
     if !matches!(
         body.sumber.as_str(),
-        "jaringan_arsgis" | "impor_inp" | "gambar_sendiri"
+        "jaringan_arsgis" | "impor_inp" | "gambar_sendiri" | "impor_peta"
     ) {
-        return Err("sumber simulasi harus jaringan_arsgis, impor_inp, atau gambar_sendiri".into());
+        return Err(
+            "sumber simulasi harus jaringan_arsgis, impor_inp, gambar_sendiri, atau impor_peta".into(),
+        );
     }
     if body.inp.trim().is_empty() {
         return Err("teks .inp kosong".into());
@@ -339,6 +341,9 @@ mod tests {
         assert!(periksa_simpan(&body_simpan()).is_ok());
         let mut b = body_simpan();
         b.sumber = "gambar_sendiri".into();
+        assert!(periksa_simpan(&b).is_ok());
+        let mut b = body_simpan();
+        b.sumber = "impor_peta".into();
         assert!(periksa_simpan(&b).is_ok());
     }
 

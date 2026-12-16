@@ -663,7 +663,7 @@ export function SimulasiPanel() {
                 <button type="button" className="simulasi-buka" onClick={() => void bukaTersimpan(s.id)}>
                   <strong>{s.nama}</strong>
                   <span>
-                    {s.sumber === 'jaringan_arsgis' ? 'Jaringan arsgis' : s.sumber === 'gambar_sendiri' ? 'Gambar sendiri' : 'Impor .inp'} · {s.dibuat_oleh} ·{' '}
+                    {s.sumber === 'jaringan_arsgis' ? 'Jaringan arsgis' : s.sumber === 'gambar_sendiri' ? 'Gambar sendiri' : s.sumber === 'impor_peta' ? 'Impor peta' : 'Impor .inp'} · {s.dibuat_oleh} ·{' '}
                     {new Date(s.created_at).toLocaleDateString('id-ID')}
                   </span>
                 </button>
