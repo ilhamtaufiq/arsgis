@@ -10,6 +10,7 @@ import { markerIcon } from './featureMarker'
 import { attachAsetEditing } from './asetEditing'
 import { attachDrawing } from './drawing'
 import { useMapStore } from './store'
+import { warnaKecepatan, warnaTekanan } from './simulasi'
 import type { Bbox, PipeFeature } from './types'
 
 // Basemap PMTiles self-hosted (diekstrak dari OSM, disajikan backend di /basemap).
@@ -70,6 +71,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
   // Lapisan klik tak terlihat di atas pipa: area sentuh pipa jauh lebih lebar dari garisnya.
   const hitRef = useRef<L.GeoJSON | null>(null)
   const desaLayerRef = useRef<L.GeoJSON | null>(null)
+  const simulasiRef = useRef<L.LayerGroup | null>(null)
   const focus = useMapStore((s) => s.focus)
   const onBboxChangeRef = useRef(onBboxChange)
   onBboxChangeRef.current = onBboxChange
@@ -168,6 +170,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
     }).addTo(map)
 
     const titik = L.layerGroup().addTo(map)
+    const simulasiLayer = L.layerGroup().addTo(map)
 
     map.on('click', (e) => {
       if (klikCekTitik(e)) return
@@ -185,6 +188,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
     titikRef.current = titik
     hitRef.current = hit
     desaLayerRef.current = desaLayer
+    simulasiRef.current = simulasiLayer
     return () => {
       detachEditing()
       detachDrawing()
@@ -194,6 +198,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
       titikRef.current = null
       hitRef.current = null
       desaLayerRef.current = null
+      simulasiRef.current = null
     }
   }, [])
 
@@ -369,6 +374,48 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
       }).addTo(map)
     }
   }, [cekTitikAktif, titikCek])
+
+  // Lapisan hasil simulasi EPANET / jaringan impor .inp: pipa diwarnai menurut
+  // kecepatan, node menurut tekanan. Klik menampilkan nilai pada tooltip.
+  const simulasiOverlay = useMapStore((s) => s.simulasiOverlay)
+  useEffect(() => {
+    const grup = simulasiRef.current
+    if (!grup) return
+    grup.clearLayers()
+    if (!simulasiOverlay) return
+    const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+    for (const pipa of simulasiOverlay.pipa) {
+      const garis = L.polyline(pipa.coords, {
+        color: warnaKecepatan(pipa.kecepatanMps),
+        weight: 5,
+        opacity: 0.9,
+        lineCap: 'round',
+        lineJoin: 'round',
+      })
+      const detail =
+        pipa.kecepatanMps === null
+          ? 'belum disimulasikan'
+          : `kecepatan ${Math.abs(pipa.kecepatanMps).toFixed(2).replace('.', ',')} m/detik` +
+            (pipa.debitLps === null ? '' : `, debit ${Math.abs(pipa.debitLps).toFixed(2).replace('.', ',')} L/detik`)
+      garis.bindTooltip(`<strong>${esc(pipa.label)}</strong><br/><small>${detail}</small>`, { sticky: true, direction: 'top' })
+      garis.addTo(grup)
+    }
+    for (const node of simulasiOverlay.node) {
+      const titikNode = L.circleMarker([node.lat, node.lng], {
+        radius: node.jenis === 'junction' ? 5 : 8,
+        color: '#fff',
+        weight: 1.5,
+        fillColor: warnaTekanan(node.tekananM),
+        fillOpacity: 0.95,
+      })
+      const detail =
+        node.tekananM === null
+          ? node.jenis
+          : `${node.jenis}, tekanan ${node.tekananM.toFixed(1).replace('.', ',')} m`
+      titikNode.bindTooltip(`<strong>${esc(node.label)}</strong><br/><small>${detail}</small>`, { sticky: true, direction: 'top' })
+      titikNode.addTo(grup)
+    }
+  }, [simulasiOverlay])
 
   return <div ref={container} className="map" style={cekTitikAktif ? { cursor: 'crosshair' } : undefined} />
 }

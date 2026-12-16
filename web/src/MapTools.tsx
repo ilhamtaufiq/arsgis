@@ -2,12 +2,13 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { useQuery } from '@tanstack/react-query'
 import { canSeeCustomerData, fetchMe } from './api'
 import { geometriUntuk, JENIS_SEMUA, LABEL_JENIS } from './asetForm'
-import { ChevronDown, Download, FilePlus2, Layers, MapPin, Minus, Pencil, Pentagon, Ruler, Search, SquareDashed, X } from 'lucide-react'
+import { ChevronDown, Download, FilePlus2, Gauge, Layers, MapPin, Minus, Pencil, Pentagon, Ruler, Search, SquareDashed, X } from 'lucide-react'
 import { fetchCatalog, filterLayers, kindBadge, type CatalogLayer, type LayerFilter } from './catalogApi'
 import { clearDrawn, downloadDrawn } from './drawing'
 import { useMapStore } from './store'
 import { Tautan } from './shell/navigasi'
 import { useLayerToggle } from './useLayerToggle'
+import { SimulasiPanel } from './SimulasiPanel'
 import './map-tokens.css'
 import './map-ui.css'
 import './tools.css'
@@ -30,6 +31,9 @@ export function ToolButtons() {
         onClick={() => setCekTitikAktif(!cekTitikAktif)}
       >
         <MapPin size={18} aria-hidden="true" /> Cek titik
+      </button>
+      <button type="button" className="round berlabel" title="Simulasi hidrolik EPANET" aria-pressed={panel === 'simulasi'} onClick={() => setPanel('simulasi')}>
+        <Gauge size={18} aria-hidden="true" /> Simulasi
       </button>
       <button type="button" className="round berlabel" title="Lapisan peta" aria-pressed={panel === 'layer'} onClick={() => setPanel('layer')}>
         <Layers size={18} aria-hidden="true" /> Lapisan
@@ -68,8 +72,8 @@ export function ToolPanel() {
 
   const bolehEdit = useBolehEdit()
   if (!panel || (panel === 'edit' && !bolehEdit)) return null
-  const Icon = panel === 'layer' ? Layers : panel === 'edit' ? FilePlus2 : Pencil
-  const title = panel === 'layer' ? 'Lapisan peta' : panel === 'edit' ? 'Edit aset' : 'Gambar'
+  const Icon = panel === 'layer' ? Layers : panel === 'edit' ? FilePlus2 : panel === 'simulasi' ? Gauge : Pencil
+  const title = panel === 'layer' ? 'Lapisan peta' : panel === 'edit' ? 'Edit aset' : panel === 'simulasi' ? 'Simulasi EPANET' : 'Gambar'
 
   return (
     <aside
@@ -90,7 +94,7 @@ export function ToolPanel() {
           <X size={16} aria-hidden="true" />
         </button>
       </header>
-      {!minimized && <div className="panel-body">{panel === 'layer' ? <LayerPanel /> : panel === 'edit' ? <EditPanel /> : <DrawPanel />}</div>}
+      {!minimized && <div className="panel-body">{panel === 'layer' ? <LayerPanel /> : panel === 'edit' ? <EditPanel /> : panel === 'simulasi' ? <SimulasiPanel /> : <DrawPanel />}</div>}
     </aside>
   )
 }

@@ -3,6 +3,7 @@
 mod auth;
 mod otorisasi;
 mod pelanggan_routes;
+mod simulasi_routes;
 mod om_routes;
 mod sync;
 
@@ -954,6 +955,7 @@ fn router(state: AppState, web_dist: PathBuf, basemap_dir: PathBuf) -> Router {
         .route("/api/v1/imports/{id}/batal", post(batal_import))
         .route("/api/v1/pekerjaan", get(list_pekerjaan))
         .merge(pelanggan_routes::router())
+        .merge(simulasi_routes::routes())
         // Operasi dan pemeliharaan (Tahap C): gangguan, perbaikan, jadwal perawatan, dan rehabilitasi.
         .merge(om_routes::routes())
         // Berkas PMTiles disajikan statis; ServeDir mendukung range request yang dibutuhkan PMTiles.
