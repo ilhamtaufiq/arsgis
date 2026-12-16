@@ -3,6 +3,7 @@ import type { Geometry } from 'geojson'
 import type { Bbox, FeatureType, PipeFeature, PipeFunction } from './types'
 import type { DesaProps } from './cakupanApi'
 import { ASET_BARU, ASET_LABEL } from './asetStyle'
+import type { OverlaySimulasi } from './simulasi'
 
 export const LAYER_LABELS: Record<Exclude<FeatureType, 'pipa'>, string> = {
   tapping: 'Tapping pipa',
@@ -52,7 +53,7 @@ type MapState = {
   /** Fitur yang peta harus pusatkan. Berbeda dari `selected`, karena klik di peta tidak memindahkan kamera. */
   focus: PipeFeature | null
   /** Panel kiri yang terbuka: daftar layer, alat gambar, edit aset, atau tidak ada. */
-  panel: 'layer' | 'alat' | 'edit' | null
+  panel: 'layer' | 'alat' | 'edit' | 'simulasi' | null
   /** Alat gambar yang sedang menunggu klik di peta. */
   drawMode: 'rectangle' | 'line' | 'polygon' | null
   /** Jumlah bentuk yang sudah digambar pengguna. */
@@ -69,9 +70,12 @@ type MapState = {
   perintahPeta: { jenis: 'awal' | 'lokasi'; n: number } | null
   /** Mode cek titik layanan: klik peta menaruh pin dan membuka panel hasil, bukan memilih fitur/desa. */
   cekTitikAktif: boolean
+  /** Hasil simulasi EPANET / jaringan impor yang sedang digambar di peta. */
+  simulasiOverlay: OverlaySimulasi | null
+  setSimulasiOverlay: (overlay: OverlaySimulasi | null) => void
   /** Titik yang sedang dicek, null bila belum ada klik. */
   titikCek: { lat: number; lng: number } | null
-  setPanel: (panel: 'layer' | 'alat' | 'edit' | null) => void
+  setPanel: (panel: 'layer' | 'alat' | 'edit' | 'simulasi' | null) => void
   setDrawMode: (mode: 'rectangle' | 'line' | 'polygon' | null) => void
   setDrawnCount: (n: number) => void
   setHasilUkur: (s: string | null) => void
@@ -109,6 +113,8 @@ export const useMapStore = create<MapState>((set) => ({
   perintahPeta: null,
   cekTitikAktif: false,
   titikCek: null,
+  simulasiOverlay: null,
+  setSimulasiOverlay: (simulasiOverlay) => set({ simulasiOverlay }),
   setPanel: (panel) =>
     set((s) => ({ panel: s.panel === panel ? null : panel, drawMode: null, cekTitikAktif: false, titikCek: null })),
   setDrawMode: (mode) => set({ drawMode: mode, cekTitikAktif: false, titikCek: null }),
