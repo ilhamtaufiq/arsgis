@@ -12,6 +12,7 @@ import { attachAsetEditing } from './asetEditing'
 import { attachDrawing } from './drawing'
 import { useMapStore } from './store'
 import { warnaKecepatan, warnaTekanan } from './simulasi'
+import { pasangPinLokasi, terbangKeLokasi } from './CariLokasi'
 import type { Bbox, PipeFeature } from './types'
 
 /** Tampilan awal peta; juga tujuan reset saat pilihan unit dikosongkan. Sama dengan /simulasi. */
@@ -382,6 +383,23 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
       }).addTo(map)
     }
   }, [cekTitikAktif, titikCek])
+
+  // Pin hasil cari lokasi: peta terbang ke titiknya, pin lama diganti pin baru.
+  const lokasiPin = useMapStore((s) => s.lokasiPin)
+  const lokasiPinRef = useRef<L.Marker | null>(null)
+  useEffect(() => {
+    const map = mapRef.current
+    lokasiPinRef.current?.remove()
+    lokasiPinRef.current = null
+    if (!map || !lokasiPin) return
+    const marker = pasangPinLokasi(map, lokasiPin, () => useMapStore.getState().setLokasiPin(null))
+    lokasiPinRef.current = marker
+    terbangKeLokasi(map, lokasiPin, marker)
+    return () => {
+      marker.remove()
+      if (lokasiPinRef.current === marker) lokasiPinRef.current = null
+    }
+  }, [lokasiPin])
 
   // Lapisan hasil simulasi EPANET / jaringan impor .inp: pipa diwarnai menurut
   // kecepatan, node menurut tekanan. Klik menampilkan nilai pada tooltip.
