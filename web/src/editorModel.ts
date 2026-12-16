@@ -154,6 +154,7 @@ export type AksiEditor =
   | { tipe: 'hapusLink'; id: string }
   | { tipe: 'gantiModel'; model: ModelEditor }
   | { tipe: 'tambahModel'; model: ModelEditor }
+  | { tipe: 'terapkanModel'; model: ModelEditor }
   | { tipe: 'undo' }
   | { tipe: 'redo' }
 
@@ -257,6 +258,10 @@ export function reducerEditor(keadaan: KeadaanEditor, aksi: AksiEditor): Keadaan
         nodes: [...model.nodes, ...nodesBaru],
         links: [...model.links, ...linksBaru],
       })
+    }
+    case 'terapkanModel': {
+      // Terapkan varian rekomendasi sebagai satu langkah undo.
+      return denganRiwayat(keadaan, aksi.model)
     }
     case 'undo': {
       const sebelumnya = keadaan.lampau[keadaan.lampau.length - 1]

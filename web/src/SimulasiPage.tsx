@@ -10,7 +10,9 @@ import {
   Download,
   Fan,
   FilePlus2,
+  FlaskConical,
   FolderOpen,
+  Lightbulb,
   Map as MapIcon,
   MousePointer2,
   Play,
@@ -81,6 +83,16 @@ import {
   type KategoriTitik,
   type LaporanImporPeta,
 } from './imporPeta'
+import {
+  AMBANG_DEFAULT,
+  analisisRekomendasi,
+  buatVarian,
+  nilaiVarian,
+  type AmbangRekomendasi,
+  type AnalisisRekomendasi,
+  type RekomendasiTeruji,
+  type Temuan,
+} from './rekomendasi'
 import type { HasilSimulasi } from './epanetRun'
 import type { JenisNode } from './simulasi'
 import './map-tokens.css'
@@ -170,6 +182,15 @@ export function SimulasiPage() {
   const [galat, setGalat] = useState<string | null>(null)
   const [berjalan, setBerjalan] = useState(false)
   const [hasil, setHasil] = useState<HasilJalan | null>(null)
+  const [ambang, setAmbang] = useState<AmbangRekomendasi>(AMBANG_DEFAULT)
+  const [rekomendasi, setRekomendasi] = useState<{
+    sidik: string
+    daftar: RekomendasiTeruji[]
+    diuji: number
+    ditolak: number
+  } | null>(null)
+  const [ujiProgres, setUjiProgres] = useState<{ selesai: number; total: number } | null>(null)
+  const batalUjiRef = useRef(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [pratinjauPeta, setPratinjauPeta] = useState<{ namaFile: string; parse: HasilParsePeta } | null>(null)
   const [unitId, setUnitId] = useState<number | null>(null)
@@ -198,6 +219,12 @@ export function SimulasiPage() {
   const validasi = useMemo(() => validasiEditor(model), [model])
   const sidikModel = useMemo(() => JSON.stringify(model), [model])
   const hasilBasi = hasil !== null && hasil.sidikModel !== sidikModel
+  const analisis = useMemo(
+    () => (hasil && !hasilBasi ? analisisRekomendasi(model, hasil.hasil, ambang) : null),
+    [hasil, hasilBasi, model, ambang],
+  )
+  const sidikRekomendasi = `${sidikModel}|${JSON.stringify(ambang)}`
+  const rekomendasiAktif = rekomendasi && rekomendasi.sidik === sidikRekomendasi ? rekomendasi : null
   const nodeTerpilih = pilihan?.kind === 'node' ? (model.nodes.find((n) => n.id === pilihan.id) ?? null) : null
   const linkTerpilih = pilihan?.kind === 'link' ? (model.links.find((l) => l.id === pilihan.id) ?? null) : null
   const demandTotal = model.nodes.reduce((s, n) => s + (n.jenis === 'junction' ? n.demandLps : 0), 0)
@@ -215,6 +242,7 @@ export function SimulasiPage() {
       setPilihan(null)
       setDraf(null)
       setHasil(null)
+      setRekomendasi(null)
       setGalat(null)
       setCatatan(catatanBaru)
       setKotor(false)
@@ -641,6 +669,7 @@ export function SimulasiPage() {
       return
     }
     setBerjalan(true)
+    setRekomendasi(null)
     setGalat(null)
     try {
       const { jalankanEpanet } = await import('./epanetRun')
@@ -680,6 +709,79 @@ export function SimulasiPage() {
       )
     } finally {
       setBerjalan(false)
+    }
+  }
+
+  /** Uji varian perbaikan satu per satu di EPANET; model pengguna tidak berubah. */
+  async function ujiSkenario() {
+    if (!hasil || hasilBasi || !analisis || ujiProgres) return
+    const varian = buatVarian(model, hasil.hasil, analisis, ambang)
+    if (varian.length === 0) {
+      setRekomendasi({ sidik: sidikRekomendasi, daftar: [], diuji: 0, ditolak: 0 })
+      setPesan('Tidak ada varian perbaikan yang bisa dibangkitkan dari temuan saat ini.')
+      return
+    }
+    batalUjiRef.current = false
+    setUjiProgres({ selesai: 0, total: varian.length })
+    setGalat(null)
+    const diterima: RekomendasiTeruji[] = []
+    let ditolak = 0
+    try {
+      const { jalankanEpanet } = await import('./epanetRun')
+      for (let i = 0; i < varian.length; i++) {
+        if (batalUjiRef.current) break
+        const v = varian[i]
+        try {
+          const h = await jalankanEpanet(
+            buatInpEditor(v.model, judul),
+            v.model.nodes.map((n) => n.id),
+            v.model.links.map((l) => l.id),
+          )
+          const analisisVarian = analisisRekomendasi(v.model, h, ambang)
+          const penilaian = nilaiVarian(analisis, analisisVarian)
+          if (penilaian.diterima) diterima.push({ varian: v, analisis: analisisVarian, penilaian })
+          else ditolak++
+        } catch {
+          ditolak++
+        }
+        setUjiProgres({ selesai: i + 1, total: varian.length })
+        // Beri napas ke UI di antara varian supaya progres dan tombol batal hidup.
+        await new Promise((r) => setTimeout(r, 0))
+      }
+      diterima.sort((a, b) => b.penilaian.perbaikanSkor - a.penilaian.perbaikanSkor)
+      setRekomendasi({ sidik: sidikRekomendasi, daftar: diterima, diuji: varian.length, ditolak })
+      setPesan(
+        batalUjiRef.current
+          ? 'Uji skenario dibatalkan; rekomendasi yang sudah terbukti tetap ditampilkan.'
+          : `Uji skenario selesai: ${diterima.length} rekomendasi terbukti memperbaiki dari ${varian.length} varian yang diuji.`,
+      )
+    } finally {
+      setUjiProgres(null)
+    }
+  }
+
+  function terapkanRekomendasi(r: RekomendasiTeruji) {
+    ubah({ tipe: 'terapkanModel', model: r.varian.model })
+    setPilihan(null)
+    setRekomendasi(null)
+    setPesan(`Rekomendasi diterapkan: ${r.varian.judul}. Hasil simulasi kini basi; jalankan ulang untuk melihat hasil barunya. Satu langkah Urungkan membatalkannya.`)
+  }
+
+  function fokusTemuan(t: Temuan) {
+    setPilihan({ kind: t.elemenKind, id: t.elemenId })
+    const map = mapRef.current
+    if (!map) return
+    const zoom = Math.max(map.getZoom(), 16)
+    if (t.elemenKind === 'node') {
+      const n = model.nodes.find((x) => x.id === t.elemenId)
+      if (n) map.setView([n.lat, n.lng], zoom)
+    } else {
+      const l = model.links.find((x) => x.id === t.elemenId)
+      if (l) {
+        const coords = coordsLink(model, l)
+        const tengah = coords[Math.floor(coords.length / 2)]
+        if (tengah) map.setView([tengah[1], tengah[0]], zoom)
+      }
     }
   }
 
@@ -1041,6 +1143,22 @@ export function SimulasiPage() {
               </details>
             </section>
           )}
+
+          {hasil && !hasilBasi && analisis && (
+            <PanelRekomendasi
+              analisis={analisis}
+              ambang={ambang}
+              onAmbang={setAmbang}
+              rekomendasi={rekomendasiAktif}
+              ujiProgres={ujiProgres}
+              onUji={() => void ujiSkenario()}
+              onBatalUji={() => {
+                batalUjiRef.current = true
+              }}
+              onFokusTemuan={fokusTemuan}
+              onTerapkan={terapkanRekomendasi}
+            />
+          )}
         </aside>
       </div>
 
@@ -1155,6 +1273,156 @@ export function SimulasiPage() {
 // ---------------------------------------------------------------------------
 // Formulir properti
 // ---------------------------------------------------------------------------
+
+const LABEL_KEPARAHAN: Record<Temuan['keparahan'], string> = {
+  kritis: 'Kritis',
+  peringatan: 'Peringatan',
+  info: 'Info',
+}
+
+function PanelRekomendasi({
+  analisis,
+  ambang,
+  onAmbang,
+  rekomendasi,
+  ujiProgres,
+  onUji,
+  onBatalUji,
+  onFokusTemuan,
+  onTerapkan,
+}: {
+  analisis: AnalisisRekomendasi
+  ambang: AmbangRekomendasi
+  onAmbang: (a: AmbangRekomendasi) => void
+  rekomendasi: { daftar: RekomendasiTeruji[]; diuji: number; ditolak: number } | null
+  ujiProgres: { selesai: number; total: number } | null
+  onUji: () => void
+  onBatalUji: () => void
+  onFokusTemuan: (t: Temuan) => void
+  onTerapkan: (r: RekomendasiTeruji) => void
+}) {
+  const r = analisis.ringkasan
+  const ubahAmbang = (kunci: keyof AmbangRekomendasi) => (v: number | null) => {
+    if (v !== null && Number.isFinite(v)) onAmbang({ ...ambang, [kunci]: v })
+  }
+  return (
+    <section aria-label="Rekomendasi perbaikan">
+      <h2>
+        <Lightbulb size={17} aria-hidden="true" /> Rekomendasi
+      </h2>
+      <p className="sim-page-muted">
+        Temuan dari aturan ambang desain terhadap hasil simulasi. Rekomendasi perbaikan hanya tampil
+        setelah variannya dijalankan ulang di EPANET dan terbukti memperbaiki tanpa temuan kritis baru.
+      </p>
+      <dl className="sim-page-stat">
+        <div><dt>Kritis</dt><dd>{r.kritis}</dd></div>
+        <div><dt>Peringatan</dt><dd>{r.peringatan}</dd></div>
+        <div><dt>Info</dt><dd>{r.info}</dd></div>
+        <div><dt>Skor pelanggaran</dt><dd>{fmt(analisis.skor, 0)}</dd></div>
+      </dl>
+
+      <details>
+        <summary>Ambang desain</summary>
+        <div className="sim-page-ambang">
+          <Angka label="Tekanan minimum (m)" nilai={ambang.tekananMinM} langkah={1} onUbah={ubahAmbang('tekananMinM')} />
+          <Angka label="Tekanan maksimum (m)" nilai={ambang.tekananMaksM} langkah={5} onUbah={ubahAmbang('tekananMaksM')} />
+          <Angka label="Kecepatan maksimum (m/detik)" nilai={ambang.kecepatanMaksMps} langkah={0.1} onUbah={ubahAmbang('kecepatanMaksMps')} />
+          <Angka label="Kecepatan minimum (m/detik)" nilai={ambang.kecepatanMinMps} langkah={0.1} onUbah={ubahAmbang('kecepatanMinMps')} />
+          <Angka label="Headloss maksimum (m/km)" nilai={ambang.headlossMaksMPerKm} langkah={1} onUbah={ubahAmbang('headlossMaksMPerKm')} />
+        </div>
+        <p className="sim-page-muted">
+          Tekanan negatif selalu kritis; tekanan di atas ambang maksimum + 40 m kritis; kecepatan dan
+          headloss di atas dua kali ambang kritis.
+        </p>
+      </details>
+
+      {analisis.temuan.length === 0 ? (
+        <p className="sim-page-muted">
+          Tidak ada temuan: semua junction dan pipa berada dalam ambang desain di atas pada demand
+          simulasi ini. Ini bukan jaminan kecukupan di jam puncak atau pengembangan mendatang.
+        </p>
+      ) : (
+        <>
+          <h3>Temuan ({analisis.temuan.length})</h3>
+          <ul className="sim-page-temuan">
+            {analisis.temuan.map((t) => (
+              <li key={t.kunci}>
+                <button type="button" onClick={() => onFokusTemuan(t)}>
+                  <span className={`sim-page-lencana ${t.keparahan}`}>{LABEL_KEPARAHAN[t.keparahan]}</span>
+                  <span>
+                    <strong>
+                      {t.elemenId}
+                      {t.nama ? ` · ${t.nama}` : ''}
+                    </strong>{' '}
+                    {fmt(t.nilai, 2)} {t.satuan} (ambang {fmt(t.ambang, 2)} {t.satuan})
+                    <small>{t.penjelasan}</small>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          <div className="sim-page-aksi">
+            <button type="button" disabled={ujiProgres !== null} onClick={onUji}>
+              <FlaskConical size={15} aria-hidden="true" />{' '}
+              {ujiProgres ? `Menguji varian ${ujiProgres.selesai}/${ujiProgres.total}…` : 'Uji skenario perbaikan'}
+            </button>
+            {ujiProgres && (
+              <button type="button" onClick={onBatalUji}>
+                Batalkan uji
+              </button>
+            )}
+          </div>
+
+          {rekomendasi && (
+            <>
+              <h3>Rekomendasi teruji ({rekomendasi.daftar.length})</h3>
+              {rekomendasi.daftar.length === 0 ? (
+                <p className="sim-page-muted">
+                  {rekomendasi.diuji} varian diuji dan tidak ada yang terbukti memperbaiki tanpa temuan
+                  kritis baru. Perbaikan mungkin butuh perubahan yang lebih besar, misalnya sumber atau
+                  tangki baru, pipa loop, atau pompa, yang belum dibangkitkan otomatis.
+                </p>
+              ) : (
+                <ul className="sim-page-rekomendasi">
+                  {rekomendasi.daftar.map((rek) => {
+                    const sesudah = rek.analisis.ringkasan
+                    return (
+                      <li key={rek.varian.id}>
+                        <strong>{rek.varian.judul}</strong>
+                        <ul>
+                          {rek.varian.tindakan.map((t) => (
+                            <li key={t}>{t}</li>
+                          ))}
+                        </ul>
+                        <p className="sim-page-muted">
+                          Temuan {r.total} → {sesudah.total} (kritis {r.kritis} → {sesudah.kritis}),
+                          tekanan terendah {fmt(r.tekananMinM, 1)} m → {fmt(sesudah.tekananMinM, 1)} m,
+                          tekanan tertinggi {fmt(r.tekananMaksM, 1)} m → {fmt(sesudah.tekananMaksM, 1)} m,
+                          kecepatan tertinggi {fmt(r.kecepatanMaksMps)} → {fmt(sesudah.kecepatanMaksMps)}{' '}
+                          m/detik.
+                        </p>
+                        <button type="button" onClick={() => onTerapkan(rek)}>
+                          Terapkan ke model
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+              {rekomendasi.ditolak > 0 && (
+                <p className="sim-page-muted">
+                  {rekomendasi.ditolak} varian lain ditolak karena tidak memperbaiki skor atau
+                  menimbulkan temuan kritis baru.
+                </p>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
 
 function Angka({
   label,

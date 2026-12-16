@@ -1,0 +1,261 @@
+import { describe, expect, it } from 'vitest'
+import {
+  KEADAAN_AWAL,
+  buatInpEditor,
+  reducerEditor,
+  type LinkEditor,
+  type ModelEditor,
+  type NodeEditor,
+} from './editorModel'
+import { jalankanEpanet } from './epanetRun'
+import {
+  AMBANG_DEFAULT,
+  analisisRekomendasi,
+  buatVarian,
+  diameterNaikMm,
+  diameterTurunMm,
+  gradienHeadlossMPerKm,
+  nilaiVarian,
+  sisipPrv,
+  type HasilUntukAnalisis,
+} from './rekomendasi'
+
+function node(id: string, jenis: NodeEditor['jenis'], ubah: Partial<NodeEditor> = {}): NodeEditor {
+  return {
+    id,
+    jenis,
+    lat: -6.82,
+    lng: 107.14,
+    elevasiM: 0,
+    demandLps: jenis === 'junction' ? 1 : 0,
+    headM: jenis === 'reservoir' ? 30 : 0,
+    tank: jenis === 'tank' ? { levelAwalM: 2, levelMinM: 0.5, levelMaksM: 3, diameterM: 5 } : null,
+    ...ubah,
+  }
+}
+
+function pipa(id: string, dari: string, ke: string, ubah: Partial<LinkEditor> = {}): LinkEditor {
+  return {
+    id,
+    jenis: 'pipa',
+    dari,
+    ke,
+    vertices: [],
+    panjangManualM: 1000,
+    diameterMm: 50,
+    kekasaranC: 130,
+    status: 'buka',
+    pompa: null,
+    katup: null,
+    ...ubah,
+  }
+}
+
+function hasil(
+  tekanan: Record<string, number>,
+  link: Record<string, { debitLps: number; kecepatanMps: number }>,
+): HasilUntukAnalisis {
+  return {
+    nodes: new Map(Object.entries(tekanan).map(([id, tekananM]) => [id, { id, tekananM, demandLps: 1 }])),
+    pipes: new Map(Object.entries(link).map(([id, h]) => [id, { id, ...h }])),
+  }
+}
+
+const modelDasar: ModelEditor = {
+  nodes: [node('R1', 'reservoir'), node('J1', 'junction', { lng: 107.15 }), node('J2', 'junction', { lng: 107.16 })],
+  links: [pipa('P1', 'R1', 'J1'), pipa('P2', 'J1', 'J2')],
+}
+
+describe('analisisRekomendasi', () => {
+  it('menandai tekanan negatif kritis, rendah dan tinggi peringatan, reservoir bukan temuan', () => {
+    const a = analisisRekomendasi(
+      modelDasar,
+      hasil({ R1: 200, J1: -2, J2: 5 }, { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
+    )
+    expect(a.temuan.map((t) => [t.elemenId, t.jenis, t.keparahan])).toEqual([
+      ['J1', 'tekananNegatif', 'kritis'],
+      ['J2', 'tekananRendah', 'peringatan'],
+    ])
+    expect(a.ringkasan).toMatchObject({ kritis: 1, peringatan: 1, tekananMinM: -2, tekananMaksM: 5 })
+
+    const tinggi = analisisRekomendasi(
+      modelDasar,
+      hasil({ J1: 75, J2: 120 }, { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
+    )
+    expect(tinggi.temuan.map((t) => [t.elemenId, t.keparahan])).toEqual([
+      ['J2', 'kritis'],
+      ['J1', 'peringatan'],
+    ])
+  })
+
+  it('kecepatan dan headloss: pipa tertutup serta debit nol tidak berisik', () => {
+    const model: ModelEditor = {
+      nodes: modelDasar.nodes,
+      links: [pipa('P1', 'R1', 'J1'), pipa('P2', 'J1', 'J2', { status: 'tutup' })],
+    }
+    const a = analisisRekomendasi(
+      model,
+      hasil(
+        { J1: 20, J2: 20 },
+        {
+          P1: { debitLps: 0, kecepatanMps: 0 },
+          P2: { debitLps: 5, kecepatanMps: 4 },
+        },
+      ),
+    )
+    expect(a.temuan).toEqual([])
+
+    const cepat = analisisRekomendasi(
+      modelDasar,
+      hasil(
+        { J1: 20, J2: 20 },
+        {
+          P1: { debitLps: 3, kecepatanMps: 1.6 },
+          P2: { debitLps: 0.2, kecepatanMps: 0.1 },
+        },
+      ),
+    )
+    expect(cepat.temuan.some((t) => t.jenis === 'kecepatanTinggi' && t.elemenId === 'P1')).toBe(true)
+    expect(cepat.temuan.some((t) => t.jenis === 'headlossTinggi' && t.elemenId === 'P1')).toBe(true)
+    expect(cepat.temuan.some((t) => t.jenis === 'kecepatanRendah' && t.keparahan === 'info')).toBe(true)
+  })
+
+  it('ambang kustom mengubah temuan dan gradien headloss masuk akal', () => {
+    const h = hasil(
+      { J1: 12, J2: 20 },
+      { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } },
+    )
+    expect(analisisRekomendasi(modelDasar, h).temuan.filter((t) => t.jenis === 'tekananRendah')).toEqual([])
+    const ketat = analisisRekomendasi(modelDasar, h, { ...AMBANG_DEFAULT, tekananMinM: 15 })
+    expect(ketat.temuan.some((t) => t.jenis === 'tekananRendah' && t.elemenId === 'J1')).toBe(true)
+    // Q 2 L/detik, d 50 mm, C 130: sekitar 28 m/km.
+    expect(gradienHeadlossMPerKm(pipa('PX', 'R1', 'J1'), 2)).toBeGreaterThan(25)
+    expect(gradienHeadlossMPerKm(pipa('PX', 'R1', 'J1'), 2)).toBeLessThan(32)
+    expect(gradienHeadlossMPerKm(pipa('PX', 'R1', 'J1'), 0)).toBe(0)
+  })
+})
+
+describe('buatVarian', () => {
+  it('ukuran pasaran naik dan turun satu tingkat', () => {
+    expect(diameterNaikMm(50)).toBe(63)
+    expect(diameterNaikMm(55)).toBe(63)
+    expect(diameterNaikMm(315)).toBeNull()
+    expect(diameterTurunMm(50)).toBe(40)
+    expect(diameterTurunMm(20)).toBeNull()
+  })
+
+  it('membangkitkan naik diameter, kombinasi, dan head reservoir dari tekanan rendah', () => {
+    const h = hasil(
+      { J1: 5, J2: -1 },
+      { P1: { debitLps: 3, kecepatanMps: 1.6 }, P2: { debitLps: 2.5, kecepatanMps: 1.3 } },
+    )
+    const analisis = analisisRekomendasi(modelDasar, h)
+    const varian = buatVarian(modelDasar, h, analisis)
+    const id = varian.map((v) => v.id)
+    expect(id).toContain('naik-P1')
+    expect(id).toContain('naik-kombinasi')
+    expect(id).toContain('head-plus-5')
+    expect(id).toContain('head-plus-10')
+    const kombinasi = varian.find((v) => v.id === 'naik-kombinasi')
+    expect(kombinasi?.model.links.every((l) => l.diameterMm === 63)).toBe(true)
+    // Model pengguna tidak berubah selama pembangkitan varian.
+    expect(modelDasar.links.every((l) => l.diameterMm === 50)).toBe(true)
+    expect(modelDasar.nodes.find((n) => n.id === 'R1')?.headM).toBe(30)
+  })
+
+  it('sisip PRV membelah pipa pengumpan klaster tekanan tinggi dengan ID unik', () => {
+    const h = hasil(
+      { J1: 80, J2: 75 },
+      { P1: { debitLps: 2, kecepatanMps: 1 }, P2: { debitLps: 1, kecepatanMps: 0.5 } },
+    )
+    const varian = buatVarian(modelDasar, h, analisisRekomendasi(modelDasar, h))
+    const prv = varian.find((v) => v.id.startsWith('prv-'))
+    expect(prv).toBeDefined()
+    const katup = prv?.model.links.filter((l) => l.jenis === 'katup') ?? []
+    expect(katup).toHaveLength(1)
+    expect(katup[0].katup).toEqual({ jenis: 'PRV', setting: AMBANG_DEFAULT.tekananMaksM })
+    const semuaId = [...prv!.model.nodes.map((n) => n.id), ...prv!.model.links.map((l) => l.id)]
+    expect(new Set(semuaId).size).toBe(semuaId.length)
+    // Semua link menunjuk node yang ada.
+    const idNode = new Set(prv!.model.nodes.map((n) => n.id))
+    expect(prv!.model.links.every((l) => idNode.has(l.dari) && idNode.has(l.ke))).toBe(true)
+    expect(sisipPrv(modelDasar, 'TIDAK-ADA', 60)).toBeNull()
+  })
+
+  it('turun diameter untuk kecepatan rendah', () => {
+    const model: ModelEditor = {
+      nodes: modelDasar.nodes,
+      links: [pipa('P1', 'R1', 'J1', { diameterMm: 160 }), pipa('P2', 'J1', 'J2')],
+    }
+    const h = hasil(
+      { J1: 20, J2: 20 },
+      { P1: { debitLps: 0.5, kecepatanMps: 0.02 }, P2: { debitLps: 0.5, kecepatanMps: 0.25 } },
+    )
+    const varian = buatVarian(model, h, analisisRekomendasi(model, h))
+    const turun = varian.find((v) => v.id === 'turun-P1')
+    expect(turun?.model.links.find((l) => l.id === 'P1')?.diameterMm).toBe(125)
+  })
+})
+
+describe('nilaiVarian dan terapkan', () => {
+  it('menolak varian yang menambah temuan kritis baru walau skor turun', () => {
+    const awal = analisisRekomendasi(
+      modelDasar,
+      hasil({ J1: 5, J2: 5 }, { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
+    )
+    const varian = analisisRekomendasi(
+      modelDasar,
+      hasil({ J1: 20, J2: -1 }, { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
+    )
+    const nilai = nilaiVarian(awal, varian)
+    expect(nilai.diterima).toBe(false)
+    expect(nilai.alasanTolak).toContain('J2')
+
+    const membaik = analisisRekomendasi(
+      modelDasar,
+      hasil({ J1: 15, J2: 12 }, { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
+    )
+    expect(nilaiVarian(awal, membaik).diterima).toBe(true)
+    expect(nilaiVarian(awal, awal).diterima).toBe(false)
+  })
+
+  it('terapkan varian adalah satu langkah undo', () => {
+    let k = { ...KEADAAN_AWAL, model: modelDasar }
+    const varianModel: ModelEditor = {
+      ...modelDasar,
+      links: modelDasar.links.map((l) => ({ ...l, diameterMm: 63 })),
+    }
+    k = reducerEditor(k, { tipe: 'terapkanModel', model: varianModel })
+    expect(k.model.links[0].diameterMm).toBe(63)
+    expect(k.lampau).toHaveLength(1)
+    k = reducerEditor(k, { tipe: 'undo' })
+    expect(k.model).toBe(modelDasar)
+  })
+})
+
+describe('uji skenario EPANET sungguhan', () => {
+  it('naik diameter pipa penghambat terbukti memperbaiki skor tekanan rendah', async () => {
+    const model: ModelEditor = {
+      nodes: [
+        node('R1', 'reservoir', { headM: 30 }),
+        node('J1', 'junction', { lng: 107.15, elevasiM: 25, demandLps: 2 }),
+      ],
+      links: [pipa('P1', 'R1', 'J1', { diameterMm: 50, panjangManualM: 1000 })],
+    }
+    const jalankan = async (m: ModelEditor) =>
+      jalankanEpanet(buatInpEditor(m, 'uji rekomendasi'), m.nodes.map((n) => n.id), m.links.map((l) => l.id))
+
+    const hAwal = await jalankan(model)
+    const analisisAwal = analisisRekomendasi(model, hAwal)
+    expect(analisisAwal.temuan.some((t) => t.jenis === 'tekananNegatif' || t.jenis === 'tekananRendah')).toBe(true)
+
+    const varian = buatVarian(model, hAwal, analisisAwal)
+    const naik = varian.find((v) => v.id === 'naik-P1')
+    expect(naik).toBeDefined()
+    const hVarian = await jalankan(naik!.model)
+    const analisisVarian = analisisRekomendasi(naik!.model, hVarian)
+    const nilai = nilaiVarian(analisisAwal, analisisVarian)
+    expect(nilai.diterima).toBe(true)
+    expect(analisisVarian.ringkasan.tekananMinM ?? -999).toBeGreaterThan(analisisAwal.ringkasan.tekananMinM ?? -999)
+  })
+})
