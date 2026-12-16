@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { leafletLayer } from 'protomaps-leaflet'
 import {
   ArrowLeft,
   Building2,
@@ -28,7 +27,20 @@ import {
   X,
 } from 'lucide-react'
 import { canSeeCustomerData, fetchFeatures, fetchMe, fetchNetworks } from './api'
-import type { Network } from './types'
+import { fetchDesaGeo, gayaPoligonDesa, type DesaProps } from './cakupanApi'
+import {
+  PUSAT_AWAL_PETA,
+  ZOOM_AWAL_PETA,
+  ZOOM_MAKS_PETA,
+  bacaLapisanReferensi,
+  bboxTerlaluLebar,
+  jenisFiturReferensi,
+  simpanLapisanReferensi,
+  type LapisanReferensi,
+  type PilihanPetaDasar,
+} from './petaDasar'
+import { PemilihPetaDasar, buatLapisanPetaDasar, usePilihanPetaDasar } from './PetaDasar'
+import type { Bbox, Network } from './types'
 import { KonfirmasiDialog } from './KonfirmasiDialog'
 import {
   ASUMSI_DEFAULT,
@@ -55,7 +67,6 @@ import {
 } from './simulasiApi'
 import {
   KEADAAN_AWAL,
-  PUSAT_CIANJUR,
   buatInpEditor,
   coordsLink,
   dariModelImpor,
@@ -108,9 +119,6 @@ import './simulasi-page.css'
  * simulasiApi.ts); aplikasi app.epanetjs.com tidak ditanam/difork.
  */
 
-const BASEMAP_URL = '/basemap/basemap-cianjur.pmtiles'
-const BASEMAP_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="https://protomaps.com">Protomaps</a>'
 /** Jarak piksel klik yang masih dianggap menempel ke node existing. */
 const SNAP_PIKSEL = 16
 
@@ -204,9 +212,19 @@ export function SimulasiPage() {
     aksi: () => void
   } | null>(null)
 
+  const [pilihanPetaDasar, pilihPetaDasar] = usePilihanPetaDasar()
+  const [lapisanReferensi, setLapisanReferensi] = useState<LapisanReferensi>(() => bacaLapisanReferensi())
+  const [bboxReferensi, setBboxReferensi] = useState<Bbox | null>(null)
+
   const petaRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const layerRef = useRef<L.LayerGroup | null>(null)
+  const petaDasarRef = useRef<L.LayerGroup | null>(null)
+  const petaDasarTerpasangRef = useRef<PilihanPetaDasar | null>(null)
+  const pilihanPetaDasarRef = useRef(pilihanPetaDasar)
+  pilihanPetaDasarRef.current = pilihanPetaDasar
+  const desaReferensiRef = useRef<L.GeoJSON | null>(null)
+  const asetReferensiRef = useRef<L.GeoJSON | null>(null)
   const berkasRef = useRef<HTMLInputElement>(null)
   const berkasPetaRef = useRef<HTMLInputElement>(null)
   const mintaFitRef = useRef(false)
@@ -215,6 +233,46 @@ export function SimulasiPage() {
   const bolehKelola = canSeeCustomerData(me.data ?? null)
   const networks = useQuery({ queryKey: ['networks'], queryFn: fetchNetworks })
   const units = useMemo(() => (networks.data ?? []).filter((n) => n.unit_spam_id !== null), [networks.data])
+
+  // Lapisan referensi yang sama dengan /peta: batas desa choropleth SPM dan
+  // aset existing per bbox. Keduanya hanya latar; gagal memuat tidak
+  // menghalangi editor maupun simulasi.
+  const desaGeo = useQuery({
+    queryKey: ['desa-geo'],
+    queryFn: fetchDesaGeo,
+    staleTime: 5 * 60_000,
+    enabled: lapisanReferensi.batasDesa,
+  })
+  const jenisReferensi = jenisFiturReferensi(bolehKelola)
+  const bboxReferensiTerlaluLebar = bboxTerlaluLebar(bboxReferensi)
+  const asetReferensi = useQuery({
+    queryKey: [
+      'features',
+      'referensi-simulasi',
+      [...jenisReferensi].sort().join(','),
+      bboxReferensi
+        ? [bboxReferensi.west, bboxReferensi.south, bboxReferensi.east, bboxReferensi.north]
+            .map((v) => v.toFixed(4))
+            .join(',')
+        : null,
+      me.data?.role ?? 'anon',
+    ],
+    queryFn: ({ signal }) => fetchFeatures(null, bboxReferensi!, jenisReferensi, signal),
+    enabled:
+      lapisanReferensi.asetExisting &&
+      bboxReferensi !== null &&
+      !bboxReferensiTerlaluLebar &&
+      !me.isPending,
+    placeholderData: (prev) => prev,
+  })
+
+  const ubahLapisanReferensi = useCallback((ubah: Partial<LapisanReferensi>) => {
+    setLapisanReferensi((sebelum) => {
+      const berikut = { ...sebelum, ...ubah }
+      simpanLapisanReferensi(berikut)
+      return berikut
+    })
+  }, [])
 
   const validasi = useMemo(() => validasiEditor(model), [model])
   const sidikModel = useMemo(() => JSON.stringify(model), [model])
@@ -273,21 +331,118 @@ export function SimulasiPage() {
   )
 
   // --- Peta -----------------------------------------------------------------
+  // Peta yang sama dengan /peta: peta dasar bersama, tampilan awal sama, dan
+  // lapisan referensi batas desa + aset existing di bawah model editor.
+  // Lapisan referensi tidak menangkap klik, jadi menggambar di atasnya bebas.
   useEffect(() => {
     if (!petaRef.current || mapRef.current) return
-    const map = L.map(petaRef.current, { center: PUSAT_CIANJUR, zoom: 14, zoomControl: false, maxZoom: 18 })
+    const map = L.map(petaRef.current, {
+      center: PUSAT_AWAL_PETA,
+      zoom: ZOOM_AWAL_PETA,
+      zoomControl: false,
+      maxZoom: ZOOM_MAKS_PETA,
+    })
     L.control.zoom({ position: 'bottomright', zoomInTitle: 'Perbesar', zoomOutTitle: 'Perkecil' }).addTo(map)
     L.control.scale({ position: 'bottomright', imperial: false }).addTo(map)
-    leafletLayer({ url: BASEMAP_URL, flavor: 'light', lang: 'id', attribution: BASEMAP_ATTRIBUTION, maxDataZoom: 15 }).addTo(map)
+    petaDasarRef.current = buatLapisanPetaDasar(pilihanPetaDasarRef.current).addTo(map)
+    petaDasarTerpasangRef.current = pilihanPetaDasarRef.current
+
+    // Pane referensi di bawah pane overlay editor (400), di atas tile (200).
+    map.createPane('referensiDesa').style.zIndex = '350'
+    map.createPane('referensiAset').style.zIndex = '360'
+    desaReferensiRef.current = L.geoJSON(undefined, {
+      pane: 'referensiDesa',
+      interactive: false,
+      style: (feature) =>
+        gayaPoligonDesa((feature?.properties as DesaProps | undefined)?.cakupan_persen ?? null),
+    })
+    asetReferensiRef.current = L.geoJSON(undefined, {
+      pane: 'referensiAset',
+      interactive: false,
+      // Aset existing digambar pudar supaya model yang diedit tetap menonjol.
+      style: { color: '#64748b', weight: 2, opacity: 0.55, lineCap: 'round', lineJoin: 'round' },
+      pointToLayer: (_feature, latlng) =>
+        L.circleMarker(latlng, {
+          pane: 'referensiAset',
+          interactive: false,
+          radius: 3,
+          color: '#64748b',
+          weight: 1,
+          opacity: 0.7,
+          fillColor: '#94a3b8',
+          fillOpacity: 0.7,
+        }),
+    })
+
     layerRef.current = L.layerGroup().addTo(map)
     mapRef.current = map
     map.on('click', (e: L.LeafletMouseEvent) => klikPetaRef.current(e.latlng))
+
+    // Bbox tampilan untuk aset referensi; di-debounce dan permintaan basi
+    // dibatalkan react-query lewat signal.
+    let jeda: ReturnType<typeof setTimeout> | undefined
+    const catatBbox = () => {
+      const b = map.getBounds()
+      setBboxReferensi({ west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() })
+    }
+    map.on('moveend', () => {
+      clearTimeout(jeda)
+      jeda = setTimeout(catatBbox, 300)
+    })
+    catatBbox()
+
     return () => {
+      clearTimeout(jeda)
       map.remove()
       mapRef.current = null
       layerRef.current = null
+      petaDasarRef.current = null
+      petaDasarTerpasangRef.current = null
+      desaReferensiRef.current = null
+      asetReferensiRef.current = null
     }
   }, [])
+
+  // Ganti peta dasar tanpa menyentuh model, lapisan referensi, pusat, atau zoom.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !petaDasarRef.current || petaDasarTerpasangRef.current === pilihanPetaDasar) return
+    const baru = buatLapisanPetaDasar(pilihanPetaDasar)
+    baru.addTo(map)
+    petaDasarRef.current.remove()
+    petaDasarRef.current = baru
+    petaDasarTerpasangRef.current = pilihanPetaDasar
+  }, [pilihanPetaDasar])
+
+  // Tampil/sembunyi + isi lapisan referensi batas desa.
+  useEffect(() => {
+    const map = mapRef.current
+    const lapisan = desaReferensiRef.current
+    if (!map || !lapisan) return
+    lapisan.clearLayers()
+    if (desaGeo.data) lapisan.addData(desaGeo.data as GeoJSON.FeatureCollection)
+    if (lapisanReferensi.batasDesa) {
+      if (!map.hasLayer(lapisan)) lapisan.addTo(map)
+    } else {
+      lapisan.remove()
+    }
+  }, [desaGeo.data, lapisanReferensi.batasDesa])
+
+  // Tampil/sembunyi + isi lapisan referensi aset existing.
+  useEffect(() => {
+    const map = mapRef.current
+    const lapisan = asetReferensiRef.current
+    if (!map || !lapisan) return
+    lapisan.clearLayers()
+    if (asetReferensi.data) {
+      lapisan.addData({ type: 'FeatureCollection', features: asetReferensi.data } as GeoJSON.FeatureCollection)
+    }
+    if (lapisanReferensi.asetExisting) {
+      if (!map.hasLayer(lapisan)) lapisan.addTo(map)
+    } else {
+      lapisan.remove()
+    }
+  }, [asetReferensi.data, lapisanReferensi.asetExisting])
 
   const nodeDekat = useCallback(
     (latlng: L.LatLng): NodeEditor | null => {
@@ -552,7 +707,7 @@ export function SimulasiPage() {
     mintaGantiModel(() => {
       muatModel({ nodes: [], links: [] }, 'Model simulasi baru', 'kosong')
       setPesan('Model kosong. Tambahkan reservoir/tangki dan junction dari toolbar kiri.')
-      mapRef.current?.setView(PUSAT_CIANJUR, 14)
+      mapRef.current?.setView(PUSAT_AWAL_PETA, ZOOM_AWAL_PETA)
     })
   }
 
@@ -929,6 +1084,34 @@ export function SimulasiPage() {
 
         <div className="sim-page-peta-bungkus">
           <div ref={petaRef} className="sim-page-peta" aria-label="Peta editor model simulasi" />
+          <div className="sim-page-peta-kontrol">
+            <PemilihPetaDasar pilihan={pilihanPetaDasar} onPilih={pilihPetaDasar} />
+            <div className="sim-page-referensi" role="group" aria-label="Lapisan referensi">
+              <button
+                type="button"
+                aria-pressed={lapisanReferensi.batasDesa}
+                title="Poligon batas desa dengan warna cakupan SPM, sama seperti di /peta"
+                onClick={() => ubahLapisanReferensi({ batasDesa: !lapisanReferensi.batasDesa })}
+              >
+                Batas desa
+              </button>
+              <button
+                type="button"
+                aria-pressed={lapisanReferensi.asetExisting}
+                title="Jaringan aset yang sudah terpetakan, sebagai latar pudar"
+                onClick={() => ubahLapisanReferensi({ asetExisting: !lapisanReferensi.asetExisting })}
+              >
+                Aset existing
+              </button>
+            </div>
+          </div>
+          {(desaGeo.isError || asetReferensi.isError || bboxReferensiTerlaluLebar) && (
+            <p className="sim-page-referensi-catatan" role="status">
+              {bboxReferensiTerlaluLebar
+                ? 'Perbesar peta untuk melihat aset existing.'
+                : 'Lapisan referensi gagal dimuat; editor dan simulasi tetap bisa dipakai.'}
+            </p>
+          )}
           {model.nodes.length === 0 && (
             <div className="sim-page-kosong" role="status">
               <strong>Model masih kosong.</strong>

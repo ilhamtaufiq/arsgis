@@ -2,8 +2,9 @@ import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import type { FeatureCollection } from 'geojson'
 import 'leaflet/dist/leaflet.css'
-import { leafletLayer } from 'protomaps-leaflet'
-import { cakupanBin, cakupanColor, type DesaGeo, type DesaProps } from './cakupanApi'
+import { gayaPoligonDesa, type DesaGeo, type DesaProps } from './cakupanApi'
+import { PUSAT_AWAL_PETA, ZOOM_AWAL_PETA, ZOOM_MAKS_PETA, type PilihanPetaDasar } from './petaDasar'
+import { buatLapisanPetaDasar } from './PetaDasar'
 import { formatPersen } from './format'
 import { FEATURE_META } from './featureIcons'
 import { markerIcon } from './featureMarker'
@@ -13,12 +14,8 @@ import { useMapStore } from './store'
 import { warnaKecepatan, warnaTekanan } from './simulasi'
 import type { Bbox, PipeFeature } from './types'
 
-// Basemap PMTiles self-hosted (diekstrak dari OSM, disajikan backend di /basemap).
-const BASEMAP_URL = '/basemap/basemap-cianjur.pmtiles'
-/** Tampilan awal peta; juga tujuan reset saat pilihan unit dikosongkan. */
-const AWAL = { center: [-6.82, 107.14] as [number, number], zoom: 13 }
-const BASEMAP_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="https://protomaps.com">Protomaps</a>'
+/** Tampilan awal peta; juga tujuan reset saat pilihan unit dikosongkan. Sama dengan /simulasi. */
+const AWAL = { center: PUSAT_AWAL_PETA, zoom: ZOOM_AWAL_PETA }
 
 type Props = {
   features: PipeFeature[]
@@ -27,6 +24,8 @@ type Props = {
   showCakupan: boolean
   /** Desa unit yang dipilih. Peta dipusatkan ke batas desa ini saat unit berganti. */
   focusDesaId?: number | null
+  /** Peta dasar terpilih (Peta/Satelit Esri/Satelit Sentinel-2), sama dengan /simulasi. */
+  pilihanPetaDasar: PilihanPetaDasar
   onBboxChange: (bbox: Bbox) => void
 }
 
@@ -51,18 +50,10 @@ function tooltipFitur(p: PipeFeature['properties']): string {
 
 function desaStyle(feature?: GeoJSON.Feature): L.PathOptions {
   const p = feature?.properties as DesaProps | undefined
-  const bin = cakupanBin(p?.cakupan_persen ?? null)
-  return {
-    color: '#7c2d12',
-    weight: bin.weight,
-    dashArray: bin.dashArray,
-    opacity: 0.75,
-    fillColor: cakupanColor(p?.cakupan_persen ?? null),
-    fillOpacity: 0.6,
-  }
+  return gayaPoligonDesa(p?.cakupan_persen ?? null)
 }
 
-export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange }: Props) {
+export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaDasar, onBboxChange }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const layerRef = useRef<L.GeoJSON | null>(null)
@@ -71,6 +62,10 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
   // Lapisan klik tak terlihat di atas pipa: area sentuh pipa jauh lebih lebar dari garisnya.
   const hitRef = useRef<L.GeoJSON | null>(null)
   const desaLayerRef = useRef<L.GeoJSON | null>(null)
+  const petaDasarRef = useRef<L.LayerGroup | null>(null)
+  const pilihanPetaDasarRef = useRef(pilihanPetaDasar)
+  pilihanPetaDasarRef.current = pilihanPetaDasar
+  const petaDasarTerpasangRef = useRef<PilihanPetaDasar | null>(null)
   const simulasiRef = useRef<L.LayerGroup | null>(null)
   const focus = useMapStore((s) => s.focus)
   const onBboxChangeRef = useRef(onBboxChange)
@@ -78,12 +73,12 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
 
   useEffect(() => {
     if (!container.current) return
-    // maxZoom dibatasi 18; basemap PMTiles diekstrak sampai zoom 15 (maxDataZoom), di atas itu
-    // tile zoom 15 diskalakan, jadi label tidak membesar tanpa batas saat zoom ke pipa.
-    const map = L.map(container.current, { center: AWAL.center, zoom: AWAL.zoom, zoomControl: false, maxZoom: 18 })
+    const map = L.map(container.current, { center: AWAL.center, zoom: AWAL.zoom, zoomControl: false, maxZoom: ZOOM_MAKS_PETA })
     L.control.zoom({ position: 'bottomright', zoomInTitle: 'Perbesar', zoomOutTitle: 'Perkecil' }).addTo(map)
     L.control.scale({ position: 'bottomright', imperial: false }).addTo(map)
-    leafletLayer({ url: BASEMAP_URL, flavor: 'light', lang: 'id', attribution: BASEMAP_ATTRIBUTION, maxDataZoom: 15 }).addTo(map)
+    // Peta dasar bersama /simulasi; lapisan desa/fitur di pane overlay tetap di atasnya.
+    petaDasarRef.current = buatLapisanPetaDasar(pilihanPetaDasarRef.current).addTo(map)
+    petaDasarTerpasangRef.current = pilihanPetaDasarRef.current
 
     // Lapisan desa lebih dulu, supaya pipa dan titik selalu tergambar di atasnya.
     // Mode cek titik: klik di mana pun (termasuk di atas desa/fitur) menaruh pin cek,
@@ -199,8 +194,21 @@ export function MapView({ features, desa, showCakupan, focusDesaId, onBboxChange
       hitRef.current = null
       desaLayerRef.current = null
       simulasiRef.current = null
+      petaDasarRef.current = null
+      petaDasarTerpasangRef.current = null
     }
   }, [])
+
+  // Ganti peta dasar tanpa menyentuh lapisan data, pusat, atau zoom.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !petaDasarRef.current || petaDasarTerpasangRef.current === pilihanPetaDasar) return
+    const baru = buatLapisanPetaDasar(pilihanPetaDasar)
+    baru.addTo(map)
+    petaDasarRef.current.remove()
+    petaDasarRef.current = baru
+    petaDasarTerpasangRef.current = pilihanPetaDasar
+  }, [pilihanPetaDasar])
 
   useEffect(() => {
     const map = mapRef.current

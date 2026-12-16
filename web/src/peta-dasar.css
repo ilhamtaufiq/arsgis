@@ -1,0 +1,44 @@
+/* Pemilih peta dasar bersama /peta dan /simulasi. Nilai dari map-tokens.css. */
+
+.peta-dasar-pemilih {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  background: var(--map-float, rgba(255, 255, 255, 0.94));
+  border: 1px solid var(--map-border, #e3e6ea);
+  border-radius: var(--map-radius-lg, 16px);
+  box-shadow: var(--map-shadow-float, 0 4px 18px rgba(15, 23, 42, 0.14));
+  -webkit-backdrop-filter: blur(var(--map-float-blur, 8px));
+  backdrop-filter: blur(var(--map-float-blur, 8px));
+}
+
+.peta-dasar-pemilih button {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--map-radius-md, 12px);
+  background: transparent;
+  color: var(--map-text, #1f2933);
+  font: inherit;
+  font-size: var(--map-text-sm, 13px);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.peta-dasar-pemilih button:hover {
+  background: var(--map-accent-soft, #fdeee8);
+}
+
+.peta-dasar-pemilih button[aria-pressed='true'] {
+  background: var(--map-accent-strong, #b8431f);
+  color: var(--map-on-accent, #ffffff);
+  font-weight: 700;
+}
+
+.peta-dasar-pemilih button:focus-visible {
+  outline: 2px solid var(--map-accent, #df5e3a);
+  outline-offset: 2px;
+}

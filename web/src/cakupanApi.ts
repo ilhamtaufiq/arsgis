@@ -46,3 +46,16 @@ export function cakupanBin(persen: number | null) {
 export function cakupanColor(persen: number | null): string {
   return cakupanBin(persen).color
 }
+
+/** Gaya poligon desa choropleth cakupan SPM; dipakai sama di /peta dan lapisan referensi /simulasi. */
+export function gayaPoligonDesa(cakupanPersen: number | null) {
+  const bin = cakupanBin(cakupanPersen)
+  return {
+    color: '#7c2d12',
+    weight: bin.weight,
+    dashArray: bin.dashArray as string | undefined,
+    opacity: 0.75,
+    fillColor: cakupanColor(cakupanPersen),
+    fillOpacity: 0.6,
+  }
+}

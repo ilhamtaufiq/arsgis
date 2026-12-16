@@ -17,10 +17,9 @@ import { Combobox } from './components/Combobox'
 import { menuUntukUser } from './shell/menu'
 import { Tautan } from './shell/navigasi'
 import { Home, LocateFixed } from 'lucide-react'
+import { bboxTerlaluLebar as bboxMelewatiBatas } from './petaDasar'
+import { PemilihPetaDasar, usePilihanPetaDasar } from './PetaDasar'
 import type { Bbox, FeatureType } from './types'
-
-/** Sama dengan `Bbox::MAX_SPAN_DEG` di backend (pipa-core). */
-const MAX_BBOX_DEG = 2
 
 export function App() {
   const networkId = useMapStore((s) => s.networkId)
@@ -38,6 +37,7 @@ export function App() {
   const select = useMapStore((s) => s.select)
   const editor = useMapStore((s) => s.editor)
   const cekTitikAktif = useMapStore((s) => s.cekTitikAktif)
+  const [pilihanPetaDasar, pilihPetaDasar] = usePilihanPetaDasar()
 
   const networks = useQuery({ queryKey: ['networks'], queryFn: fetchNetworks })
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
@@ -54,9 +54,8 @@ export function App() {
   const requested: FeatureType[] = jenisAktif.filter((t) => customerAllowed || t !== 'sr')
   const typesKey = [...requested].sort().join(',')
 
-  // Backend menolak bbox yang lebar lebih dari MAX_BBOX_DEG (400). Saat peta di-zoom out sejauh itu, fitur tidak diminta.
-  const bboxTerlaluLebar =
-    bbox !== null && (bbox.east - bbox.west > MAX_BBOX_DEG || bbox.north - bbox.south > MAX_BBOX_DEG)
+  // Backend menolak bbox yang terlalu lebar (400). Saat peta di-zoom out sejauh itu, fitur tidak diminta.
+  const bboxTerlaluLebar = bboxMelewatiBatas(bbox)
 
   // Semua unit diambil sekali per bbox; pilihan unit hanya menyaring di klien.
   const features = useQuery({
@@ -104,6 +103,7 @@ export function App() {
           desa={desaGeo.data}
           showCakupan={cakupanOpen}
           focusDesaId={units.find((n) => n.id === networkId)?.desa_id ?? desaFokusId}
+          pilihanPetaDasar={pilihanPetaDasar}
           onBboxChange={handleBbox}
         />
 
@@ -160,6 +160,7 @@ export function App() {
         )}
 
         <div className="peta-kontrol" role="group" aria-label="Kontrol peta">
+          <PemilihPetaDasar pilihan={pilihanPetaDasar} onPilih={pilihPetaDasar} />
           <button type="button" title="Ke lokasi saya" aria-label="Ke lokasi saya" onClick={() => mintaPeta('lokasi')}>
             <LocateFixed size={18} aria-hidden="true" />
           </button>
