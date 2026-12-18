@@ -714,3 +714,170 @@ export function langkahManual(analisis: AnalisisRekomendasi): LangkahManual {
       }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Umpan balik setelah rekomendasi diterapkan
+// ---------------------------------------------------------------------------
+
+export type ElemenBerubahRekomendasi = {
+  kind: 'node' | 'link'
+  id: string
+  /** Elemen baru pada model varian (mis. katup PRV dan node belahnya). */
+  baru: boolean
+}
+
+/**
+ * Elemen yang berubah antara model sebelum dan sesudah varian diterapkan,
+ * terurut dari yang paling layak dipilih/disorot: katup baru (PRV), link
+ * yang nilainya berubah (diameter), node yang nilainya berubah (head
+ * reservoir), lalu elemen baru lain. Elemen yang hilang (pipa asal yang
+ * dibelah PRV) tidak ikut karena tidak bisa dipilih pada model baru.
+ */
+export function elemenBerubahRekomendasi(
+  sebelum: ModelEditor,
+  sesudah: ModelEditor,
+): ElemenBerubahRekomendasi[] {
+  const nodeSebelum = new Map(sebelum.nodes.map((n) => [n.id, n]))
+  const linkSebelum = new Map(sebelum.links.map((l) => [l.id, l]))
+  const katupBaru: ElemenBerubahRekomendasi[] = []
+  const linkBerubah: ElemenBerubahRekomendasi[] = []
+  const nodeBerubah: ElemenBerubahRekomendasi[] = []
+  const elemenBaru: ElemenBerubahRekomendasi[] = []
+
+  for (const l of sesudah.links) {
+    const lama = linkSebelum.get(l.id)
+    if (!lama) {
+      const elemen = { kind: 'link' as const, id: l.id, baru: true }
+      if (l.jenis === 'katup') katupBaru.push(elemen)
+      else elemenBaru.push(elemen)
+    } else if (
+      lama.diameterMm !== l.diameterMm ||
+      lama.status !== l.status ||
+      lama.jenis !== l.jenis ||
+      JSON.stringify(lama.katup) !== JSON.stringify(l.katup) ||
+      JSON.stringify(lama.pompa) !== JSON.stringify(l.pompa)
+    ) {
+      linkBerubah.push({ kind: 'link', id: l.id, baru: false })
+    }
+  }
+  for (const n of sesudah.nodes) {
+    const lama = nodeSebelum.get(n.id)
+    if (!lama) {
+      elemenBaru.push({ kind: 'node', id: n.id, baru: true })
+    } else if (
+      lama.headM !== n.headM ||
+      lama.elevasiM !== n.elevasiM ||
+      lama.demandLps !== n.demandLps ||
+      lama.jenis !== n.jenis
+    ) {
+      nodeBerubah.push({ kind: 'node', id: n.id, baru: false })
+    }
+  }
+  return [...katupBaru, ...linkBerubah, ...nodeBerubah, ...elemenBaru]
+}
+
+export type KeadaanUmpanBalik =
+  | 'menungguSimulasi'
+  | 'selesai'
+  | 'berubahLagi'
+  | 'berubahLagiSelesai'
+  | 'dibatalkan'
+
+/**
+ * Keadaan banner umpan balik diturunkan dari sidik model, bukan disimpan:
+ * kembali persis ke model sebelum = penerapan dibatalkan (Urungkan),
+ * persis model varian = menunggu/selesai, selain itu model sudah diubah
+ * lagi manual sehingga janji varian tidak lagi berlaku persis.
+ */
+export function keadaanUmpanBalik(keadaan: {
+  sidikSekarang: string
+  sidikSebelum: string
+  sidikSesudah: string
+  /** Sidik model saat simulasi ulang terakhir selesai; null bila belum. */
+  sidikSaatSimulasi: string | null
+}): KeadaanUmpanBalik {
+  const { sidikSekarang, sidikSebelum, sidikSesudah, sidikSaatSimulasi } = keadaan
+  if (sidikSekarang === sidikSebelum) return 'dibatalkan'
+  if (sidikSekarang === sidikSesudah) {
+    return sidikSaatSimulasi === sidikSesudah ? 'selesai' : 'menungguSimulasi'
+  }
+  return sidikSaatSimulasi === sidikSekarang ? 'berubahLagiSelesai' : 'berubahLagi'
+}
+
+export type BarisPerbandinganTerapkan = {
+  label: string
+  satuan: string
+  desimal: number
+  sebelum: number | null
+  /** Nilai yang dijanjikan analisis varian saat uji skenario. */
+  janji: number | null
+  /** Nilai nyata sesudah simulasi ulang; null sebelum dijalankan. */
+  nyata: number | null
+}
+
+export type PerbandinganTerapkan = {
+  baris: BarisPerbandinganTerapkan[]
+  /** Hasil nyata sama dengan janji varian (dalam toleransi pembulatan). */
+  sesuaiJanji: boolean
+}
+
+/**
+ * Perbandingan sebelum -> janji varian -> hasil nyata simulasi ulang.
+ * Semua angka dari analisis yang sudah ada; tidak ada yang dikarang.
+ */
+export function perbandinganTerapkan(
+  sebelum: AnalisisRekomendasi,
+  janji: AnalisisRekomendasi,
+  nyata: AnalisisRekomendasi | null,
+): PerbandinganTerapkan {
+  const baris: BarisPerbandinganTerapkan[] = [
+    {
+      label: 'Tekanan terendah',
+      satuan: 'm',
+      desimal: 1,
+      sebelum: sebelum.ringkasan.tekananMinM,
+      janji: janji.ringkasan.tekananMinM,
+      nyata: nyata?.ringkasan.tekananMinM ?? null,
+    },
+    {
+      label: 'Tekanan tertinggi',
+      satuan: 'm',
+      desimal: 1,
+      sebelum: sebelum.ringkasan.tekananMaksM,
+      janji: janji.ringkasan.tekananMaksM,
+      nyata: nyata?.ringkasan.tekananMaksM ?? null,
+    },
+    {
+      label: 'Temuan kritis',
+      satuan: '',
+      desimal: 0,
+      sebelum: sebelum.ringkasan.kritis,
+      janji: janji.ringkasan.kritis,
+      nyata: nyata?.ringkasan.kritis ?? null,
+    },
+    {
+      label: 'Total temuan',
+      satuan: '',
+      desimal: 0,
+      sebelum: sebelum.ringkasan.total,
+      janji: janji.ringkasan.total,
+      nyata: nyata?.ringkasan.total ?? null,
+    },
+    {
+      label: 'Skor pelanggaran',
+      satuan: '',
+      desimal: 0,
+      sebelum: sebelum.skor,
+      janji: janji.skor,
+      nyata: nyata?.skor ?? null,
+    },
+  ]
+  const toleransi = [0.05, 0.05, 0, 0, 0.5]
+  const sesuaiJanji =
+    nyata !== null &&
+    baris.every((b, i) => {
+      if (b.janji === null || b.nyata === null) return b.janji === b.nyata
+      return Math.abs(b.nyata - b.janji) <= toleransi[i]
+    })
+  return { baris, sesuaiJanji }
+}

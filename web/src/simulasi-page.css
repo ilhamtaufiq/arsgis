@@ -999,3 +999,65 @@
   font-size: var(--map-text-sm);
   font-weight: 600;
 }
+
+/* Banner umpan balik sesudah rekomendasi diterapkan: menetap di atas panel
+   (sticky saat panel digulir) supaya perubahan yang baru diterapkan dan
+   tombol jalankan ulang tidak hilang dari pandangan. */
+.sim-page-terapkan {
+  position: sticky;
+  top: -14px;
+  z-index: 5;
+  margin: -14px -14px 14px;
+  padding: 14px;
+  border-bottom: 1px solid var(--map-border);
+  border-left: 4px solid var(--map-accent-strong);
+  background: var(--map-surface);
+  font-size: var(--map-text-sm);
+}
+.sim-page-terapkan-kepala {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sim-page-terapkan-kepala h2 { margin: 0; }
+.sim-page-terapkan-kepala button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--map-radius-md);
+  background: transparent;
+  color: var(--map-text-muted);
+  cursor: pointer;
+}
+.sim-page-terapkan-judul { font-weight: 700; margin: 4px 0; }
+.sim-page-terapkan-tindakan {
+  margin: 6px 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+.sim-page-terapkan-tabel {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0;
+  font-size: var(--map-text-sm);
+}
+.sim-page-terapkan-tabel th,
+.sim-page-terapkan-tabel td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--map-border);
+  text-align: right;
+}
+.sim-page-terapkan-tabel th:first-child { text-align: left; font-weight: 600; }
+.sim-page-terapkan-tabel thead th { color: var(--map-text-muted); font-weight: 600; }
+.sim-page-rekomendasi-aksi button.sim-page-terapkan-utama {
+  background: var(--map-accent-strong);
+  color: var(--map-on-accent);
+}
+.sim-page-rekomendasi-aksi button.sim-page-terapkan-utama:hover:not(:disabled) {
+  background: #9c3818;
+}
