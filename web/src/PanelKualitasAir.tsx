@@ -20,6 +20,7 @@ import {
   type ModeKualitas,
   type OpsiKualitas,
 } from './kualitasAir'
+import { fmtLaporan, type BagianLaporan, type TabelLaporan } from './laporanPdf'
 import './simulasi24.css'
 import './kualitas-air.css'
 
@@ -59,6 +60,8 @@ type Props = {
   onKeluarMode: () => void
   onTampilkanMode: () => void
   onFokusNode: (id: string) => void
+  /** Menyerahkan data panel ini untuk laporan PDF; penerima hanya menulis ke ref. */
+  onBagianLaporan?: (bagian: BagianLaporan) => void
 }
 
 function fmt(n: number | null | undefined, desimal = 2): string {
@@ -79,6 +82,7 @@ export function PanelKualitasAir({
   onKeluarMode,
   onTampilkanMode,
   onFokusNode,
+  onBagianLaporan,
 }: Props) {
   const [mode, setMode] = useState<ModeKualitas>('umur')
   const [durasi, setDurasi] = useState<number | null>(DURASI_DEFAULT_KUALITAS_JAM)
@@ -135,8 +139,110 @@ export function PanelKualitasAir({
     return () => window.clearInterval(id)
   }, [putar, indeks, jumlahTitik, onIndeksWaktu])
 
+  // Data panel ini untuk laporan PDF, dibangun dari props dan state saat
+  // ini. Dikirim setiap render; penerima hanya menulis ke ref.
+  const barisLaporan: string[] = [
+    `Mode terpilih: ${mode === 'umur' ? 'umur air' : 'sisa klorin'}.`,
+    `Durasi: ${durasi === null ? 'belum diisi' : `${fmtLaporan(durasi, 0)} jam`}.`,
+    `Langkah hidrolik: ${fmtLaporan(langkah)} jam.`,
+    `Konsentrasi sumber: ${konsentrasi === null ? 'belum diisi' : `${fmtLaporan(konsentrasi)} mg/L`} (dipakai pada mode sisa klorin).`,
+    `Bulk decay (peluruhan bulk): ${bulkDecay === null ? 'belum diisi' : `${fmtLaporan(bulkDecay)} per hari`} (dipakai pada mode sisa klorin).`,
+    `Ambang umur: ${ambangUmur === null ? 'belum diisi' : `${fmtLaporan(ambangUmur, 0)} jam`} (junction di atasnya didaftar).`,
+    `Ambang klorin: ${ambangKlorin === null ? 'belum diisi' : `${fmtLaporan(ambangKlorin)} mg/L`} (junction di bawahnya didaftar).`,
+    polaPanelSah
+      ? `Pola demand yang dipakai: pola per jam dari panel Simulasi 24 jam (sah): ${opsi.pola
+          .map((v, jam) => `${String(jam).padStart(2, '0')}.00: x${fmtLaporan(v)}`)
+          .join('; ')}.`
+      : `Pola demand yang dipakai: preset desa pagi-sore bawaan, karena pola panel Simulasi 24 jam belum sah: ${opsi.pola
+          .map((v, jam) => `${String(jam).padStart(2, '0')}.00: x${fmtLaporan(v)}`)
+          .join('; ')}.`,
+  ]
+  barisLaporan.push(...kesalahan.map((k) => `Kesalahan validasi opsi: ${k}`))
+  barisLaporan.push(
+    `Node grafik terpilih: ${nodeGrafikNilai || 'tidak ada junction'}.`,
+    hasil
+      ? `Mode kualitas aktif: ${modeAktif ? 'ya' : 'tidak'}; jam terpilih ${labelJam(hasil.hasil.jamList[indeks] ?? 0)}; ${jumlahTitik} titik waktu terbaca.`
+      : 'Mode kualitas aktif: tidak.',
+  )
+
+  let statusLaporan: string | undefined
+  let peringatanLaporan: string | undefined
+  const tabelLaporan: TabelLaporan[] = []
+  if (!hasil) {
+    statusLaporan = 'Belum dijalankan: simulasi kualitas air belum dijalankan pada sesi ini.'
+  } else {
+    barisLaporan.push(
+      `Mode hasil: ${hasil.mode === 'umur' ? 'umur air (jam)' : 'sisa klorin (mg/L)'}.`,
+      `Ambang hasil yang dipakai: ${fmtLaporan(ambangHasil, hasil.mode === 'klorin' ? 2 : 0)} ${satuan}.`,
+    )
+    if (hasilBasi) {
+      peringatanLaporan =
+        'HASIL KUALITAS AIR BASI - model berubah setelah simulasi kualitas air dijalankan.'
+      barisLaporan.push('Ringkasan tidak ditampilkan karena hasil basi.')
+    } else if (ringkasan) {
+      barisLaporan.push(
+        `Ringkasan pada titik waktu terpilih ${labelJam(hasil.hasil.jamList[indeks] ?? 0)}: node ekstrem ${
+          ringkasan.ekstrem
+            ? `${ringkasan.ekstrem.nodeId} ${fmtLaporan(ringkasan.ekstrem.nilai, desimal)} ${satuan}`
+            : 'tidak ada junction terbaca'
+        }; jumlah junction terbaca ${ringkasan.jumlahJunction}.`,
+        ringkasan.daftarAmbang.length > 0
+          ? `Junction melewati ambang pada titik waktu terpilih (${ringkasan.daftarAmbang.length} dari ${ringkasan.jumlahJunction} junction terbaca): ${ringkasan.daftarAmbang
+              .map((d) => `${d.nodeId}: ${fmtLaporan(d.nilai, desimal)} ${satuan}`)
+              .join('; ')}.`
+          : `Tidak ada junction yang melewati ambang pada titik waktu terpilih (0 dari ${ringkasan.jumlahJunction} junction terbaca).`,
+      )
+    }
+    tabelLaporan.push({
+      judul: `Hasil per titik waktu${hasilBasi ? ' (hasil basi)' : ''}`,
+      kolom: [
+        'Jam',
+        hasil.mode === 'umur'
+          ? 'Nilai ekstrem junction, umur tertua (jam)'
+          : 'Nilai ekstrem junction, sisa klorin terendah (mg/L)',
+        'Node ekstrem',
+        'Jumlah junction melewati ambang',
+      ],
+      baris: hasil.hasil.jamList.map((jam, i) => {
+        const nilaiJunction = junction
+          .map((n) => ({ id: n.id, v: hasil.hasil.nodes.get(n.id)?.[i] ?? null }))
+          .filter(
+            (x): x is { id: string; v: number } => x.v !== null && Number.isFinite(x.v),
+          )
+        const ekstrem = nilaiJunction.reduce<{ id: string; v: number } | null>(
+          (best, cur) =>
+            best === null ||
+            (hasil.mode === 'umur' ? cur.v > best.v : cur.v < best.v)
+              ? cur
+              : best,
+          null,
+        )
+        const melewati = nilaiJunction.filter((x) =>
+          hasil.mode === 'umur' ? x.v > ambangHasil : x.v < ambangHasil,
+        ).length
+        return [
+          labelJam(jam),
+          fmtLaporan(ekstrem?.v, desimal),
+          ekstrem?.id ?? '–',
+          String(melewati),
+        ]
+      }),
+    })
+  }
+
+  useEffect(() => {
+    onBagianLaporan?.({
+      id: 'kualitas-air',
+      judul: 'Kualitas air',
+      status: statusLaporan,
+      peringatan: peringatanLaporan,
+      baris: barisLaporan,
+      tabel: tabelLaporan,
+    })
+  })
+
   return (
-    <section aria-label="Kualitas air">
+    <section id="panel-bagian-kualitas-air" aria-label="Kualitas air">
       <h2>
         <FlaskConical size={17} aria-hidden="true" /> Kualitas air
       </h2>

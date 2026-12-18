@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import { ArrowLeftRight, Download, MousePointerClick } from 'lucide-react'
 import type { ModelEditor } from './editorModel'
+import { fmtLaporan, type BagianLaporan } from './laporanPdf'
 import { profilCsv, type ProfilJalur, type SegmenProfil, type TitikProfil } from './profilJalur'
 import type { JenisNode } from './simulasi'
 import './profil-memanjang.css'
@@ -54,6 +56,8 @@ type Props = {
   onSorot: (pilihan: PilihanProfil | null) => void
   onFokus: (pilihan: PilihanProfil) => void
   namaBerkas: string
+  /** Menyerahkan data panel ini untuk laporan PDF. */
+  onBagianLaporan?: (bagian: BagianLaporan) => void
 }
 
 export function PanelProfilMemanjang({
@@ -70,10 +74,112 @@ export function PanelProfilMemanjang({
   onSorot,
   onFokus,
   namaBerkas,
+  onBagianLaporan,
 }: Props) {
   const adaNode = (id: string | null) => id !== null && model.nodes.some((n) => n.id === id)
   const nilaiAwal = adaNode(awal) ? (awal as string) : ''
   const nilaiAkhir = adaNode(akhir) ? (akhir as string) : ''
+
+  // Data panel untuk laporan PDF, diserahkan setiap render; penerima
+  // hanya menulisnya ke ref, jadi tidak memicu render ulang.
+  const labelNodeTerpilih = (id: string | null): string => {
+    if (!id) return 'belum dipilih'
+    const node = model.nodes.find((n) => n.id === id)
+    if (!node) return `${id} (sudah tidak ada pada model)`
+    return `${node.id}${node.nama ? ` (${node.nama})` : ''} (${LABEL_NODE[node.jenis]})`
+  }
+  const barisLaporan: string[] = [
+    `Node awal terpilih: ${labelNodeTerpilih(awal)}.`,
+    `Node akhir terpilih: ${labelNodeTerpilih(akhir)}.`,
+    keadaanHasil === 'belum'
+      ? 'Keadaan hasil simulasi: belum dijalankan, jadi profil hanya menampilkan elevasi tanpa head hidrolik dan tekanan sisa.'
+      : keadaanHasil === 'basi'
+        ? 'Keadaan hasil simulasi: basi karena model berubah, jadi head hidrolik dan tekanan sisa disembunyikan dan profil hanya menampilkan elevasi.'
+        : 'Keadaan hasil simulasi: segar, jadi head hidrolik dan tekanan sisa mengikuti hasil simulasi terakhir.',
+  ]
+  if (modePilih) {
+    barisLaporan.push(
+      'Mode pilih di peta sedang aktif: klik node awal di peta, lalu klik node akhir.',
+    )
+  }
+  let statusLaporan: string | undefined
+  if (model.nodes.length < 2) {
+    statusLaporan =
+      'Belum dibuat: model memiliki kurang dari dua node, jadi node awal dan akhir belum lengkap dipilih.'
+  } else if (!awal || !akhir || !profil) {
+    statusLaporan = 'Belum dibuat: node awal dan akhir belum lengkap dipilih.'
+  } else if (profil.keadaan === 'nodeSama') {
+    statusLaporan = `Belum dibuat: node awal dan node akhir sama (${awal}), jadi tidak ada jalur profil.`
+  } else if (profil.keadaan === 'nodeTidakAda') {
+    statusLaporan = `Belum dibuat: node ${profil.id} sudah tidak ada pada model, jadi profil tidak dapat dibuat.`
+  } else if (profil.keadaan === 'tidakAdaJalur') {
+    statusLaporan = `Belum dibuat: tidak ada jalur topologi antara ${awal} dan ${akhir}, kedua node berada pada jaringan yang terputus.`
+  }
+  const profilOk =
+    awal && akhir && profil && profil.keadaan === 'ok' ? profil : null
+  if (profilOk) {
+    barisLaporan.push(
+      `Panjang total jalur: ${fmtLaporan(profilOk.panjangTotalM, 0)} m (${profilOk.titik.length} node, ${profilOk.segmen.length} segmen).`,
+      `Titik tertinggi: ${profilOk.titikTertinggi.nodeId}${
+        profilOk.titikTertinggi.nama ? ` (${profilOk.titikTertinggi.nama})` : ''
+      } dengan elevasi ${fmtLaporan(profilOk.titikTertinggi.elevasiM, 1)} m.`,
+      profilOk.tekananTerendah
+        ? `Tekanan sisa terendah: ${profilOk.tekananTerendah.nodeId}${
+            profilOk.tekananTerendah.nama ? ` (${profilOk.tekananTerendah.nama})` : ''
+          } dengan ${fmtLaporan(profilOk.tekananTerendah.tekananM, 1)} m.`
+        : keadaanHasil === 'segar'
+          ? 'Tekanan sisa terendah: belum ada junction pada jalur ini dengan tekanan sisa pada hasil simulasi segar.'
+          : 'Tekanan sisa terendah: belum ada data tekanan sisa pada jalur ini.',
+    )
+    if (keadaanHasil === 'segar' && profilOk.titik.some((t) => t.tekananM === null)) {
+      barisLaporan.push(
+        'Sebagian node pada jalur ini tidak punya tekanan pada hasil simulasi, jadi head hidroliknya kosong pada tabel titik.',
+      )
+    }
+  }
+  const bagianLaporan: BagianLaporan = {
+    id: 'profil',
+    judul: 'Profil memanjang',
+    status: statusLaporan,
+    baris: barisLaporan,
+    tabel: profilOk
+      ? [
+          {
+            judul: 'Titik profil',
+            kolom: [
+              'Node',
+              'Jenis',
+              'Jarak kumulatif (m)',
+              'Elevasi (m)',
+              'Tekanan sisa (m)',
+              'Head hidrolik (m)',
+            ],
+            baris: profilOk.titik.map((t) => [
+              t.nama ? `${t.nodeId} (${t.nama})` : t.nodeId,
+              LABEL_NODE[t.jenis],
+              fmtLaporan(t.jarakKumulatifM, 0),
+              fmtLaporan(t.elevasiM, 1),
+              fmtLaporan(t.tekananM, 1),
+              fmtLaporan(t.headM, 1),
+            ]),
+          },
+          {
+            judul: 'Segmen profil',
+            kolom: ['Link', 'Jenis', 'Dari ke', 'Panjang (m)', 'Diameter (mm)'],
+            baris: profilOk.segmen.map((s) => [
+              s.nama ? `${s.linkId} (${s.nama})` : s.linkId,
+              LABEL_SEGMEN[s.jenis],
+              `${s.dari} ke ${s.ke}`,
+              fmtLaporan(s.panjangM, 0),
+              fmtLaporan(s.diameterMm, 0),
+            ]),
+          },
+        ]
+      : [],
+  }
+  useEffect(() => {
+    onBagianLaporan?.(bagianLaporan)
+  })
 
   const pilihanNode = (label: string, nilai: string, onPilih: (id: string | null) => void) => (
     <label className="sim-page-field">
@@ -91,7 +197,7 @@ export function PanelProfilMemanjang({
   )
 
   return (
-    <section aria-label="Profil memanjang jalur">
+    <section id="panel-bagian-profil" aria-label="Profil memanjang jalur">
       <h2>Profil memanjang</h2>
       <p className="sim-page-muted">
         Potongan memanjang jalur terpendek antara dua node menurut panjang link. Sumbu mendatar adalah
