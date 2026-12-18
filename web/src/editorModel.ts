@@ -159,6 +159,9 @@ export type AksiEditor =
   | { tipe: 'hapusNode'; id: string }
   | { tipe: 'tambahLink'; link: LinkEditor }
   | { tipe: 'ubahLink'; id: string; ubah: Partial<LinkEditor> }
+  | { tipe: 'geserVertex'; id: string; indeks: number; lat: number; lng: number }
+  | { tipe: 'tambahVertex'; id: string; indeks: number; lat: number; lng: number }
+  | { tipe: 'hapusVertex'; id: string; indeks: number }
   | { tipe: 'hapusLink'; id: string }
   | { tipe: 'gantiModel'; model: ModelEditor }
   | { tipe: 'tambahModel'; model: ModelEditor }
@@ -168,6 +171,28 @@ export type AksiEditor =
   | { tipe: 'redo' }
 
 const BATAS_RIWAYAT = 100
+
+function koordinatValid(lat: number, lng: number): boolean {
+  return Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
+}
+
+/**
+ * Ganti titik belok satu link. Mengembalikan model yang sama bila link tidak
+ * ada atau hasil ubah tidak mengubah apa pun, supaya aksi tidak sah tidak
+ * masuk riwayat undo. Titik belok hanya geometri ([VERTICES] EPANET), bukan
+ * junction: menggesernya tidak mengubah topologi aliran.
+ */
+function ubahVertices(
+  model: ModelEditor,
+  id: string,
+  ubah: (vertices: [number, number][]) => [number, number][] | null,
+): ModelEditor {
+  const lama = model.links.find((l) => l.id === id)
+  if (!lama) return model
+  const vertices = ubah(lama.vertices)
+  if (vertices === null || vertices === lama.vertices) return model
+  return { ...model, links: model.links.map((l) => (l.id === id ? { ...l, vertices } : l)) }
+}
 
 function denganRiwayat(keadaan: KeadaanEditor, model: ModelEditor): KeadaanEditor {
   if (model === keadaan.model) return keadaan
@@ -240,6 +265,41 @@ export function reducerEditor(keadaan: KeadaanEditor, aksi: AksiEditor): Keadaan
       }
       const links = model.links.map((l) => (l.id === aksi.id ? { ...l, ...aksi.ubah } : l))
       return denganRiwayat(keadaan, { ...model, links })
+    }
+    case 'geserVertex': {
+      if (!koordinatValid(aksi.lat, aksi.lng)) return keadaan
+      return denganRiwayat(
+        keadaan,
+        ubahVertices(model, aksi.id, (vertices) => {
+          if (!Number.isInteger(aksi.indeks) || aksi.indeks < 0 || aksi.indeks >= vertices.length) return null
+          const [lngLama, latLama] = vertices[aksi.indeks]
+          if (latLama === aksi.lat && lngLama === aksi.lng) return vertices
+          return vertices.map((v, i) => (i === aksi.indeks ? [aksi.lng, aksi.lat] : v))
+        }),
+      )
+    }
+    case 'tambahVertex': {
+      if (!koordinatValid(aksi.lat, aksi.lng)) return keadaan
+      return denganRiwayat(
+        keadaan,
+        ubahVertices(model, aksi.id, (vertices) => {
+          // Indeks sisip 0..panjang: 0 sebelum titik belok pertama,
+          // panjang sesudah titik belok terakhir (segmen terakhir).
+          if (!Number.isInteger(aksi.indeks) || aksi.indeks < 0 || aksi.indeks > vertices.length) return null
+          const hasil = [...vertices]
+          hasil.splice(aksi.indeks, 0, [aksi.lng, aksi.lat])
+          return hasil
+        }),
+      )
+    }
+    case 'hapusVertex': {
+      return denganRiwayat(
+        keadaan,
+        ubahVertices(model, aksi.id, (vertices) => {
+          if (!Number.isInteger(aksi.indeks) || aksi.indeks < 0 || aksi.indeks >= vertices.length) return null
+          return vertices.filter((_, i) => i !== aksi.indeks)
+        }),
+      )
     }
     case 'hapusLink': {
       return denganRiwayat(keadaan, { ...model, links: model.links.filter((l) => l.id !== aksi.id) })

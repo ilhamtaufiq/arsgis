@@ -62,6 +62,76 @@ describe('reducerEditor', () => {
     expect(panjangLinkM(k.model, k.model.links[0])).toBeGreaterThan(panjangAwal)
   })
 
+  it('menggeser titik belok pipa, panjang geodetik dan export vertices mengikuti', () => {
+    let k: KeadaanEditor = { model: modelContoh(), lampau: [], depan: [] }
+    k = reducerEditor(k, { tipe: 'tambahVertex', id: 'P1', indeks: 0, lat: -6.82, lng: 107.1425 })
+    const panjangLurus = panjangLinkM(k.model, k.model.links[0])
+    k = reducerEditor(k, { tipe: 'geserVertex', id: 'P1', indeks: 0, lat: -6.815, lng: 107.1425 })
+    expect(k.model.links[0].vertices).toEqual([[107.1425, -6.815]])
+    expect(panjangLinkM(k.model, k.model.links[0])).toBeGreaterThan(panjangLurus)
+    expect(buatInpEditor(k.model, 'Titik belok')).toContain('[VERTICES]')
+    expect(buatInpEditor(k.model, 'Titik belok')).toContain('P1 107.1425 -6.815')
+    // Satu seret = satu langkah undo/redo.
+    k = reducerEditor(k, { tipe: 'undo' })
+    expect(k.model.links[0].vertices).toEqual([[107.1425, -6.82]])
+    k = reducerEditor(k, { tipe: 'redo' })
+    expect(k.model.links[0].vertices).toEqual([[107.1425, -6.815]])
+  })
+
+  it('menambah titik belok di segmen mana pun dan menghapusnya, node ujung tidak ikut', () => {
+    let k: KeadaanEditor = { model: modelContoh(), lampau: [], depan: [] }
+    // Pipa lurus tanpa titik belok: sisip di indeks 0 membengkokkannya.
+    k = reducerEditor(k, { tipe: 'tambahVertex', id: 'P1', indeks: 0, lat: -6.818, lng: 107.1425 })
+    k = reducerEditor(k, { tipe: 'tambahVertex', id: 'P1', indeks: 1, lat: -6.819, lng: 107.144 })
+    k = reducerEditor(k, { tipe: 'tambahVertex', id: 'P1', indeks: 0, lat: -6.819, lng: 107.141 })
+    expect(k.model.links[0].vertices).toEqual([
+      [107.141, -6.819],
+      [107.1425, -6.818],
+      [107.144, -6.819],
+    ])
+    k = reducerEditor(k, { tipe: 'hapusVertex', id: 'P1', indeks: 1 })
+    expect(k.model.links[0].vertices).toEqual([
+      [107.141, -6.819],
+      [107.144, -6.819],
+    ])
+    expect(k.model.links[0].dari).toBe('R1')
+    expect(k.model.links[0].ke).toBe('J1')
+    expect(k.model.nodes).toHaveLength(3)
+  })
+
+  it('menolak aksi titik belok yang tidak sah tanpa masuk riwayat', () => {
+    let k: KeadaanEditor = { model: modelContoh(), lampau: [], depan: [] }
+    k = reducerEditor(k, { tipe: 'tambahVertex', id: 'P1', indeks: 0, lat: -6.818, lng: 107.1425 })
+    const sebelum = k.model
+    const riwayat = k.lampau.length
+    const tidakSah = [
+      { tipe: 'geserVertex', id: 'PX', indeks: 0, lat: -6.81, lng: 107.14 },
+      { tipe: 'geserVertex', id: 'P1', indeks: 1, lat: -6.81, lng: 107.14 },
+      { tipe: 'geserVertex', id: 'P1', indeks: -1, lat: -6.81, lng: 107.14 },
+      { tipe: 'geserVertex', id: 'P1', indeks: 0, lat: Number.NaN, lng: 107.14 },
+      { tipe: 'tambahVertex', id: 'P1', indeks: 2, lat: -6.81, lng: 107.14 },
+      { tipe: 'tambahVertex', id: 'P1', indeks: 0, lat: -91, lng: 107.14 },
+      { tipe: 'hapusVertex', id: 'P1', indeks: 5 },
+    ] as const
+    for (const aksi of tidakSah) {
+      k = reducerEditor(k, aksi)
+      expect(k.model).toBe(sebelum)
+      expect(k.lampau).toHaveLength(riwayat)
+    }
+    // Geser ke posisi yang sama juga bukan perubahan.
+    k = reducerEditor(k, { tipe: 'geserVertex', id: 'P1', indeks: 0, lat: -6.818, lng: 107.1425 })
+    expect(k.model).toBe(sebelum)
+    expect(k.lampau).toHaveLength(riwayat)
+  })
+
+  it('panjang manual tidak ditimpa saat titik belok digeser', () => {
+    let k: KeadaanEditor = { model: modelContoh(), lampau: [], depan: [] }
+    k = reducerEditor(k, { tipe: 'ubahLink', id: 'P1', ubah: { panjangManualM: 750 } })
+    k = reducerEditor(k, { tipe: 'tambahVertex', id: 'P1', indeks: 0, lat: -6.81, lng: 107.1425 })
+    expect(k.model.links[0].panjangManualM).toBe(750)
+    expect(panjangLinkM(k.model, k.model.links[0])).toBe(750)
+  })
+
   it('menghapus node ikut menghapus link yang menempel', () => {
     let k: KeadaanEditor = { model: modelContoh(), lampau: [], depan: [] }
     k = reducerEditor(k, { tipe: 'hapusNode', id: 'J1' })
