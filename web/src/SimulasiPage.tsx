@@ -11,6 +11,8 @@ import {
   FilePlus2,
   FlaskConical,
   FolderOpen,
+  ImagePlus,
+  LocateFixed,
   Lightbulb,
   Map as MapIcon,
   Mountain,
@@ -167,7 +169,19 @@ import {
   type Opsi24Jam,
 } from './simulasi24Jam'
 import type { HasilSimulasi } from './epanetRun'
-import type { JenisNode } from './simulasi'
+import type { JenisNode, ModelImpor } from './simulasi'
+import {
+  deteksiJenisKoordinat,
+  pengaturanBawaan,
+  terapkanGeoreferensi,
+  ukuranGambarPikselLayar,
+  validasiGambarLatar,
+  validasiPengaturan,
+  type JenisKoordinatImpor,
+  type KeadaanGambarLatar,
+  type PengaturanGeoreferensi,
+} from './georeferensi'
+import { PanelGambarLatar, PanelPratinjauGeoreferensi } from './PanelGeoreferensi'
 import './map-tokens.css'
 import './aset.css'
 import './simulasi-page.css'
@@ -336,6 +350,22 @@ export function SimulasiPage() {
   const batalUjiRef = useRef(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [pratinjauPeta, setPratinjauPeta] = useState<{ namaFile: string; parse: HasilParsePeta } | null>(null)
+  /**
+   * Pratinjau georeferensi impor .inp: muncul bila koordinat berkas bukan
+   * bujur/lintang, atau pengguna menyalakan "Atur posisi impor". Model yang
+   * sedang diedit tidak berubah sampai Terapkan ditekan.
+   */
+  const [aturPosisiImpor, setAturPosisiImpor] = useState(false)
+  const [pratinjauInp, setPratinjauInp] = useState<{
+    namaFile: string
+    parsed: ModelImpor
+    deteksi: JenisKoordinatImpor
+    pengaturan: PengaturanGeoreferensi
+    modeKlikAcuan: boolean
+  } | null>(null)
+  /** Gambar latar denah sesi browser saja; tidak disimpan ke server. */
+  const [gambarLatar, setGambarLatar] = useState<KeadaanGambarLatar | null>(null)
+  const [zoomPeta, setZoomPeta] = useState(ZOOM_AWAL_PETA)
   const [unitId, setUnitId] = useState<number | null>(null)
   const [asumsi, setAsumsi] = useState<AsumsiSimulasi>(ASUMSI_DEFAULT)
   const [panelBuka, setPanelBuka] = useState(false)
@@ -373,6 +403,11 @@ export function SimulasiPage() {
   const pinLokasiRef = useRef<L.Marker | null>(null)
   const berkasRef = useRef<HTMLInputElement>(null)
   const berkasPetaRef = useRef<HTMLInputElement>(null)
+  const berkasGambarRef = useRef<HTMLInputElement>(null)
+  const pratinjauLayerRef = useRef<L.LayerGroup | null>(null)
+  const gambarMarkerRef = useRef<L.Marker | null>(null)
+  /** Kunci pratinjau yang sudah di-fit ke peta; ganti jenis/zona memicu fit ulang. */
+  const kunciFitPratinjauRef = useRef<string | null>(null)
   const mintaFitRef = useRef(false)
 
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
@@ -645,6 +680,8 @@ export function SimulasiPage() {
     // Pane referensi di bawah pane overlay editor (400), di atas tile (200).
     map.createPane('referensiDesa').style.zIndex = '350'
     map.createPane('referensiAset').style.zIndex = '360'
+    // Gambar latar denah di atas referensi, di bawah garis model editor.
+    map.createPane('gambarLatar').style.zIndex = '370'
     desaReferensiRef.current = L.geoJSON(undefined, {
       pane: 'referensiDesa',
       interactive: false,
@@ -673,8 +710,11 @@ export function SimulasiPage() {
     })
 
     layerRef.current = L.layerGroup().addTo(map)
+    pratinjauLayerRef.current = L.layerGroup().addTo(map)
     mapRef.current = map
     map.on('click', (e: L.LeafletMouseEvent) => klikPetaRef.current(e.latlng))
+    // Ukuran piksel gambar latar bergantung zoom; catat untuk gambar ulang.
+    map.on('zoomend', () => setZoomPeta(map.getZoom()))
 
     // Bbox tampilan untuk aset referensi; di-debounce dan permintaan basi
     // dibatalkan react-query lewat signal.
@@ -694,6 +734,8 @@ export function SimulasiPage() {
       map.remove()
       mapRef.current = null
       layerRef.current = null
+      pratinjauLayerRef.current = null
+      gambarMarkerRef.current = null
       petaDasarRef.current = null
       petaDasarTerpasangRef.current = null
       desaReferensiRef.current = null
@@ -858,6 +900,17 @@ export function SimulasiPage() {
   const klikPeta = useCallback(
     (latlng: L.LatLng) => {
       setGalat(null)
+      // Mode titik acuan pratinjau impor lokal: klik berikutnya menaruh
+      // acuan, bukan mengedit model.
+      if (pratinjauInp?.modeKlikAcuan && pratinjauInp.pengaturan.jenis === 'lokal') {
+        setPratinjauInp({
+          ...pratinjauInp,
+          modeKlikAcuan: false,
+          pengaturan: { ...pratinjauInp.pengaturan, acuanLat: latlng.lat, acuanLng: latlng.lng },
+        })
+        setPesan('Titik acuan layout lokal dipindah ke klik peta. Periksa pratinjau lalu Terapkan.')
+        return
+      }
       if (modeProfil) {
         const dekat = nodeDekat(latlng)
         if (dekat) {
@@ -905,12 +958,152 @@ export function SimulasiPage() {
         setTitikBelok(null)
       }
     },
-    [alat, draf, klikNode, model, nodeDekat, ubah, deteksiOtomatis, deteksiElevasiNode, modeProfil, profilAwal, profilAkhir],
+    [alat, draf, klikNode, model, nodeDekat, ubah, deteksiOtomatis, deteksiElevasiNode, modeProfil, profilAwal, profilAkhir, pratinjauInp],
   )
   const klikPetaRef = useRef(klikPeta)
   klikPetaRef.current = klikPeta
   const klikNodeRef = useRef(klikNode)
   klikNodeRef.current = klikNode
+
+  // Pratinjau jaringan impor hasil transformasi koordinat: garis putus-putus
+  // dan titik node di atas peta, tanpa menyentuh model yang sedang diedit.
+  // Penanda titik acuan (lokal) bisa diseret.
+  useEffect(() => {
+    const map = mapRef.current
+    const layer = pratinjauLayerRef.current
+    if (!map || !layer) return
+    layer.clearLayers()
+    if (!pratinjauInp) {
+      kunciFitPratinjauRef.current = null
+      return
+    }
+    let hasil: ModelImpor
+    try {
+      hasil = terapkanGeoreferensi(pratinjauInp.parsed, pratinjauInp.pengaturan)
+    } catch {
+      return // Pengaturan belum sah; panel menampilkan pesan validasinya.
+    }
+    const nodePerId = new Map(hasil.nodes.map((n) => [n.id, n]))
+    const semua: [number, number][] = []
+    for (const link of hasil.links) {
+      const a = nodePerId.get(link.dari)?.koordinat
+      const b = nodePerId.get(link.ke)?.koordinat
+      if (!a || !b) continue
+      const coords = [a, ...link.vertices, b].map(([lng, lat]) => [lat, lng] as [number, number])
+      semua.push(...coords)
+      L.polyline(coords, {
+        color: '#b8431f',
+        weight: 3,
+        dashArray: '6 6',
+        interactive: false,
+      }).addTo(layer)
+    }
+    for (const node of hasil.nodes) {
+      if (!node.koordinat) continue
+      const [lng, lat] = node.koordinat
+      semua.push([lat, lng])
+      L.circleMarker([lat, lng], {
+        radius: 5,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: '#b8431f',
+        fillOpacity: 1,
+        interactive: false,
+      }).addTo(layer)
+    }
+    if (pratinjauInp.pengaturan.jenis === 'lokal') {
+      const acuan = L.marker([pratinjauInp.pengaturan.acuanLat, pratinjauInp.pengaturan.acuanLng], {
+        draggable: true,
+        bubblingMouseEvents: false,
+        zIndexOffset: 1100,
+        icon: L.divIcon({
+          className: 'georef-ikon-acuan',
+          html: '<span></span>',
+          iconSize: [32, 32],
+          iconAnchor: [16, 16],
+        }),
+        title: 'Titik acuan layout lokal — seret untuk memindahkan',
+      })
+      acuan.on('dragend', () => {
+        const pos = acuan.getLatLng()
+        setPratinjauInp((sebelum) =>
+          sebelum
+            ? {
+                ...sebelum,
+                pengaturan: { ...sebelum.pengaturan, acuanLat: pos.lat, acuanLng: pos.lng },
+              }
+            : sebelum,
+        )
+      })
+      acuan.addTo(layer)
+    }
+    // Pusatkan pratinjau saat panel dibuka dan saat jenis/zona berubah;
+    // penyesuaian skala/putaran/acuan tidak menggeser peta dari pengguna.
+    const kunci = [
+      pratinjauInp.namaFile,
+      pratinjauInp.pengaturan.jenis,
+      pratinjauInp.pengaturan.zonaUtm,
+      pratinjauInp.pengaturan.belahanUtm,
+    ].join('|')
+    if (semua.length > 0 && kunciFitPratinjauRef.current !== kunci) {
+      kunciFitPratinjauRef.current = kunci
+      map.fitBounds(L.latLngBounds(semua).pad(0.15), { maxZoom: 17 })
+    }
+  }, [pratinjauInp])
+
+  /** Pusatkan peta ke pratinjau impor yang sedang dibuka. */
+  const lihatPratinjauInp = useCallback(() => {
+    const map = mapRef.current
+    if (!map || !pratinjauInp) return
+    let hasil: ModelImpor
+    try {
+      hasil = terapkanGeoreferensi(pratinjauInp.parsed, pratinjauInp.pengaturan)
+    } catch {
+      return
+    }
+    const titik = hasil.nodes
+      .filter((n) => n.koordinat)
+      .map((n) => [n.koordinat![1], n.koordinat![0]] as [number, number])
+    if (titik.length > 0) map.fitBounds(L.latLngBounds(titik).pad(0.15), { maxZoom: 17 })
+  }, [pratinjauInp])
+
+  // Overlay gambar latar denah: penanda berisi gambar pada pane di bawah
+  // garis model. Terkunci berarti tidak interaktif dan tidak menangkap
+  // klik; terbuka berarti bisa diseret. Ukuran piksel mengikuti zoom.
+  useEffect(() => {
+    const map = mapRef.current
+    gambarMarkerRef.current?.remove()
+    gambarMarkerRef.current = null
+    if (!map || !gambarLatar) return
+    const ukuran = ukuranGambarPikselLayar(gambarLatar, zoomPeta)
+    const marker = L.marker([gambarLatar.pusatLat, gambarLatar.pusatLng], {
+      pane: 'gambarLatar',
+      draggable: !gambarLatar.terkunci,
+      interactive: !gambarLatar.terkunci,
+      keyboard: false,
+      bubblingMouseEvents: false,
+      icon: L.divIcon({
+        className: `georef-gambar-latar ${gambarLatar.terkunci ? 'terkunci' : 'terbuka'}`,
+        html:
+          `<img src="${gambarLatar.url}" alt="" draggable="false" ` +
+          `style="opacity:${gambarLatar.transparansi};transform:rotate(${gambarLatar.putaranDerajat}deg)" />`,
+        iconSize: [Math.max(1, ukuran.lebar), Math.max(1, ukuran.tinggi)],
+        iconAnchor: [ukuran.lebar / 2, ukuran.tinggi / 2],
+      }),
+    })
+    marker.on('dragend', () => {
+      const pos = marker.getLatLng()
+      setGambarLatar((sebelum) =>
+        sebelum ? { ...sebelum, pusatLat: pos.lat, pusatLng: pos.lng } : sebelum,
+      )
+    })
+    marker.addTo(map)
+    gambarMarkerRef.current = marker
+    return () => {
+      marker.remove()
+      if (gambarMarkerRef.current === marker) gambarMarkerRef.current = null
+    }
+  }, [gambarLatar, zoomPeta])
 
   // Gambar ulang model setiap berubah.
   useEffect(() => {
@@ -1232,6 +1425,21 @@ export function SimulasiPage() {
     setPesan('Model contoh dimuat. Tekan Simulasikan, atau ubah node dan pipa di peta.')
   }
 
+  /** Muat model hasil parse .inp (sudah bujur/lintang) menjadi model editor. */
+  function terapkanImporInp(parsed: ModelImpor, namaFile: string, setelahMuat?: () => void) {
+    const { model: editor, peringatan } = dariModelImpor(parsed)
+    mintaGantiModel(() => {
+      setelahMuat?.()
+      muatModel(editor, parsed.judul, 'impor', [...parsed.peringatan, ...peringatan])
+      setPesan(
+        `Berkas ${namaFile} dimuat: ${editor.nodes.length} node, ${editor.links.length} link.` +
+          (parsed.peringatan.length + peringatan.length > 0
+            ? ' Ada catatan pemuatan di panel kanan, periksa sebelum mensimulasi.'
+            : ' Model bisa diedit lalu disimulasikan.'),
+      )
+    })
+  }
+
   async function pilihBerkas(file: File) {
     if (!file.name.toLowerCase().endsWith('.inp')) {
       setGalat('Berkas harus berekstensi .inp (model EPANET).')
@@ -1240,19 +1448,113 @@ export function SimulasiPage() {
     try {
       const teks = await file.text()
       const parsed = parseInp(teks)
-      const { model: editor, peringatan } = dariModelImpor(parsed)
-      mintaGantiModel(() => {
-        muatModel(editor, parsed.judul, 'impor', [...parsed.peringatan, ...peringatan])
+      const deteksi = deteksiJenisKoordinat(parsed)
+      // Dialog pratinjau hanya bila koordinat bukan bujur/lintang atau
+      // pengguna memilih mengatur posisi; impor geografis biasa dan berkas
+      // tanpa koordinat berjalan seperti sebelumnya.
+      if (deteksi !== null && (deteksi !== 'geografis' || aturPosisiImpor)) {
+        const tengah = mapRef.current?.getCenter()
+        setGalat(null)
+        setPratinjauInp({
+          namaFile: file.name,
+          parsed,
+          deteksi,
+          pengaturan: pengaturanBawaan(
+            deteksi,
+            tengah ? { lat: tengah.lat, lng: tengah.lng } : undefined,
+          ),
+          modeKlikAcuan: false,
+        })
         setPesan(
-          `Berkas ${file.name} dimuat: ${editor.nodes.length} node, ${editor.links.length} link.` +
-            (parsed.peringatan.length + peringatan.length > 0
-              ? ' Ada catatan pemuatan di panel kanan, periksa sebelum mensimulasi.'
-              : ' Model bisa diedit lalu disimulasikan.'),
+          `Berkas ${file.name}: periksa pratinjau posisi jaringan di peta, lalu Terapkan atau Batal. Model saat ini belum berubah.`,
         )
-      })
+        return
+      }
+      terapkanImporInp(parsed, file.name)
     } catch (e) {
       setGalat(e instanceof InpTidakValid ? e.message : `Berkas tidak bisa dibaca: ${String(e)}`)
     }
+  }
+
+  function terapkanPratinjauInp() {
+    if (!pratinjauInp) return
+    try {
+      const hasil = terapkanGeoreferensi(pratinjauInp.parsed, pratinjauInp.pengaturan)
+      terapkanImporInp(hasil, pratinjauInp.namaFile, () => {
+        setPratinjauInp(null)
+        setAturPosisiImpor(false)
+      })
+    } catch (e) {
+      setGalat(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  /**
+   * Unggah gambar latar denah. Berkas hanya dibaca di browser (object URL
+   * sesi); tidak ada unggahan ke server dan gambar tidak ikut tersimpan
+   * bersama model.
+   */
+  function pilihGambarLatar(file: File) {
+    const galatAwal = validasiGambarLatar(file.name, file.type, file.size, 1, 1)
+    if (galatAwal) {
+      setGalat(galatAwal)
+      return
+    }
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      const galat = validasiGambarLatar(
+        file.name,
+        file.type,
+        file.size,
+        img.naturalWidth,
+        img.naturalHeight,
+      )
+      if (galat) {
+        URL.revokeObjectURL(url)
+        setGalat(galat)
+        return
+      }
+      const map = mapRef.current
+      const tengah = map?.getCenter()
+      const batas = map?.getBounds()
+      const lebarTampilM =
+        map && tengah && batas
+          ? map.distance([tengah.lat, batas.getWest()], [tengah.lat, batas.getEast()])
+          : 1000
+      setGambarLatar((sebelum) => {
+        if (sebelum) URL.revokeObjectURL(sebelum.url)
+        return {
+          namaFile: file.name,
+          url,
+          lebarPiksel: img.naturalWidth,
+          tinggiPiksel: img.naturalHeight,
+          pusatLat: tengah?.lat ?? PUSAT_AWAL_PETA[0],
+          pusatLng: tengah?.lng ?? PUSAT_AWAL_PETA[1],
+          lebarM: Math.min(5000, Math.max(50, lebarTampilM * 0.6)),
+          putaranDerajat: 0,
+          transparansi: 0.7,
+          terkunci: false,
+        }
+      })
+      setGalat(null)
+      setPesan(
+        `Gambar latar ${file.name} ditampilkan di tengah peta. Seret untuk menggeser, atur skala/putaran/kepekatan di panel gambar, lalu kunci. Gambar hanya sesi browser dan tidak ikut tersimpan.`,
+      )
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      setGalat('Gambar latar tidak bisa dibaca; berkas mungkin rusak atau bukan PNG/JPG yang sah.')
+    }
+    img.src = url
+  }
+
+  function hapusGambarLatar() {
+    setGambarLatar((sebelum) => {
+      if (sebelum) URL.revokeObjectURL(sebelum.url)
+      return null
+    })
+    setPesan('Gambar latar dihapus dari peta.')
   }
 
   async function pilihBerkasPeta(file: File) {
@@ -1722,6 +2024,21 @@ export function SimulasiPage() {
           <button type="button" onClick={() => berkasRef.current?.click()}>
             <Upload size={16} aria-hidden="true" /> Impor .inp
           </button>
+          <button
+            type="button"
+            aria-pressed={aturPosisiImpor}
+            title="Selalu tampilkan pratinjau posisi sebelum berkas .inp diterapkan, termasuk yang koordinatnya sudah bujur/lintang"
+            onClick={() => setAturPosisiImpor(!aturPosisiImpor)}
+          >
+            <LocateFixed size={16} aria-hidden="true" /> Atur posisi impor
+          </button>
+          <button
+            type="button"
+            title="Tampilkan denah PNG/JPG sebagai gambar latar sesi browser; tidak disimpan ke server"
+            onClick={() => berkasGambarRef.current?.click()}
+          >
+            <ImagePlus size={16} aria-hidden="true" /> Gambar latar
+          </button>
           <button type="button" onClick={() => berkasPetaRef.current?.click()}>
             <MapIcon size={16} aria-hidden="true" /> Impor peta KML/KMZ/GPX
           </button>
@@ -1766,6 +2083,18 @@ export function SimulasiPage() {
           onChange={(e) => {
             const f = e.target.files?.[0]
             if (f) void pilihBerkasPeta(f)
+            e.target.value = ''
+          }}
+        />
+        <input
+          ref={berkasGambarRef}
+          type="file"
+          accept=".png,.jpg,.jpeg,image/png,image/jpeg"
+          className="sim-page-file"
+          aria-label="Pilih gambar latar denah PNG atau JPG"
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) pilihGambarLatar(f)
             e.target.value = ''
           }}
         />
@@ -1869,7 +2198,40 @@ export function SimulasiPage() {
                 : 'Lapisan referensi gagal dimuat; editor dan simulasi tetap bisa dipakai.'}
             </p>
           )}
-          {model.nodes.length === 0 && (
+          {pratinjauInp && (
+            <PanelPratinjauGeoreferensi
+              namaFile={pratinjauInp.namaFile}
+              deteksi={pratinjauInp.deteksi}
+              pengaturan={pratinjauInp.pengaturan}
+              peringatan={pratinjauInp.parsed.peringatan.filter(
+                (p) =>
+                  pratinjauInp.pengaturan.jenis === 'geografis' ||
+                  !p.startsWith('Koordinat pada berkas bukan bujur/lintang'),
+              )}
+              galatValidasi={validasiPengaturan(pratinjauInp.parsed, pratinjauInp.pengaturan)}
+              modeKlikAcuan={pratinjauInp.modeKlikAcuan}
+              onPengaturan={(pengaturan) => setPratinjauInp({ ...pratinjauInp, pengaturan })}
+              onModeKlikAcuan={(aktif) => setPratinjauInp({ ...pratinjauInp, modeKlikAcuan: aktif })}
+              onLihatPratinjau={lihatPratinjauInp}
+              onTerapkan={terapkanPratinjauInp}
+              onBatal={() => {
+                setPratinjauInp(null)
+                setAturPosisiImpor(false)
+                setPesan(`Impor ${pratinjauInp.namaFile} dibatalkan; model tidak berubah.`)
+              }}
+            />
+          )}
+          {gambarLatar && (
+            <PanelGambarLatar
+              gambar={gambarLatar}
+              onUbah={(sebagian) =>
+                setGambarLatar((sebelum) => (sebelum ? { ...sebelum, ...sebagian } : sebelum))
+              }
+              onGanti={() => berkasGambarRef.current?.click()}
+              onHapus={hapusGambarLatar}
+            />
+          )}
+          {model.nodes.length === 0 && !pratinjauInp && (
             <div className="sim-page-kosong" role="status">
               <strong>Model masih kosong</strong>
               <span>
