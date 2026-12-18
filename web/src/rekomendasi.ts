@@ -560,6 +560,8 @@ export type PenilaianVarian = {
   /** Penurunan skor pelanggaran (positif = membaik). */
   perbaikanSkor: number
   alasanTolak: string | null
+  /** Temuan kritis yang baru muncul pada varian (kosong bila tidak ada). */
+  kritisBaru: Temuan[]
 }
 
 /**
@@ -575,16 +577,140 @@ export function nilaiVarian(awal: AnalisisRekomendasi, varian: AnalisisRekomenda
       diterima: false,
       perbaikanSkor,
       alasanTolak: `Menimbulkan temuan kritis baru: ${kritisBaru.map((t) => t.elemenId).join(', ')}`,
+      kritisBaru,
     }
   }
   if (perbaikanSkor <= 0.01) {
-    return { diterima: false, perbaikanSkor, alasanTolak: 'Skor pelanggaran tidak membaik' }
+    return { diterima: false, perbaikanSkor, alasanTolak: 'Skor pelanggaran tidak membaik', kritisBaru: [] }
   }
-  return { diterima: true, perbaikanSkor, alasanTolak: null }
+  return { diterima: true, perbaikanSkor, alasanTolak: null, kritisBaru: [] }
 }
 
 export type RekomendasiTeruji = {
   varian: VarianRekomendasi
   analisis: AnalisisRekomendasi
   penilaian: PenilaianVarian
+}
+
+// ---------------------------------------------------------------------------
+// Hasil uji per varian dan langkah manual saat rekomendasi gagal
+// ---------------------------------------------------------------------------
+
+export type KeadaanUjiVarian = 'diterima' | 'ditolak' | 'gagalTeknis'
+
+export type HasilUjiVarian = {
+  varian: VarianRekomendasi
+  keadaan: KeadaanUjiVarian
+  /** Analisis varian; null bila EPANET gagal menjalankannya. */
+  analisis: AnalisisRekomendasi | null
+  /** Penilaian terhadap model awal; null bila gagal teknis. */
+  penilaian: PenilaianVarian | null
+  /** Pesan galat singkat dari EPANET; hanya untuk gagal teknis. */
+  galat: string | null
+}
+
+export type RingkasanUji = {
+  /** Varian yang dibangkitkan. */
+  total: number
+  /** Varian yang benar-benar selesai diuji (diterima+ditolak+gagal teknis). */
+  selesai: number
+  diterima: number
+  ditolak: number
+  gagalTeknis: number
+  /** Uji dihentikan pengguna sebelum semua varian selesai. */
+  dibatalkan: boolean
+  /** Tidak ada varian yang bisa dibangkitkan dari temuan. */
+  tanpaVarian: boolean
+}
+
+export function ringkasHasilUji(
+  hasil: HasilUjiVarian[],
+  total: number,
+  dibatalkan: boolean,
+): RingkasanUji {
+  const hitung = (k: KeadaanUjiVarian) => hasil.filter((h) => h.keadaan === k).length
+  return {
+    total,
+    selesai: hasil.length,
+    diterima: hitung('diterima'),
+    ditolak: hitung('ditolak'),
+    gagalTeknis: hitung('gagalTeknis'),
+    dibatalkan: dibatalkan && hasil.length < total,
+    tanpaVarian: total === 0,
+  }
+}
+
+/** Skor membaik tetapi ditolak karena temuan kritis baru. */
+export function hampirBerhasil(h: HasilUjiVarian): boolean {
+  return (
+    h.keadaan === 'ditolak' &&
+    h.penilaian !== null &&
+    h.penilaian.perbaikanSkor > 0.01 &&
+    h.penilaian.kritisBaru.length > 0
+  )
+}
+
+export type LangkahManual = {
+  judul: string
+  langkah: string[]
+  /** Temuan terparah yang menjadi dasar saran; null bila tidak ada temuan. */
+  temuan: Temuan | null
+}
+
+/**
+ * Langkah manual berikutnya dari temuan terparah. Saran faktual berbasis
+ * aturan yang sama dengan temuan, bukan janji perbaikan: perubahan manual
+ * tetap harus disimulasikan ulang untuk membuktikan hasilnya.
+ */
+export function langkahManual(analisis: AnalisisRekomendasi): LangkahManual {
+  const temuan = analisis.temuan[0] ?? null
+  if (!temuan) {
+    return { judul: 'Tidak ada langkah manual yang diperlukan', langkah: [], temuan: null }
+  }
+  const id = temuan.elemenId
+  switch (temuan.jenis) {
+    case 'tekananNegatif':
+    case 'tekananRendah':
+      return {
+        judul: `Tekanan rendah di ${id}: periksa sumber dan pengumpannya`,
+        langkah: [
+          `Cek elevasi dan demand junction ${id}; nilai elevasi yang keliru adalah penyebab tekanan rendah yang paling sering.`,
+          'Cek head reservoir atau level tangki sumber; naikkan hanya bila memang sesuai kondisi lapangan.',
+          'Lihat pipa dengan headloss tertinggi pada daftar temuan, lalu naikkan diameternya manual atau pertimbangkan pipa loop, pompa pendorong, atau sumber/tangki baru — perubahan sebesar itu belum dibangkitkan otomatis.',
+          'Simulasikan ulang sesudah perubahan manual untuk membuktikan tekanannya membaik.',
+        ],
+        temuan,
+      }
+    case 'tekananTinggi':
+      return {
+        judul: `Tekanan berlebih di ${id}: turunkan tekanannya bertahap`,
+        langkah: [
+          `Pertimbangkan PRV pada pipa pengumpan menuju ${id} atau bak penahan tekanan, lalu simulasikan ulang.`,
+          'Cek head reservoir sumber; turunkan hanya bila junction lain tetap di atas ambang tekanan minimum.',
+          'Periksa apakah elevasi junction terlalu rendah dibanding data lapangan sebelum mengubah jaringan.',
+        ],
+        temuan,
+      }
+    case 'kecepatanTinggi':
+    case 'headlossTinggi':
+      return {
+        judul: `Pipa ${id} menjadi penghambat: naikkan diameternya manual`,
+        langkah: [
+          `Naikkan diameter pipa ${id} satu atau dua tingkat ukuran pasaran di panel propertinya, lalu simulasikan ulang.`,
+          'Cek demand junction hilir dan debit pipa ini; debit yang terlalu besar sering berasal dari demand yang belum sesuai.',
+          'Bila satu pipa tidak cukup, naikkan juga pipa penghambat berikutnya pada daftar temuan secara bertahap.',
+        ],
+        temuan,
+      }
+    case 'kecepatanRendah':
+      return {
+        judul: `Kecepatan rendah di pipa ${id}: cek kebutuhan diameternya`,
+        langkah: [
+          `Pertimbangkan diameter pipa ${id} yang lebih kecil hanya bila tidak disiapkan untuk pengembangan atau debit jam puncak.`,
+          'Cek demand junction hilir; kecepatan rendah bisa berarti demand model lebih kecil dari rencana layanan.',
+          'Simulasikan ulang sesudah perubahan manual dan pastikan tidak muncul tekanan rendah baru.',
+        ],
+        temuan,
+      }
+  }
 }

@@ -106,10 +106,15 @@ import {
   AMBANG_DEFAULT,
   analisisRekomendasi,
   buatVarian,
+  hampirBerhasil,
+  langkahManual,
   nilaiVarian,
+  ringkasHasilUji,
   type AmbangRekomendasi,
   type AnalisisRekomendasi,
+  type HasilUjiVarian,
   type RekomendasiTeruji,
+  type RingkasanUji,
   type Temuan,
 } from './rekomendasi'
 import type { HasilSimulasi } from './epanetRun'
@@ -219,10 +224,10 @@ export function SimulasiPage() {
   const [rekomendasi, setRekomendasi] = useState<{
     sidik: string
     daftar: RekomendasiTeruji[]
-    diuji: number
-    ditolak: number
+    rincian: HasilUjiVarian[]
+    ringkasan: RingkasanUji
   } | null>(null)
-  const [ujiProgres, setUjiProgres] = useState<{ selesai: number; total: number } | null>(null)
+  const [ujiProgres, setUjiProgres] = useState<{ selesai: number; total: number; judul: string } | null>(null)
   const batalUjiRef = useRef(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [pratinjauPeta, setPratinjauPeta] = useState<{ namaFile: string; parse: HasilParsePeta } | null>(null)
@@ -1165,20 +1170,25 @@ export function SimulasiPage() {
     if (!hasil || hasilBasi || !analisis || ujiProgres) return
     const varian = buatVarian(model, hasil.hasil, analisis, ambang)
     if (varian.length === 0) {
-      setRekomendasi({ sidik: sidikRekomendasi, daftar: [], diuji: 0, ditolak: 0 })
-      setPesan('Tidak ada varian perbaikan yang bisa dibangkitkan dari temuan saat ini.')
+      setRekomendasi({
+        sidik: sidikRekomendasi,
+        daftar: [],
+        rincian: [],
+        ringkasan: ringkasHasilUji([], 0, false),
+      })
+      setPesan('Tidak ada varian perbaikan otomatis yang bisa dibuat dari temuan saat ini. Langkah manualnya ada di panel Rekomendasi.')
       return
     }
     batalUjiRef.current = false
-    setUjiProgres({ selesai: 0, total: varian.length })
+    setUjiProgres({ selesai: 0, total: varian.length, judul: varian[0].judul })
     setGalat(null)
-    const diterima: RekomendasiTeruji[] = []
-    let ditolak = 0
+    const rincian: HasilUjiVarian[] = []
     try {
       const { jalankanEpanet } = await import('./epanetRun')
       for (let i = 0; i < varian.length; i++) {
         if (batalUjiRef.current) break
         const v = varian[i]
+        setUjiProgres({ selesai: i, total: varian.length, judul: v.judul })
         try {
           const h = await jalankanEpanet(
             buatInpEditor(v.model, judul),
@@ -1187,21 +1197,40 @@ export function SimulasiPage() {
           )
           const analisisVarian = analisisRekomendasi(v.model, h, ambang)
           const penilaian = nilaiVarian(analisis, analisisVarian)
-          if (penilaian.diterima) diterima.push({ varian: v, analisis: analisisVarian, penilaian })
-          else ditolak++
-        } catch {
-          ditolak++
+          rincian.push({
+            varian: v,
+            keadaan: penilaian.diterima ? 'diterima' : 'ditolak',
+            analisis: analisisVarian,
+            penilaian,
+            galat: null,
+          })
+        } catch (e) {
+          // Gagal teknis bukan penolakan: varian belum terbukti apa-apa.
+          const mentah = e instanceof Error ? e.message : String(e)
+          rincian.push({
+            varian: v,
+            keadaan: 'gagalTeknis',
+            analisis: null,
+            penilaian: null,
+            galat: mentah.split('\n')[0].slice(0, 200),
+          })
         }
-        setUjiProgres({ selesai: i + 1, total: varian.length })
+        setUjiProgres({ selesai: i + 1, total: varian.length, judul: v.judul })
         // Beri napas ke UI di antara varian supaya progres dan tombol batal hidup.
         await new Promise((r) => setTimeout(r, 0))
       }
-      diterima.sort((a, b) => b.penilaian.perbaikanSkor - a.penilaian.perbaikanSkor)
-      setRekomendasi({ sidik: sidikRekomendasi, daftar: diterima, diuji: varian.length, ditolak })
+      const ringkasan = ringkasHasilUji(rincian, varian.length, batalUjiRef.current)
+      const diterima: RekomendasiTeruji[] = rincian
+        .filter((h) => h.keadaan === 'diterima' && h.analisis && h.penilaian)
+        .map((h) => ({ varian: h.varian, analisis: h.analisis!, penilaian: h.penilaian! }))
+        .sort((a, b) => b.penilaian.perbaikanSkor - a.penilaian.perbaikanSkor)
+      setRekomendasi({ sidik: sidikRekomendasi, daftar: diterima, rincian, ringkasan })
       setPesan(
-        batalUjiRef.current
-          ? 'Uji skenario dibatalkan; rekomendasi yang sudah terbukti tetap ditampilkan.'
-          : `Uji skenario selesai: ${diterima.length} rekomendasi terbukti memperbaiki dari ${varian.length} varian yang diuji.`,
+        ringkasan.dibatalkan
+          ? `Uji skenario dibatalkan setelah ${ringkasan.selesai} dari ${ringkasan.total} varian. ${ringkasan.diterima} rekomendasi terbukti tetap ditampilkan.`
+          : ringkasan.diterima > 0
+            ? `Uji skenario selesai: ${ringkasan.diterima} rekomendasi terbukti memperbaiki dari ${ringkasan.total} varian yang diuji.`
+            : `Uji skenario selesai: belum ada perbaikan otomatis yang terbukti dari ${ringkasan.total} varian. Alasan tiap varian dan langkah manualnya ada di panel Rekomendasi.`,
       )
     } finally {
       setUjiProgres(null)
@@ -1216,6 +1245,14 @@ export function SimulasiPage() {
   }
 
   function fokusTemuan(t: Temuan) {
+    const ada =
+      t.elemenKind === 'node'
+        ? model.nodes.some((n) => n.id === t.elemenId)
+        : model.links.some((l) => l.id === t.elemenId)
+    if (!ada) {
+      setPesan(`Elemen ${t.elemenId} hanya ada pada model varian yang diuji, bukan pada model Anda, jadi tidak bisa difokuskan di peta.`)
+      return
+    }
     setPilihan({ kind: t.elemenKind, id: t.elemenId })
     const map = mapRef.current
     if (!map) return
@@ -1843,17 +1880,31 @@ function PanelRekomendasi({
   analisis: AnalisisRekomendasi
   ambang: AmbangRekomendasi
   onAmbang: (a: AmbangRekomendasi) => void
-  rekomendasi: { daftar: RekomendasiTeruji[]; diuji: number; ditolak: number } | null
-  ujiProgres: { selesai: number; total: number } | null
+  rekomendasi: { daftar: RekomendasiTeruji[]; rincian: HasilUjiVarian[]; ringkasan: RingkasanUji } | null
+  ujiProgres: { selesai: number; total: number; judul: string } | null
   onUji: () => void
   onBatalUji: () => void
   onFokusTemuan: (t: Temuan) => void
   onTerapkan: (r: RekomendasiTeruji) => void
 }) {
   const r = analisis.ringkasan
+  const [ambangBuka, setAmbangBuka] = useState(false)
   const ubahAmbang = (kunci: keyof AmbangRekomendasi) => (v: number | null) => {
     if (v !== null && Number.isFinite(v)) onAmbang({ ...ambang, [kunci]: v })
   }
+  const manual = langkahManual(analisis)
+  const ringkasan = rekomendasi?.ringkasan ?? null
+  const gagalSemua = ringkasan !== null && ringkasan.diterima === 0
+  const judulGagal = !ringkasan
+    ? ''
+    : ringkasan.tanpaVarian
+      ? 'Belum ada varian perbaikan otomatis untuk temuan ini'
+      : ringkasan.dibatalkan
+        ? 'Uji dibatalkan sebelum semua varian selesai'
+        : ringkasan.gagalTeknis > 0 && ringkasan.ditolak === 0
+          ? 'Varian gagal diuji di EPANET'
+          : 'Belum ada perbaikan otomatis yang terbukti'
+  const rincianGagal = (rekomendasi?.rincian ?? []).filter((h) => h.keadaan !== 'diterima')
   return (
     <section aria-label="Rekomendasi perbaikan">
       <h2>
@@ -1870,7 +1921,7 @@ function PanelRekomendasi({
         <div><dt>Skor pelanggaran</dt><dd>{fmt(analisis.skor, 0)}</dd></div>
       </dl>
 
-      <details>
+      <details open={ambangBuka} onToggle={(e) => setAmbangBuka((e.target as HTMLDetailsElement).open)}>
         <summary>Ambang desain</summary>
         <div className="sim-page-ambang">
           <Angka label="Tekanan minimum (m)" nilai={ambang.tekananMinM} langkah={1} onUbah={ubahAmbang('tekananMinM')} />
@@ -1923,16 +1974,74 @@ function PanelRekomendasi({
             )}
           </div>
 
-          {rekomendasi && (
-            <>
+          {ujiProgres && (
+            <div className="sim-page-uji-progres" aria-live="polite">
+              <div
+                className="sim-page-uji-bar"
+                role="progressbar"
+                aria-label="Progres uji skenario perbaikan"
+                aria-valuemin={0}
+                aria-valuemax={ujiProgres.total}
+                aria-valuenow={ujiProgres.selesai}
+              >
+                <span style={{ width: `${ujiProgres.total ? (ujiProgres.selesai / ujiProgres.total) * 100 : 0}%` }} />
+              </div>
+              <p>
+                Menguji {Math.min(ujiProgres.selesai + 1, ujiProgres.total)} dari {ujiProgres.total}:{' '}
+                {ujiProgres.judul}. Model Anda tidak berubah selama uji.
+              </p>
+            </div>
+          )}
+
+          {rekomendasi && ringkasan && (
+            <div aria-live="polite">
               <h3>Rekomendasi teruji ({rekomendasi.daftar.length})</h3>
-              {rekomendasi.daftar.length === 0 ? (
-                <p className="sim-page-muted">
-                  {rekomendasi.diuji} varian diuji dan tidak ada yang terbukti memperbaiki tanpa temuan
-                  kritis baru. Perbaikan mungkin butuh perubahan yang lebih besar, misalnya sumber atau
-                  tangki baru, pipa loop, atau pompa, yang belum dibangkitkan otomatis.
-                </p>
-              ) : (
+              <p className="sim-page-uji-ringkasan">
+                {ringkasan.tanpaVarian
+                  ? 'Tidak ada varian yang bisa dibuat otomatis dari temuan ini.'
+                  : `${ringkasan.selesai} dari ${ringkasan.total} varian selesai diuji: ${ringkasan.diterima} terbukti, ${ringkasan.ditolak} ditolak, ${ringkasan.gagalTeknis} gagal teknis${ringkasan.dibatalkan ? ', sisanya belum diuji karena dibatalkan' : ''}.`}
+              </p>
+
+              {gagalSemua && (
+                <div className="sim-page-rekomendasi-gagal">
+                  <strong>{judulGagal}</strong>
+                  <p>
+                    {ringkasan.tanpaVarian
+                      ? 'Aturan perbaikan otomatis belum mencakup pola temuan ini. Model Anda tidak berubah; gunakan langkah manual di bawah, lalu simulasikan ulang untuk membuktikan hasilnya.'
+                      : ringkasan.gagalTeknis > 0 && ringkasan.ditolak === 0
+                        ? 'EPANET gagal menjalankan variannya, jadi belum ada yang terbukti maupun tertolak. Model Anda tidak berubah. Coba uji ulang; bila tetap gagal, periksa validasi model dan rincian galat tiap varian di bawah.'
+                        : 'Semua varian yang selesai diuji ditolak karena tidak memperbaiki skor pelanggaran atau menimbulkan temuan kritis baru. Model Anda tidak berubah. Alasan tiap varian ada di rincian bawah, dan langkah manual berikutnya sesudahnya.'}
+                  </p>
+                  <div className="sim-page-rekomendasi-aksi">
+                    {manual.temuan && (
+                      <button type="button" onClick={() => onFokusTemuan(manual.temuan!)}>
+                        Lihat temuan terparah ({manual.temuan.elemenId})
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setAmbangBuka(true)}>
+                      Buka ambang desain
+                    </button>
+                    {(ringkasan.gagalTeknis > 0 || ringkasan.dibatalkan) && (
+                      <button type="button" disabled={ujiProgres !== null} onClick={onUji}>
+                        Uji ulang
+                      </button>
+                    )}
+                  </div>
+                  {manual.langkah.length > 0 && (
+                    <>
+                      <h4>Langkah manual berikutnya</h4>
+                      <p className="sim-page-muted">{manual.judul}. Saran ini belum teruji; buktikan dengan simulasi ulang sesudah perubahan manual.</p>
+                      <ol className="sim-page-langkah-manual">
+                        {manual.langkah.map((l) => (
+                          <li key={l}>{l}</li>
+                        ))}
+                      </ol>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {rekomendasi.daftar.length > 0 && (
                 <ul className="sim-page-rekomendasi">
                   {rekomendasi.daftar.map((rek) => {
                     const sesudah = rek.analisis.ringkasan
@@ -1945,7 +2054,7 @@ function PanelRekomendasi({
                           ))}
                         </ul>
                         <p className="sim-page-muted">
-                          Temuan {r.total} → {sesudah.total} (kritis {r.kritis} → {sesudah.kritis}),
+                          Skor pelanggaran membaik {fmt(rek.penilaian.perbaikanSkor, 0)} poin. Temuan {r.total} → {sesudah.total} (kritis {r.kritis} → {sesudah.kritis}),
                           tekanan terendah {fmt(r.tekananMinM, 1)} m → {fmt(sesudah.tekananMinM, 1)} m,
                           tekanan tertinggi {fmt(r.tekananMaksM, 1)} m → {fmt(sesudah.tekananMaksM, 1)} m,
                           kecepatan tertinggi {fmt(r.kecepatanMaksMps)} → {fmt(sesudah.kecepatanMaksMps)}{' '}
@@ -1959,13 +2068,61 @@ function PanelRekomendasi({
                   })}
                 </ul>
               )}
-              {rekomendasi.ditolak > 0 && (
-                <p className="sim-page-muted">
-                  {rekomendasi.ditolak} varian lain ditolak karena tidak memperbaiki skor atau
-                  menimbulkan temuan kritis baru.
-                </p>
+
+              {rincianGagal.length > 0 && (
+                <details className="sim-page-rincian-uji">
+                  <summary>
+                    Rincian varian yang tidak terbukti ({rincianGagal.length})
+                  </summary>
+                  <ul className="sim-page-rekomendasi">
+                    {rincianGagal.map((h) => (
+                      <li key={h.varian.id}>
+                        <strong>{h.varian.judul}</strong>{' '}
+                        <span className={`sim-page-lencana ${h.keadaan === 'gagalTeknis' ? 'kritis' : 'peringatan'}`}>
+                          {h.keadaan === 'gagalTeknis' ? 'Gagal teknis' : hampirBerhasil(h) ? 'Hampir berhasil' : 'Ditolak'}
+                        </span>
+                        <ul>
+                          {h.varian.tindakan.map((t) => (
+                            <li key={t}>{t}</li>
+                          ))}
+                        </ul>
+                        {h.keadaan === 'gagalTeknis' ? (
+                          <p className="sim-page-muted">
+                            EPANET gagal menjalankan varian ini, jadi hasilnya belum terbukti maupun tertolak.
+                            {h.galat ? ` Detail: ${h.galat}` : ''}
+                          </p>
+                        ) : (
+                          <>
+                            <p className="sim-page-muted">
+                              {h.penilaian?.alasanTolak}. Skor pelanggaran{' '}
+                              {h.penilaian && h.penilaian.perbaikanSkor > 0.01
+                                ? `membaik ${fmt(h.penilaian.perbaikanSkor, 0)} poin, tetapi varian tetap ditolak demi keamanan temuan kritis.`
+                                : 'tidak membaik.'}
+                            </p>
+                            {h.penilaian && h.penilaian.kritisBaru.length > 0 && (
+                              <div className="sim-page-rekomendasi-aksi">
+                                {h.penilaian.kritisBaru.map((t) => (
+                                  <button key={t.kunci} type="button" onClick={() => onFokusTemuan(t)}>
+                                    Fokus kritis baru {t.elemenId}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  {ringkasan.gagalTeknis > 0 && !gagalSemua && (
+                    <div className="sim-page-rekomendasi-aksi">
+                      <button type="button" disabled={ujiProgres !== null} onClick={onUji}>
+                        Uji ulang semua varian
+                      </button>
+                    </div>
+                  )}
+                </details>
               )}
-            </>
+            </div>
           )}
         </>
       )}
