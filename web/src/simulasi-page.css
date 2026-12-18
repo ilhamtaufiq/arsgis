@@ -832,6 +832,41 @@
   background: var(--map-accent-soft);
 }
 
+/* Harga satuan asumsi dan estimasi biaya per kartu rekomendasi. */
+.sim-page-harga-peringatan {
+  padding: 8px 10px;
+  border: 1px solid var(--map-border);
+  border-left: 4px solid var(--map-accent-strong);
+  border-radius: var(--map-radius-md);
+  background: var(--map-surface);
+  font-size: var(--map-text-sm);
+}
+
+.sim-page-estimasi {
+  margin: 8px 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--map-border);
+}
+
+.sim-page-estimasi .sim-page-stat {
+  grid-template-columns: 1fr 1fr 1fr;
+  margin: 0 0 6px;
+}
+
+.sim-page-estimasi-belum {
+  margin: 6px 0;
+  color: var(--map-danger-strong);
+  font-size: var(--map-text-sm);
+}
+
+.sim-page-estimasi details > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
 /* Kontrol peta di atas peta editor: pemilih peta dasar + toggle lapisan referensi. */
 .sim-page-peta-kontrol {
   position: absolute;
