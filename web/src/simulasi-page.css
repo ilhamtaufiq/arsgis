@@ -900,3 +900,102 @@
   font-size: var(--map-text-sm);
   pointer-events: none;
 }
+
+/* Hasil uji rekomendasi yang gagal: kartu penjelasan, progres, rincian. */
+.sim-page-uji-progres {
+  margin-top: 10px;
+  font-size: var(--map-text-sm);
+  color: var(--map-text-muted);
+}
+
+.sim-page-uji-bar {
+  height: 8px;
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-pill);
+  background: var(--map-surface);
+  overflow: hidden;
+}
+
+.sim-page-uji-bar span {
+  display: block;
+  height: 100%;
+  background: var(--map-accent-strong);
+  transition: width 160ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sim-page-uji-bar span {
+    transition: none;
+  }
+}
+
+.sim-page-uji-ringkasan {
+  margin: 4px 0 10px;
+  font-size: var(--map-text-sm);
+  color: var(--map-text-muted);
+}
+
+.sim-page-rekomendasi-gagal {
+  padding: 12px;
+  border: 1px solid var(--map-border);
+  border-left: 4px solid var(--map-accent-strong);
+  border-radius: var(--map-radius-md);
+  background: var(--map-surface);
+  font-size: var(--map-text-sm);
+}
+
+.sim-page-rekomendasi-gagal h4 {
+  margin: 14px 0 4px;
+  font-size: var(--map-text-sm);
+}
+
+.sim-page-langkah-manual {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
+
+.sim-page-rekomendasi-aksi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.sim-page-rekomendasi-aksi button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--map-accent-strong);
+  border-radius: var(--map-radius-md);
+  background: var(--map-bg);
+  color: var(--map-accent-strong);
+  font: inherit;
+  font-size: var(--map-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sim-page-rekomendasi-aksi button:hover:not(:disabled) {
+  background: var(--map-accent-soft);
+}
+
+.sim-page-rekomendasi-aksi button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sim-page-rincian-uji {
+  margin-top: 12px;
+}
+
+.sim-page-rincian-uji > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: var(--map-text-sm);
+  font-weight: 600;
+}

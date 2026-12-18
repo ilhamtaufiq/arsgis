@@ -15,7 +15,10 @@ import {
   diameterNaikMm,
   diameterTurunMm,
   gradienHeadlossMPerKm,
+  hampirBerhasil,
+  langkahManual,
   nilaiVarian,
+  ringkasHasilUji,
   sisipPrv,
   type HasilUntukAnalisis,
 } from './rekomendasi'
@@ -257,5 +260,74 @@ describe('uji skenario EPANET sungguhan', () => {
     const nilai = nilaiVarian(analisisAwal, analisisVarian)
     expect(nilai.diterima).toBe(true)
     expect(analisisVarian.ringkasan.tekananMinM ?? -999).toBeGreaterThan(analisisAwal.ringkasan.tekananMinM ?? -999)
+  })
+})
+
+
+describe('hasil uji gagal yang ramah', () => {
+  const varianContoh = (id: string) => ({
+    id,
+    judul: `Varian ${id}`,
+    tindakan: [`Tindakan ${id}`],
+    model: modelDasar,
+  })
+
+  it('ringkasan membedakan diterima, ditolak, gagal teknis, dan batal sebagian', () => {
+    const awal = analisisRekomendasi(
+      modelDasar,
+      hasil({ J1: -20, J2: 5 }, { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
+    )
+    const kritisBaru = analisisRekomendasi(
+      modelDasar,
+      hasil({ J1: 20, J2: -1 }, { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
+    )
+    const penilaian = nilaiVarian(awal, kritisBaru)
+    expect(penilaian.kritisBaru.map((t) => t.elemenId)).toEqual(['J2'])
+    const rincian = [
+      { varian: varianContoh('a'), keadaan: 'ditolak' as const, analisis: kritisBaru, penilaian, galat: null },
+      { varian: varianContoh('b'), keadaan: 'gagalTeknis' as const, analisis: null, penilaian: null, galat: 'EPANET error' },
+    ]
+    expect(hampirBerhasil(rincian[0])).toBe(true)
+    expect(ringkasHasilUji(rincian, 5, true)).toEqual({
+      total: 5,
+      selesai: 2,
+      diterima: 0,
+      ditolak: 1,
+      gagalTeknis: 1,
+      dibatalkan: true,
+      tanpaVarian: false,
+    })
+    expect(ringkasHasilUji([], 0, false).tanpaVarian).toBe(true)
+    // Batal yang kebetulan sesudah semua selesai bukan batal sebagian.
+    expect(ringkasHasilUji(rincian, 2, true).dibatalkan).toBe(false)
+  })
+
+  it('langkah manual mengikuti jenis temuan terparah', () => {
+    const rendah = analisisRekomendasi(
+      modelDasar,
+      hasil({ J1: -2, J2: 20 }, { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
+    )
+    const saranRendah = langkahManual(rendah)
+    expect(saranRendah.temuan?.elemenId).toBe('J1')
+    expect(saranRendah.langkah.join(' ')).toContain('elevasi')
+    expect(saranRendah.langkah.join(' ')).toContain('Simulasikan ulang')
+
+    const tinggi = analisisRekomendasi(
+      modelDasar,
+      hasil({ J1: 80, J2: 20 }, { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
+    )
+    expect(langkahManual(tinggi).langkah.join(' ')).toContain('PRV')
+
+    const cepat = analisisRekomendasi(
+      modelDasar,
+      hasil({ J1: 20, J2: 20 }, { P1: { debitLps: 5, kecepatanMps: 2.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
+    )
+    expect(langkahManual(cepat).judul).toContain('P1')
+
+    const bersih = analisisRekomendasi(
+      modelDasar,
+      hasil({ J1: 20, J2: 20 }, { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
+    )
+    expect(langkahManual(bersih).langkah).toEqual([])
   })
 })
