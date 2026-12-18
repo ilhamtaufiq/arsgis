@@ -1,0 +1,105 @@
+/* Panel Kualitas air halaman simulasi. Nilai dari map-tokens.css:
+   krem, tinta, oranye bakar, hairline. */
+
+.kualitas-mode {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--map-accent);
+  border-radius: var(--map-radius-md);
+  background: var(--map-accent-soft);
+  font-size: var(--map-text-sm);
+}
+
+.kualitas-mode p {
+  margin: 0;
+}
+
+.kualitas-mode button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
+  background: var(--map-surface);
+  color: var(--map-text);
+  font: inherit;
+  font-size: var(--map-text-sm);
+  cursor: pointer;
+}
+
+.kualitas-radio {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+.kualitas-radio .sim-page-centang {
+  min-height: 44px;
+}
+
+.kualitas-dua-kolom {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.kualitas-hasil {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--map-border);
+}
+
+.kualitas-pemutar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.kualitas-pemutar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
+  background: var(--map-surface);
+  color: var(--map-text);
+  font: inherit;
+  font-size: var(--map-text-sm);
+  cursor: pointer;
+}
+
+.kualitas-pemutar input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  accent-color: var(--map-accent-strong);
+}
+
+.kualitas-daftar {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.kualitas-daftar button {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
+  background: var(--map-surface);
+  color: var(--map-text);
+  font: inherit;
+  font-size: var(--map-text-sm);
+  text-align: left;
+  cursor: pointer;
+}

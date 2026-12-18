@@ -161,6 +161,7 @@ import {
 } from './skenarioSimulasi'
 import { PanelSimulasi24Jam } from './PanelSimulasi24Jam'
 import {
+  POLA_DESA_PAGI_SORE,
   buatInp24Jam,
   hasilPadaIndeks,
   labelJam,
@@ -168,6 +169,14 @@ import {
   type HasilDeretWaktu,
   type Opsi24Jam,
 } from './simulasi24Jam'
+import { PanelKualitasAir, type HasilKualitasJalan } from './PanelKualitasAir'
+import {
+  buatInpKualitas,
+  nilaiKualitasPadaIndeks,
+  validasiOpsiKualitas,
+  warnaKualitas,
+  type OpsiKualitas,
+} from './kualitasAir'
 import type { HasilSimulasi } from './epanetRun'
 import type { JenisNode, ModelImpor } from './simulasi'
 import {
@@ -337,6 +346,13 @@ export function SimulasiPage() {
   const [modeSkenario, setModeSkenario] = useState(false)
   const [berjalanSkenario, setBerjalanSkenario] = useState(false)
   const [hasil24, setHasil24] = useState<Hasil24Jalan | null>(null)
+  /** Pola demand per jam panel 24 jam; panel kualitas air memakai pola yang sama. */
+  const [pola24, setPola24] = useState<(number | null)[]>([...POLA_DESA_PAGI_SORE])
+  const [hasilKualitas, setHasilKualitas] = useState<HasilKualitasJalan | null>(null)
+  /** Mode kualitas: warna node menunjukkan umur air atau sisa klorin. */
+  const [modeKualitas, setModeKualitas] = useState(false)
+  const [berjalanKualitas, setBerjalanKualitas] = useState(false)
+  const [indeksWaktuKualitas, setIndeksWaktuKualitas] = useState(0)
   /** Mode 24 jam: peta diwarnai hasil pada titik waktu terpilih. */
   const [mode24, setMode24] = useState(false)
   const [berjalan24, setBerjalan24] = useState(false)
@@ -489,17 +505,29 @@ export function SimulasiPage() {
   const labelWaktuPeta = mode24Aktif
     ? labelJam(hasil24.hasil.jamList[Math.min(indeksWaktu24, hasil24.hasil.jamList.length - 1)] ?? 0)
     : null
-  // Warna peta: hasil 24 jam pada titik waktu terpilih selama mode
-  // 24 jam aktif, hasil skenario selama mode skenario aktif, selain
-  // itu hasil dasar. Tabel hasil, profil, dan rekomendasi selalu
-  // memakai hasil dasar.
-  const hasilPeta: HasilSimulasi | null = hasil24PadaWaktu
-    ? hasil24PadaWaktu
-    : modeSkenarioAktif
-      ? hasilSkenario.hasil
-      : hasil && !hasilBasi
-        ? hasil.hasil
-        : null
+  const kualitasBasi = hasilKualitas !== null && hasilKualitas.sidikModel !== sidikModel
+  const modeKualitasAktif = modeKualitas && hasilKualitas !== null && !kualitasBasi
+  const nilaiKualitasPeta = useMemo(
+    () =>
+      modeKualitasAktif
+        ? nilaiKualitasPadaIndeks(hasilKualitas.hasil, indeksWaktuKualitas)
+        : null,
+    [modeKualitasAktif, hasilKualitas, indeksWaktuKualitas],
+  )
+  // Warna peta: mode kualitas mewarnai node menurut umur/klorin
+  // (hasilPeta null, link kembali ke warna bawaan); selain itu hasil
+  // 24 jam pada titik waktu terpilih selama mode 24 jam aktif, hasil
+  // skenario selama mode skenario aktif, atau hasil dasar. Tabel
+  // hasil, profil, dan rekomendasi selalu memakai hasil dasar.
+  const hasilPeta: HasilSimulasi | null = modeKualitasAktif
+    ? null
+    : hasil24PadaWaktu
+      ? hasil24PadaWaktu
+      : modeSkenarioAktif
+        ? hasilSkenario.hasil
+        : hasil && !hasilBasi
+          ? hasil.hasil
+          : null
   const tampilanHasilSkenario: TampilanHasilSkenario | null = useMemo(() => {
     if (!hasilSkenario) return null
     const ringkasanDasar = analisis
@@ -642,6 +670,9 @@ export function SimulasiPage() {
       setHasil24(null)
       setMode24(false)
       setIndeksWaktu24(0)
+      setHasilKualitas(null)
+      setModeKualitas(false)
+      setIndeksWaktuKualitas(0)
       setRekomendasi(null)
       setUmpanBalik(null)
       setTitikSrUnit(null)
@@ -1327,7 +1358,13 @@ export function SimulasiPage() {
       const terpilih = pilihan?.kind === 'node' && pilihan.id === node.id
       const dalamProfil = nodeProfil.has(node.id)
       const disorot = sorotProfil?.kind === 'node' && sorotProfil.id === node.id
-      const warna = hasilNode ? warnaTekanan(hasilNode.tekananM) : undefined
+      const nilaiKualitas = nilaiKualitasPeta?.get(node.id)
+      const warna =
+        nilaiKualitasPeta && hasilKualitas
+          ? warnaKualitas(hasilKualitas.mode, nilaiKualitas ?? null)
+          : hasilNode
+            ? warnaTekanan(hasilNode.tekananM)
+            : undefined
       const marker = L.marker([node.lat, node.lng], {
         draggable: alat === 'pilih' && !modeProfil,
         bubblingMouseEvents: false,
@@ -1339,9 +1376,12 @@ export function SimulasiPage() {
           iconAnchor: [17, 11],
         }),
       })
-      const labelHasil = hasilNode
-        ? `<br/>${modeSkenarioAktif ? 'Skenario: ' : ''}Tekanan ${fmt(hasilNode.tekananM, 1)} m`
-        : ''
+      const labelHasil =
+        nilaiKualitasPeta && hasilKualitas
+          ? `<br/>${hasilKualitas.mode === 'umur' ? `Umur air ${fmt(nilaiKualitas, 1)} jam` : `Sisa klorin ${fmt(nilaiKualitas)} mg/L`}`
+          : hasilNode
+            ? `<br/>${modeSkenarioAktif ? 'Skenario: ' : ''}Tekanan ${fmt(hasilNode.tekananM, 1)} m`
+            : ''
       marker.bindTooltip(`<strong>${node.id}</strong>${node.nama ? ` · ${esc(node.nama)}` : ''} · ${LABEL_NODE[node.jenis]}${labelHasil}`, {
         direction: 'top',
         offset: [0, -12],
@@ -1365,7 +1405,7 @@ export function SimulasiPage() {
       const batas = L.latLngBounds(model.nodes.map((n) => [n.lat, n.lng] as [number, number]))
       map.fitBounds(batas.pad(0.15), { maxZoom: 17 })
     }
-  }, [model, pilihan, titikBelok, draf, hasilPeta, modeSkenarioAktif, labelWaktuPeta, alat, ubah, deteksiOtomatis, deteksiElevasiNode, profil, sorotProfil, modeProfil])
+  }, [model, pilihan, titikBelok, draf, hasilPeta, modeSkenarioAktif, labelWaktuPeta, alat, ubah, deteksiOtomatis, deteksiElevasiNode, profil, sorotProfil, modeProfil, nilaiKualitasPeta, hasilKualitas])
 
   // Pintasan keyboard: undo/redo, hapus pilihan, batalkan draf.
   useEffect(() => {
@@ -1786,6 +1826,7 @@ export function SimulasiPage() {
       setHasilSkenario({ judul: judulSkenario, keterangan, hasil: h, modelSalinan: salinan, sidikModel })
       setModeSkenario(true)
       setMode24(false)
+      setModeKualitas(false)
       setPanelBuka(true)
       setPesan(
         `Skenario selesai: ${judulSkenario}. Peta kini diwarnai hasil skenario; hasil dasar dan rekomendasi tidak berubah. Keluar mode skenario di panel Skenario untuk kembali ke tampilan dasar.`,
@@ -1834,6 +1875,7 @@ export function SimulasiPage() {
       setIndeksWaktu24(0)
       setMode24(true)
       setModeSkenario(false)
+      setModeKualitas(false)
       setPanelBuka(true)
       setPesan(
         `Simulasi 24 jam selesai: ${h.jamList.length} titik waktu terbaca. Peta kini diwarnai hasil pada ${labelJam(h.jamList[0] ?? 0)}; gerakkan pemutar waktu di panel Simulasi 24 jam untuk melihat jam lain. Hasil dasar dan rekomendasi tidak berubah.`,
@@ -1844,6 +1886,57 @@ export function SimulasiPage() {
       )
     } finally {
       setBerjalan24(false)
+    }
+  }
+
+  /**
+   * Jalankan simulasi kualitas air (umur air atau sisa klorin) dari
+   * .inp turunan model dengan pola demand panel 24 jam. Model asli dan
+   * hasil lain tidak berubah; hasil disimpan terpisah, mode kualitas
+   * diaktifkan, dan pemutar waktu dibuka pada titik waktu terakhir.
+   */
+  async function jalankanKualitas(opsi: OpsiKualitas) {
+    if (validasi.kesalahan.length > 0) {
+      setGalat(`Model belum bisa disimulasikan: ${validasi.kesalahan[0]}`)
+      setPanelBuka(true)
+      return
+    }
+    const kesalahanOpsi = validasiOpsiKualitas(model, opsi)
+    const inp =
+      kesalahanOpsi.length === 0
+        ? buatInpKualitas(
+            model,
+            `${judul} — ${opsi.mode === 'umur' ? 'umur air' : 'sisa klorin'}`,
+            opsi,
+          )
+        : null
+    if (!inp) {
+      setGalat(`Simulasi kualitas tidak bisa disusun: ${kesalahanOpsi[0] ?? 'opsi tidak sah.'}`)
+      return
+    }
+    setBerjalanKualitas(true)
+    setGalat(null)
+    try {
+      const { jalankanEpanetKualitas } = await import('./epanetRun')
+      const h = await jalankanEpanetKualitas(
+        inp,
+        model.nodes.map((n) => n.id),
+      )
+      setHasilKualitas({ hasil: h, mode: opsi.mode, sidikModel })
+      setIndeksWaktuKualitas(Math.max(h.jamList.length - 1, 0))
+      setModeKualitas(true)
+      setMode24(false)
+      setModeSkenario(false)
+      setPanelBuka(true)
+      setPesan(
+        `Simulasi ${opsi.mode === 'umur' ? 'umur air' : 'sisa klorin'} selesai: ${h.jamList.length} titik waktu terbaca. Warna node kini menunjukkan hasil pada ${labelJam(h.jamList[h.jamList.length - 1] ?? 0)}; gerakkan pemutar waktu di panel Kualitas air untuk melihat waktu lain. Hasil dasar dan rekomendasi tidak berubah.`,
+      )
+    } catch (e) {
+      setGalat(
+        `Simulasi kualitas gagal dijalankan: ${e instanceof Error ? e.message : String(e)}. Periksa sumber air, demand, dan hubungan jaringan; tangki kosong atau penuh tanpa kontrol dapat membuat hidrolik tidak seimbang. Model asli dan hasil dasar tidak berubah.`,
+      )
+    } finally {
+      setBerjalanKualitas(false)
     }
   }
 
@@ -2518,12 +2611,17 @@ export function SimulasiPage() {
               setModeSkenario(false)
               setPesan('Keluar mode skenario: warna peta kembali ke hasil dasar.')
             }}
-            onTampilkanMode={() => setModeSkenario(true)}
+            onTampilkanMode={() => {
+              setModeSkenario(true)
+              setModeKualitas(false)
+            }}
             onFokusNode={(id) => fokusElemen({ kind: 'node', id })}
           />
 
           <PanelSimulasi24Jam
             model={model}
+            pola={pola24}
+            onPola={setPola24}
             hasil={hasil24?.hasil ?? null}
             hasilBasi={hasil24Basi}
             modeAktif={mode24Aktif}
@@ -2538,7 +2636,30 @@ export function SimulasiPage() {
             onTampilkanMode={() => {
               setMode24(true)
               setModeSkenario(false)
+              setModeKualitas(false)
             }}
+          />
+
+          <PanelKualitasAir
+            model={model}
+            pola24={pola24}
+            hasil={hasilKualitas}
+            hasilBasi={kualitasBasi}
+            modeAktif={modeKualitasAktif}
+            indeksWaktu={indeksWaktuKualitas}
+            onIndeksWaktu={setIndeksWaktuKualitas}
+            berjalan={berjalan || berjalanSkenario || berjalan24 || berjalanKualitas}
+            onJalankan={(opsi) => void jalankanKualitas(opsi)}
+            onKeluarMode={() => {
+              setModeKualitas(false)
+              setPesan('Keluar mode kualitas: warna peta kembali ke hasil dasar.')
+            }}
+            onTampilkanMode={() => {
+              setModeKualitas(true)
+              setMode24(false)
+              setModeSkenario(false)
+            }}
+            onFokusNode={(id) => fokusElemen({ kind: 'node', id })}
           />
 
           <PanelAlokasiTopologi
