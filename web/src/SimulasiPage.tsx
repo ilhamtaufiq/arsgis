@@ -140,6 +140,15 @@ import {
   perbandinganSkenario,
   ringkasSkenario,
 } from './skenarioSimulasi'
+import { PanelSimulasi24Jam } from './PanelSimulasi24Jam'
+import {
+  buatInp24Jam,
+  hasilPadaIndeks,
+  labelJam,
+  validasiOpsi24Jam,
+  type HasilDeretWaktu,
+  type Opsi24Jam,
+} from './simulasi24Jam'
 import type { HasilSimulasi } from './epanetRun'
 import type { JenisNode } from './simulasi'
 import './map-tokens.css'
@@ -246,6 +255,17 @@ type HasilJalan = {
  * salinan model. Terpisah dari hasil dasar: tidak menimpa hasil dasar
  * maupun rekomendasi, dan model asli tidak berubah.
  */
+/**
+ * Hasil simulasi 24 jam (extended period) pada .inp turunan model.
+ * Terpisah dari hasil dasar dan skenario: tidak menimpa keduanya, dan
+ * model asli tidak berubah.
+ */
+type Hasil24Jalan = {
+  hasil: HasilDeretWaktu
+  /** Sidik model asli saat dijalankan; beda = hasil 24 jam basi. */
+  sidikModel: string
+}
+
 type HasilSkenarioJalan = {
   judul: string
   keterangan: string
@@ -277,6 +297,11 @@ export function SimulasiPage() {
   /** Mode skenario: peta diwarnai hasil skenario; keluar mode kembali ke hasil dasar. */
   const [modeSkenario, setModeSkenario] = useState(false)
   const [berjalanSkenario, setBerjalanSkenario] = useState(false)
+  const [hasil24, setHasil24] = useState<Hasil24Jalan | null>(null)
+  /** Mode 24 jam: peta diwarnai hasil pada titik waktu terpilih. */
+  const [mode24, setMode24] = useState(false)
+  const [berjalan24, setBerjalan24] = useState(false)
+  const [indeksWaktu24, setIndeksWaktu24] = useState(0)
   /** Profil memanjang: node awal/akhir terpilih, mode klik di peta, sorotan dari grafik. */
   const [profilAwal, setProfilAwal] = useState<string | null>(null)
   const [profilAkhir, setProfilAkhir] = useState<string | null>(null)
@@ -387,14 +412,26 @@ export function SimulasiPage() {
   )
   const skenarioBasi = hasilSkenario !== null && hasilSkenario.sidikModel !== sidikModel
   const modeSkenarioAktif = modeSkenario && hasilSkenario !== null && !skenarioBasi
-  // Warna peta: hasil skenario selama mode skenario aktif dan segar,
-  // selain itu hasil dasar. Tabel hasil, profil, dan rekomendasi selalu
+  const hasil24Basi = hasil24 !== null && hasil24.sidikModel !== sidikModel
+  const mode24Aktif = mode24 && hasil24 !== null && !hasil24Basi
+  const hasil24PadaWaktu = useMemo(
+    () => (mode24Aktif ? hasilPadaIndeks(hasil24.hasil, indeksWaktu24) : null),
+    [mode24Aktif, hasil24, indeksWaktu24],
+  )
+  const labelWaktuPeta = mode24Aktif
+    ? labelJam(hasil24.hasil.jamList[Math.min(indeksWaktu24, hasil24.hasil.jamList.length - 1)] ?? 0)
+    : null
+  // Warna peta: hasil 24 jam pada titik waktu terpilih selama mode
+  // 24 jam aktif, hasil skenario selama mode skenario aktif, selain
+  // itu hasil dasar. Tabel hasil, profil, dan rekomendasi selalu
   // memakai hasil dasar.
-  const hasilPeta: HasilSimulasi | null = modeSkenarioAktif
-    ? hasilSkenario.hasil
-    : hasil && !hasilBasi
-      ? hasil.hasil
-      : null
+  const hasilPeta: HasilSimulasi | null = hasil24PadaWaktu
+    ? hasil24PadaWaktu
+    : modeSkenarioAktif
+      ? hasilSkenario.hasil
+      : hasil && !hasilBasi
+        ? hasil.hasil
+        : null
   const tampilanHasilSkenario: TampilanHasilSkenario | null = useMemo(() => {
     if (!hasilSkenario) return null
     const ringkasanDasar = analisis
@@ -534,6 +571,9 @@ export function SimulasiPage() {
       setHasil(null)
       setHasilSkenario(null)
       setModeSkenario(false)
+      setHasil24(null)
+      setMode24(false)
+      setIndeksWaktu24(0)
       setRekomendasi(null)
       setUmpanBalik(null)
       setGalat(null)
@@ -1098,7 +1138,7 @@ export function SimulasiPage() {
       const batas = L.latLngBounds(model.nodes.map((n) => [n.lat, n.lng] as [number, number]))
       map.fitBounds(batas.pad(0.15), { maxZoom: 17 })
     }
-  }, [model, pilihan, titikBelok, draf, hasilPeta, modeSkenarioAktif, alat, ubah, deteksiOtomatis, deteksiElevasiNode, profil, sorotProfil, modeProfil])
+  }, [model, pilihan, titikBelok, draf, hasilPeta, modeSkenarioAktif, labelWaktuPeta, alat, ubah, deteksiOtomatis, deteksiElevasiNode, profil, sorotProfil, modeProfil])
 
   // Pintasan keyboard: undo/redo, hapus pilihan, batalkan draf.
   useEffect(() => {
@@ -1407,6 +1447,7 @@ export function SimulasiPage() {
       )
       setHasilSkenario({ judul: judulSkenario, keterangan, hasil: h, modelSalinan: salinan, sidikModel })
       setModeSkenario(true)
+      setMode24(false)
       setPanelBuka(true)
       setPesan(
         `Skenario selesai: ${judulSkenario}. Peta kini diwarnai hasil skenario; hasil dasar dan rekomendasi tidak berubah. Keluar mode skenario di panel Skenario untuk kembali ke tampilan dasar.`,
@@ -1417,6 +1458,54 @@ export function SimulasiPage() {
       )
     } finally {
       setBerjalanSkenario(false)
+    }
+  }
+
+  /**
+   * Jalankan simulasi 24 jam (extended period) dari .inp turunan model
+   * dengan pola demand per jam dan kontrol pompa pilihan pengguna.
+   * Model asli, hasil dasar, skenario, dan rekomendasi tidak berubah;
+   * hasil deret waktu disimpan terpisah dan mode 24 jam diaktifkan
+   * supaya peta diwarnai hasil pada titik waktu terpilih.
+   */
+  async function jalankan24Jam(opsi: Opsi24Jam) {
+    if (validasi.kesalahan.length > 0) {
+      setGalat(`Model belum bisa disimulasikan: ${validasi.kesalahan[0]}`)
+      setPanelBuka(true)
+      return
+    }
+    const kesalahanOpsi = validasiOpsi24Jam(model, opsi)
+    const inp = kesalahanOpsi.length === 0 ? buatInp24Jam(model, `${judul} — simulasi 24 jam`, opsi) : null
+    if (!inp) {
+      setGalat(
+        `Simulasi 24 jam tidak bisa disusun: ${kesalahanOpsi[0] ?? 'opsi tidak sah.'}`,
+      )
+      return
+    }
+    setBerjalan24(true)
+    setGalat(null)
+    try {
+      const { jalankanEpanet24Jam } = await import('./epanetRun')
+      const h = await jalankanEpanet24Jam(
+        inp,
+        model.nodes.map((n) => n.id),
+        model.links.map((l) => l.id),
+        model.nodes.filter((n) => n.jenis === 'tank').map((n) => n.id),
+      )
+      setHasil24({ hasil: h, sidikModel })
+      setIndeksWaktu24(0)
+      setMode24(true)
+      setModeSkenario(false)
+      setPanelBuka(true)
+      setPesan(
+        `Simulasi 24 jam selesai: ${h.jamList.length} titik waktu terbaca. Peta kini diwarnai hasil pada ${labelJam(h.jamList[0] ?? 0)}; gerakkan pemutar waktu di panel Simulasi 24 jam untuk melihat jam lain. Hasil dasar dan rekomendasi tidak berubah.`,
+      )
+    } catch (e) {
+      setGalat(
+        `Simulasi 24 jam gagal dijalankan: ${e instanceof Error ? e.message : String(e)}. Bila tangki kosong atau penuh tanpa kontrol pompa, EPANET dapat menolak jaringan yang tidak seimbang; coba aktifkan kontrol pompa atau periksa level tangki. Model asli dan hasil dasar tidak berubah.`,
+      )
+    } finally {
+      setBerjalan24(false)
     }
   }
 
@@ -1968,6 +2057,25 @@ export function SimulasiPage() {
             }}
             onTampilkanMode={() => setModeSkenario(true)}
             onFokusNode={(id) => fokusElemen({ kind: 'node', id })}
+          />
+
+          <PanelSimulasi24Jam
+            model={model}
+            hasil={hasil24?.hasil ?? null}
+            hasilBasi={hasil24Basi}
+            modeAktif={mode24Aktif}
+            indeksWaktu={indeksWaktu24}
+            onIndeksWaktu={setIndeksWaktu24}
+            berjalan={berjalan || berjalanSkenario || berjalan24}
+            onJalankan={(opsi) => void jalankan24Jam(opsi)}
+            onKeluarMode={() => {
+              setMode24(false)
+              setPesan('Keluar mode 24 jam: warna peta kembali ke hasil dasar.')
+            }}
+            onTampilkanMode={() => {
+              setMode24(true)
+              setModeSkenario(false)
+            }}
           />
 
           {hasil && ringkasanHasil && (
