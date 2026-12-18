@@ -13,6 +13,9 @@ import {
   analisisRekomendasi,
   buatVarian,
   diameterNaikMm,
+  elemenBerubahRekomendasi,
+  keadaanUmpanBalik,
+  perbandinganTerapkan,
   diameterTurunMm,
   gradienHeadlossMPerKm,
   hampirBerhasil,
@@ -329,5 +332,84 @@ describe('hasil uji gagal yang ramah', () => {
       hasil({ J1: 20, J2: 20 }, { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
     )
     expect(langkahManual(bersih).langkah).toEqual([])
+  })
+})
+
+describe('umpan balik setelah rekomendasi diterapkan', () => {
+  it('elemen berubah: pipa diameter, head reservoir, dan katup PRV baru paling depan', () => {
+    const naikDiameter: ModelEditor = {
+      ...modelDasar,
+      links: modelDasar.links.map((l) => (l.id === 'P1' ? { ...l, diameterMm: 63 } : l)),
+    }
+    expect(elemenBerubahRekomendasi(modelDasar, naikDiameter)).toEqual([
+      { kind: 'link', id: 'P1', baru: false },
+    ])
+
+    const naikHead: ModelEditor = {
+      ...modelDasar,
+      nodes: modelDasar.nodes.map((n) => (n.id === 'R1' ? { ...n, headM: 40 } : n)),
+    }
+    expect(elemenBerubahRekomendasi(modelDasar, naikHead)).toEqual([
+      { kind: 'node', id: 'R1', baru: false },
+    ])
+
+    const prv = sisipPrv(modelDasar, 'P1', 60)
+    expect(prv).not.toBeNull()
+    const elemenPrv = elemenBerubahRekomendasi(modelDasar, prv!)
+    // Katup baru dipilih lebih dulu; pipa asal yang dibelah tidak ikut.
+    expect(elemenPrv[0].kind).toBe('link')
+    expect(prv!.links.find((l) => l.id === elemenPrv[0].id)?.jenis).toBe('katup')
+    expect(elemenPrv[0].baru).toBe(true)
+    expect(elemenPrv.map((e) => e.id)).not.toContain('P1')
+
+    expect(elemenBerubahRekomendasi(modelDasar, modelDasar)).toEqual([])
+  })
+
+  it('keadaan banner mengikuti sidik model: menunggu, selesai, berubah lagi, dibatalkan', () => {
+    const dasar = { sidikSebelum: 'awal', sidikSesudah: 'varian', sidikSaatSimulasi: null }
+    expect(keadaanUmpanBalik({ ...dasar, sidikSekarang: 'varian' })).toBe('menungguSimulasi')
+    expect(
+      keadaanUmpanBalik({ ...dasar, sidikSekarang: 'varian', sidikSaatSimulasi: 'varian' }),
+    ).toBe('selesai')
+    expect(keadaanUmpanBalik({ ...dasar, sidikSekarang: 'awal' })).toBe('dibatalkan')
+    expect(keadaanUmpanBalik({ ...dasar, sidikSekarang: 'edit-manual' })).toBe('berubahLagi')
+    expect(
+      keadaanUmpanBalik({ ...dasar, sidikSekarang: 'edit-manual', sidikSaatSimulasi: 'edit-manual' }),
+    ).toBe('berubahLagiSelesai')
+    // Selesai lalu diedit manual: perbandingan janji tidak lagi ditampilkan.
+    expect(
+      keadaanUmpanBalik({ ...dasar, sidikSekarang: 'edit-manual', sidikSaatSimulasi: 'varian' }),
+    ).toBe('berubahLagi')
+    // Urungkan lalu Ulangi sesudah simulasi ulang: kembali selesai.
+    expect(
+      keadaanUmpanBalik({ ...dasar, sidikSekarang: 'varian', sidikSaatSimulasi: 'varian' }),
+    ).toBe('selesai')
+  })
+
+  it('perbandingan sebelum, janji, dan hasil nyata dari analisis existing', () => {
+    const sebelum = analisisRekomendasi(
+      modelDasar,
+      hasil({ J1: 1.2, J2: 51.7 }, { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
+    )
+    const janji = analisisRekomendasi(
+      modelDasar,
+      hasil({ J1: 6, J2: 51.7 }, { P1: { debitLps: 1, kecepatanMps: 0.5 }, P2: { debitLps: 1, kecepatanMps: 0.5 } }),
+    )
+    const belum = perbandinganTerapkan(sebelum, janji, null)
+    expect(belum.sesuaiJanji).toBe(false)
+    expect(belum.baris[0]).toMatchObject({ label: 'Tekanan terendah', sebelum: 1.2, janji: 6, nyata: null })
+
+    const sesuai = perbandinganTerapkan(sebelum, janji, janji)
+    expect(sesuai.sesuaiJanji).toBe(true)
+    expect(sesuai.baris.map((b) => b.label)).toEqual([
+      'Tekanan terendah',
+      'Tekanan tertinggi',
+      'Temuan kritis',
+      'Total temuan',
+      'Skor pelanggaran',
+    ])
+
+    const berbeda = perbandinganTerapkan(sebelum, janji, sebelum)
+    expect(berbeda.sesuaiJanji).toBe(false)
   })
 })

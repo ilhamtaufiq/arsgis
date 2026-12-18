@@ -106,12 +106,16 @@ import {
   AMBANG_DEFAULT,
   analisisRekomendasi,
   buatVarian,
+  elemenBerubahRekomendasi,
   hampirBerhasil,
+  keadaanUmpanBalik,
   langkahManual,
   nilaiVarian,
+  perbandinganTerapkan,
   ringkasHasilUji,
   type AmbangRekomendasi,
   type AnalisisRekomendasi,
+  type ElemenBerubahRekomendasi,
   type HasilUjiVarian,
   type RekomendasiTeruji,
   type RingkasanUji,
@@ -196,6 +200,21 @@ function fmt(n: number | null | undefined, desimal = 2): string {
   return n.toFixed(desimal).replace('.', ',')
 }
 
+/** Umpan balik menetap sesudah rekomendasi diterapkan ke model. */
+type UmpanBalikTerapkan = {
+  judul: string
+  tindakan: string[]
+  elemen: ElemenBerubahRekomendasi[]
+  sidikSebelum: string
+  sidikSesudah: string
+  /** Ambang saat varian diuji; perbandingan memakai ambang yang sama. */
+  ambang: AmbangRekomendasi
+  analisisSebelum: AnalisisRekomendasi
+  analisisJanji: AnalisisRekomendasi
+  analisisNyata: AnalisisRekomendasi | null
+  sidikSaatSimulasi: string | null
+}
+
 type HasilJalan = {
   hasil: HasilSimulasi
   csv: string
@@ -227,6 +246,7 @@ export function SimulasiPage() {
     rincian: HasilUjiVarian[]
     ringkasan: RingkasanUji
   } | null>(null)
+  const [umpanBalik, setUmpanBalik] = useState<UmpanBalikTerapkan | null>(null)
   const [ujiProgres, setUjiProgres] = useState<{ selesai: number; total: number; judul: string } | null>(null)
   const batalUjiRef = useRef(false)
   const [dialog, setDialog] = useState<Dialog>(null)
@@ -421,6 +441,7 @@ export function SimulasiPage() {
       setDraf(null)
       setHasil(null)
       setRekomendasi(null)
+      setUmpanBalik(null)
       setGalat(null)
       setCatatan(catatanBaru)
       // Catatan pemuatan (termasuk peringatan presisi koordinat impor)
@@ -1162,6 +1183,13 @@ export function SimulasiPage() {
           })),
         ),
       })
+      if (umpanBalik) {
+        setUmpanBalik({
+          ...umpanBalik,
+          analisisNyata: analisisRekomendasi(model, h, umpanBalik.ambang),
+          sidikSaatSimulasi: sidikModel,
+        })
+      }
       setPanelBuka(true)
       setPesan('Simulasi selesai. Node diwarnai menurut tekanan, link menurut kecepatan.')
     } catch (e) {
@@ -1246,9 +1274,49 @@ export function SimulasiPage() {
   }
 
   function terapkanRekomendasi(r: RekomendasiTeruji) {
+    if (!analisis) return
+    const elemen = elemenBerubahRekomendasi(model, r.varian.model)
     ubah({ tipe: 'terapkanModel', model: r.varian.model })
-    setPilihan(null)
     setRekomendasi(null)
+    setUmpanBalik({
+      judul: r.varian.judul,
+      tindakan: r.varian.tindakan,
+      elemen,
+      sidikSebelum: sidikModel,
+      sidikSesudah: JSON.stringify(r.varian.model),
+      ambang,
+      analisisSebelum: analisis,
+      analisisJanji: r.analisis,
+      analisisNyata: null,
+      sidikSaatSimulasi: null,
+    })
+    // Elemen utama yang berubah langsung terpilih dan panelnya terbuka,
+    // supaya perubahan nilai terlihat tanpa pengguna mencarinya lagi.
+    const utama = elemen[0]
+    setTitikBelok(null)
+    setPanelBuka(true)
+    if (utama) {
+      setPilihan({ kind: utama.kind, id: utama.id })
+      const map = mapRef.current
+      if (map) {
+        let titik: [number, number] | null = null
+        if (utama.kind === 'node') {
+          const n = r.varian.model.nodes.find((x) => x.id === utama.id)
+          if (n) titik = [n.lat, n.lng]
+        } else {
+          const l = r.varian.model.links.find((x) => x.id === utama.id)
+          if (l) {
+            const coords = coordsLink(r.varian.model, l)
+            const tengah = coords[Math.floor(coords.length / 2)]
+            if (tengah) titik = [tengah[1], tengah[0]]
+          }
+        }
+        // Geser peta hanya bila elemen di luar layar; zoom tidak diubah.
+        if (titik && !map.getBounds().contains(titik)) map.panTo(titik)
+      }
+    } else {
+      setPilihan(null)
+    }
     setPesan(`Rekomendasi diterapkan: ${r.varian.judul}. Hasil simulasi kini basi; jalankan ulang untuk melihat hasil barunya. Satu langkah Urungkan membatalkannya.`)
   }
 
@@ -1493,6 +1561,18 @@ export function SimulasiPage() {
         </div>
 
         <aside className={`sim-page-panel${panelBuka ? ' buka' : ''}`} aria-label="Panel properti dan hasil">
+          {umpanBalik && (
+            <BannerTerapkan
+              umpanBalik={umpanBalik}
+              sidikSekarang={sidikModel}
+              berjalan={berjalan}
+              bisaUlangi={keadaan.depan.length > 0}
+              onJalankanUlang={() => void jalankan()}
+              onUrungkan={() => ubah({ tipe: 'undo' })}
+              onUlangi={() => ubah({ tipe: 'redo' })}
+              onTutup={() => setUmpanBalik(null)}
+            />
+          )}
           {nodeTerpilih ? (
             <FormNode
               key={nodeTerpilih.id}
@@ -1872,6 +1952,163 @@ const LABEL_KEPARAHAN: Record<Temuan['keparahan'], string> = {
   kritis: 'Kritis',
   peringatan: 'Peringatan',
   info: 'Info',
+}
+
+/**
+ * Banner menetap sesudah rekomendasi diterapkan: tindakan sebelum -> sesudah,
+ * tombol jalankan ulang, dan perbandingan janji varian vs hasil nyata.
+ * Keadaannya diturunkan dari sidik model (lihat keadaanUmpanBalik), jadi
+ * edit manual, Urungkan, dan Ulangi selalu terbaca jujur.
+ */
+function BannerTerapkan({
+  umpanBalik,
+  sidikSekarang,
+  berjalan,
+  bisaUlangi,
+  onJalankanUlang,
+  onUrungkan,
+  onUlangi,
+  onTutup,
+}: {
+  umpanBalik: UmpanBalikTerapkan
+  sidikSekarang: string
+  berjalan: boolean
+  bisaUlangi: boolean
+  onJalankanUlang: () => void
+  onUrungkan: () => void
+  onUlangi: () => void
+  onTutup: () => void
+}) {
+  const keadaan = keadaanUmpanBalik({
+    sidikSekarang,
+    sidikSebelum: umpanBalik.sidikSebelum,
+    sidikSesudah: umpanBalik.sidikSesudah,
+    sidikSaatSimulasi: umpanBalik.sidikSaatSimulasi,
+  })
+  const perbandingan = perbandinganTerapkan(
+    umpanBalik.analisisSebelum,
+    umpanBalik.analisisJanji,
+    umpanBalik.analisisNyata,
+  )
+  const judul =
+    keadaan === 'dibatalkan'
+      ? 'Penerapan rekomendasi dibatalkan'
+      : keadaan === 'selesai'
+        ? 'Rekomendasi diterapkan dan terverifikasi'
+        : keadaan === 'berubahLagiSelesai'
+          ? 'Model berubah lagi sesudah rekomendasi diterapkan'
+          : 'Rekomendasi diterapkan'
+  const utama = umpanBalik.elemen[0]
+  const lainnya = umpanBalik.elemen.slice(1)
+  return (
+    <section className="sim-page-terapkan" aria-label="Umpan balik rekomendasi diterapkan" aria-live="polite">
+      <div className="sim-page-terapkan-kepala">
+        <h2>{judul}</h2>
+        <button type="button" aria-label="Tutup umpan balik rekomendasi" onClick={onTutup}>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <p className="sim-page-terapkan-judul">{umpanBalik.judul}</p>
+      <ul className="sim-page-terapkan-tindakan">
+        {umpanBalik.tindakan.map((t) => (
+          <li key={t}>{t}</li>
+        ))}
+      </ul>
+      {utama && keadaan !== 'dibatalkan' && (
+        <p className="sim-page-muted">
+          {utama.kind === 'link' ? 'Link' : 'Node'} {utama.id} terpilih di peta dan panel propertinya
+          terbuka di bawah banner ini.
+          {lainnya.length > 0 &&
+            ` Elemen lain yang berubah: ${lainnya.map((e) => e.id).join(', ')}.`}
+        </p>
+      )}
+      {keadaan === 'menungguSimulasi' && (
+        <p className="sim-page-muted">
+          Hasil simulasi lama kini basi. Jalankan ulang untuk membuktikan hasil barunya terhadap janji
+          varian ini: tekanan terendah {fmt(perbandingan.baris[0].sebelum, 1)} m menjadi{' '}
+          {fmt(perbandingan.baris[0].janji, 1)} m.
+        </p>
+      )}
+      {keadaan === 'berubahLagi' && (
+        <p className="sim-page-muted">
+          Model sudah diubah lagi sesudah rekomendasi diterapkan, jadi perbandingan janji varian tidak
+          lagi berlaku persis. Jalankan simulasi untuk hasil model sekarang.
+        </p>
+      )}
+      {keadaan === 'dibatalkan' && (
+        <p className="sim-page-muted">
+          Model kembali seperti sebelum rekomendasi diterapkan. Hasil simulasi perlu dijalankan ulang.
+        </p>
+      )}
+      {(keadaan === 'selesai' || keadaan === 'berubahLagiSelesai') && (
+        <>
+          <p className="sim-page-muted">
+            {keadaan === 'selesai'
+              ? perbandingan.sesuaiJanji
+                ? 'Hasil simulasi ulang sesuai janji varian yang diuji.'
+                : 'Hasil simulasi ulang berbeda dari janji varian yang diuji; angka nyatanya di bawah.'
+              : 'Angka sesudah di bawah adalah hasil model sekarang, yang sudah termasuk perubahan manual Anda, bukan janji varian semata.'}
+          </p>
+          <table className="sim-page-terapkan-tabel">
+            <thead>
+              <tr>
+                <th scope="col">Ukuran</th>
+                <th scope="col">Sebelum</th>
+                <th scope="col">Janji varian</th>
+                <th scope="col">Hasil nyata</th>
+              </tr>
+            </thead>
+            <tbody>
+              {perbandingan.baris.map((b) => (
+                <tr key={b.label}>
+                  <th scope="row">{b.label}</th>
+                  <td>
+                    {fmt(b.sebelum, b.desimal)}
+                    {b.satuan ? ` ${b.satuan}` : ''}
+                  </td>
+                  <td>
+                    {fmt(b.janji, b.desimal)}
+                    {b.satuan ? ` ${b.satuan}` : ''}
+                  </td>
+                  <td>
+                    <strong>
+                      {fmt(b.nyata, b.desimal)}
+                      {b.satuan ? ` ${b.satuan}` : ''}
+                    </strong>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      <div className="sim-page-rekomendasi-aksi">
+        {(keadaan === 'menungguSimulasi' || keadaan === 'berubahLagi' || keadaan === 'dibatalkan') && (
+          <button
+            type="button"
+            className="sim-page-terapkan-utama"
+            disabled={berjalan}
+            onClick={onJalankanUlang}
+          >
+            <Play size={15} aria-hidden="true" /> {berjalan ? 'Menjalankan…' : 'Jalankan ulang sekarang'}
+          </button>
+        )}
+        {(keadaan === 'menungguSimulasi' || keadaan === 'selesai') && (
+          <button type="button" onClick={onUrungkan}>
+            <Undo2 size={15} aria-hidden="true" /> Urungkan
+          </button>
+        )}
+        {keadaan === 'dibatalkan' && bisaUlangi && (
+          <button type="button" onClick={onUlangi}>
+            <Redo2 size={15} aria-hidden="true" /> Terapkan lagi
+          </button>
+        )}
+        <button type="button" onClick={onTutup}>
+          Tutup
+        </button>
+      </div>
+    </section>
+  )
 }
 
 function PanelRekomendasi({
