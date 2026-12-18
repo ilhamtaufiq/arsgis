@@ -6,7 +6,14 @@ import {
   bangunLaporanSimulasi,
   type MasukanLaporan,
 } from './laporanPdf'
-import { buatPdfLaporan, bersihkanTeksPdf } from './laporanPdfRender'
+import {
+  buatPdfLaporan,
+  bersihkanTeksPdf,
+  kolomRataKananTabel,
+  labelCaptionGambar,
+  labelCaptionTabel,
+  susunDaftarIsi,
+} from './laporanPdfRender'
 import { AMBANG_DEFAULT, analisisRekomendasi, type RekomendasiTeruji } from './rekomendasi'
 
 function node(id: string, jenis: NodeEditor['jenis'], ubah: Partial<NodeEditor> = {}): NodeEditor {
@@ -147,7 +154,8 @@ describe('bangunLaporanSimulasi', () => {
     expect(rekomendasi?.tabel[0].judul).toContain('Temuan')
     expect(rekomendasi?.tabel[0].baris[0].join(' ')).toContain('P1')
     expect(rekomendasi?.baris.join(' ')).toContain('belum dijalankan')
-    expect(rekomendasi?.baris.join(' ')).toContain('asumsi contoh')
+    expect(rekomendasi?.barisAkhir?.join(' ')).toContain('asumsi contoh')
+    expect(rekomendasi?.tabel[0].lencanaKolom).toBe(0)
   })
 
   it('hasil basi berlabel mencolok dan rekomendasi tidak dimuat', () => {
@@ -220,6 +228,12 @@ describe('bangunLaporanSimulasi', () => {
       }),
     )
     const rekomendasi = laporan.bagian.find((b) => b.id === 'rekomendasi')
+    expect(rekomendasi?.blokJudul).toContain('Rekomendasi teruji (1)')
+    expect(rekomendasi?.blokRekomendasi?.[0].judul).toBe('Naikkan diameter pipa P1')
+    expect(rekomendasi?.blokRekomendasi?.[0].tindakan.join(' ')).toContain('50 mm')
+    expect(rekomendasi?.blokRekomendasi?.[0].perbaikan).toContain('Skor membaik')
+    expect(rekomendasi?.blokRekomendasi?.[0].estimasi).toContain('Rp')
+    expect(rekomendasi?.tabel.find((t) => t.judul?.includes('tidak terbukti'))?.redup).toBe(true)
     const teks = JSON.stringify(rekomendasi)
     expect(teks).toContain('Naikkan diameter pipa P1')
     expect(teks).toContain('Rp')
@@ -349,5 +363,65 @@ describe('lampiran semua profil jalur utama', () => {
     const bytes = new Uint8Array(doc.output('arraybuffer'))
     expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-')
     expect(doc.getNumberOfPages()).toBeGreaterThan(1)
+  })
+})
+
+describe('sampul, KPI, dan penyajian profesional', () => {
+  it('sampul segar memuat keadaan dan angka kunci', () => {
+    const laporan = bangunLaporanSimulasi(masukanDasar())
+    expect(laporan.sampul.keadaan).toBe('segar')
+    expect(laporan.sampul.keadaanLabel).toContain('segar')
+    expect(laporan.sampul.kpi.map((k) => k.label)).toEqual([
+      'Node',
+      'Link',
+      'Tekanan terendah',
+      'Temuan kritis',
+    ])
+    expect(laporan.sampul.kpi[2].nilai).toContain('1,2 m')
+    const hasilBagian = laporan.bagian.find((b) => b.id === 'hasil')
+    expect(hasilBagian?.kpi?.map((k) => k.label)).toEqual([
+      'Tekanan terendah',
+      'Tekanan tertinggi',
+      'Kecepatan tertinggi',
+      'Temuan',
+    ])
+    expect(hasilBagian?.tabel[0].kolomRataKanan).toEqual([false, false, true, true, true])
+  })
+
+  it('sampul basi dan belum simulasi berlabel keadaan yang benar', () => {
+    const basi = bangunLaporanSimulasi(masukanDasar({ hasilBasi: true, analisis: null }))
+    expect(basi.sampul.keadaan).toBe('basi')
+    expect(basi.sampul.keadaanLabel).toBe('HASIL BASI')
+    expect(basi.sampul.kpi[2].keterangan).toContain('hasil basi')
+    const belum = bangunLaporanSimulasi(masukanDasar({ hasil: null, analisis: null }))
+    expect(belum.sampul.keadaan).toBe('belum')
+    expect(belum.sampul.kpi.map((k) => k.label)).toContain('Total panjang pipa')
+  })
+
+  it('daftar isi dan caption bernomor konsisten', () => {
+    const laporan = bangunLaporanSimulasi(masukanDasar())
+    const halaman = laporan.bagian.map((_, i) => i + 3)
+    const entri = susunDaftarIsi(laporan, halaman, 99)
+    expect(entri).toHaveLength(laporan.bagian.length + 1)
+    expect(entri[0]).toEqual({ label: '1. Umpan balik Terapkan terakhir', halaman: 3 })
+    expect(entri[entri.length - 1].label).toContain('Catatan batasan')
+    expect(entri[entri.length - 1].halaman).toBe(99)
+    expect(labelCaptionTabel(3, 'Tabel node')).toBe('Tabel 3. Node')
+    expect(labelCaptionTabel(4, 'Temuan (2)')).toBe('Tabel 4. Temuan (2)')
+    expect(labelCaptionGambar(2, 'Skema jaringan')).toBe('Gambar 2. Skema jaringan')
+    expect(
+      kolomRataKananTabel({ kolom: ['Nama', 'Nilai'], baris: [['a', '1,5'], ['b', '2,5']] }),
+    ).toEqual([false, true])
+  })
+
+  it('metadata PDF terisi identitas arsgis', () => {
+    const doc = buatPdfLaporan(bangunLaporanSimulasi(masukanDasar()))
+    const teksPdf = new TextDecoder('latin1').decode(new Uint8Array(doc.output('arraybuffer')))
+    expect(teksPdf).toContain('Laporan Simulasi EPANET')
+    expect(teksPdf).toContain('/Author (arsgis)')
+    expect(teksPdf).toContain('/Creator (arsgis)')
+    expect(teksPdf).toContain('EPANET')
+    // Sampul + daftar isi + isi: minimal tiga halaman.
+    expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(3)
   })
 })
