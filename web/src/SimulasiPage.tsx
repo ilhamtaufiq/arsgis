@@ -127,6 +127,19 @@ import {
   type KeadaanHasilProfil,
   type PilihanProfil,
 } from './ProfilMemanjang'
+import {
+  PanelSkenario,
+  type PermintaanSkenario,
+  type TampilanHasilSkenario,
+} from './PanelSkenario'
+import {
+  modelGangguanPipa,
+  modelGangguanReservoir,
+  modelSkenarioDemand,
+  nodeTerdampak,
+  perbandinganSkenario,
+  ringkasSkenario,
+} from './skenarioSimulasi'
 import type { HasilSimulasi } from './epanetRun'
 import type { JenisNode } from './simulasi'
 import './map-tokens.css'
@@ -228,6 +241,21 @@ type HasilJalan = {
   sidikModel: string
 }
 
+/**
+ * Hasil skenario (pengali demand / uji gangguan) yang dijalankan pada
+ * salinan model. Terpisah dari hasil dasar: tidak menimpa hasil dasar
+ * maupun rekomendasi, dan model asli tidak berubah.
+ */
+type HasilSkenarioJalan = {
+  judul: string
+  keterangan: string
+  hasil: HasilSimulasi
+  /** Salinan model yang benar-benar dijalankan di EPANET. */
+  modelSalinan: ModelEditor
+  /** Sidik model asli saat skenario dijalankan; beda = hasil skenario basi. */
+  sidikModel: string
+}
+
 export function SimulasiPage() {
   const queryClient = useQueryClient()
   const [keadaan, dispatch] = useReducer(reducerEditor, KEADAAN_AWAL)
@@ -245,6 +273,10 @@ export function SimulasiPage() {
   const [galat, setGalat] = useState<string | null>(null)
   const [berjalan, setBerjalan] = useState(false)
   const [hasil, setHasil] = useState<HasilJalan | null>(null)
+  const [hasilSkenario, setHasilSkenario] = useState<HasilSkenarioJalan | null>(null)
+  /** Mode skenario: peta diwarnai hasil skenario; keluar mode kembali ke hasil dasar. */
+  const [modeSkenario, setModeSkenario] = useState(false)
+  const [berjalanSkenario, setBerjalanSkenario] = useState(false)
   /** Profil memanjang: node awal/akhir terpilih, mode klik di peta, sorotan dari grafik. */
   const [profilAwal, setProfilAwal] = useState<string | null>(null)
   const [profilAkhir, setProfilAkhir] = useState<string | null>(null)
@@ -353,6 +385,44 @@ export function SimulasiPage() {
     () => (hasil && !hasilBasi ? analisisRekomendasi(model, hasil.hasil, ambang) : null),
     [hasil, hasilBasi, model, ambang],
   )
+  const skenarioBasi = hasilSkenario !== null && hasilSkenario.sidikModel !== sidikModel
+  const modeSkenarioAktif = modeSkenario && hasilSkenario !== null && !skenarioBasi
+  // Warna peta: hasil skenario selama mode skenario aktif dan segar,
+  // selain itu hasil dasar. Tabel hasil, profil, dan rekomendasi selalu
+  // memakai hasil dasar.
+  const hasilPeta: HasilSimulasi | null = modeSkenarioAktif
+    ? hasilSkenario.hasil
+    : hasil && !hasilBasi
+      ? hasil.hasil
+      : null
+  const tampilanHasilSkenario: TampilanHasilSkenario | null = useMemo(() => {
+    if (!hasilSkenario) return null
+    const ringkasanDasar = analisis
+      ? {
+          tekananMinM: analisis.ringkasan.tekananMinM,
+          tekananMaksM: analisis.ringkasan.tekananMaksM,
+          kecepatanMaksMps: analisis.ringkasan.kecepatanMaksMps,
+          kritis: analisis.ringkasan.kritis,
+          peringatan: analisis.ringkasan.peringatan,
+          info: analisis.ringkasan.info,
+        }
+      : null
+    return {
+      judul: hasilSkenario.judul,
+      keterangan: hasilSkenario.keterangan,
+      perbandingan: perbandinganSkenario(
+        ringkasanDasar,
+        ringkasSkenario(hasilSkenario.modelSalinan, hasilSkenario.hasil, ambang),
+      ),
+      terdampak: nodeTerdampak(
+        hasilSkenario.modelSalinan,
+        hasil && !hasilBasi ? hasil.hasil : null,
+        hasilSkenario.hasil,
+        ambang,
+      ),
+      ambangTekananMinM: ambang.tekananMinM,
+    }
+  }, [hasilSkenario, analisis, ambang, hasil, hasilBasi])
   const sidikRekomendasi = `${sidikModel}|${JSON.stringify(ambang)}`
   const rekomendasiAktif = rekomendasi && rekomendasi.sidik === sidikRekomendasi ? rekomendasi : null
   // Profil memanjang hanya memakai tekanan dari hasil yang masih segar;
@@ -462,6 +532,8 @@ export function SimulasiPage() {
       setPilihan(null)
       setDraf(null)
       setHasil(null)
+      setHasilSkenario(null)
+      setModeSkenario(false)
       setRekomendasi(null)
       setUmpanBalik(null)
       setGalat(null)
@@ -798,7 +870,7 @@ export function SimulasiPage() {
     for (const link of model.links) {
       const coords = coordsLink(model, link).map(([lng, lat]) => [lat, lng] as [number, number])
       if (coords.length < 2) continue
-      const hasilLink = hasil && !hasilBasi ? hasil.hasil.pipes.get(link.id) : undefined
+      const hasilLink = hasilPeta?.pipes.get(link.id)
       const terpilih = pilihan?.kind === 'link' && pilihan.id === link.id
       const dalamProfil = segmenProfil.has(link.id)
       const disorot = sorotProfil?.kind === 'link' && sorotProfil.id === link.id
@@ -823,7 +895,7 @@ export function SimulasiPage() {
         bubblingMouseEvents: false,
       })
       const labelHasil = hasilLink
-        ? `<br/>Debit ${fmt(hasilLink.debitLps, 3)} L/detik · kecepatan ${fmt(hasilLink.kecepatanMps)} m/detik`
+        ? `<br/>${modeSkenarioAktif ? 'Skenario: ' : ''}Debit ${fmt(hasilLink.debitLps, 3)} L/detik · kecepatan ${fmt(hasilLink.kecepatanMps)} m/detik`
         : ''
       garis.bindTooltip(
         `<strong>${link.id}</strong>${link.nama ? ` · ${esc(link.nama)}` : ''} · ${LABEL_LINK[link.jenis]} ${link.dari} → ${link.ke}${labelHasil}`,
@@ -984,7 +1056,7 @@ export function SimulasiPage() {
     }
 
     for (const node of model.nodes) {
-      const hasilNode = hasil && !hasilBasi ? hasil.hasil.nodes.get(node.id) : undefined
+      const hasilNode = hasilPeta?.nodes.get(node.id)
       const terpilih = pilihan?.kind === 'node' && pilihan.id === node.id
       const dalamProfil = nodeProfil.has(node.id)
       const disorot = sorotProfil?.kind === 'node' && sorotProfil.id === node.id
@@ -1000,7 +1072,9 @@ export function SimulasiPage() {
           iconAnchor: [17, 11],
         }),
       })
-      const labelHasil = hasilNode ? `<br/>Tekanan ${fmt(hasilNode.tekananM, 1)} m` : ''
+      const labelHasil = hasilNode
+        ? `<br/>${modeSkenarioAktif ? 'Skenario: ' : ''}Tekanan ${fmt(hasilNode.tekananM, 1)} m`
+        : ''
       marker.bindTooltip(`<strong>${node.id}</strong>${node.nama ? ` · ${esc(node.nama)}` : ''} · ${LABEL_NODE[node.jenis]}${labelHasil}`, {
         direction: 'top',
         offset: [0, -12],
@@ -1024,7 +1098,7 @@ export function SimulasiPage() {
       const batas = L.latLngBounds(model.nodes.map((n) => [n.lat, n.lng] as [number, number]))
       map.fitBounds(batas.pad(0.15), { maxZoom: 17 })
     }
-  }, [model, pilihan, titikBelok, draf, hasil, hasilBasi, alat, ubah, deteksiOtomatis, deteksiElevasiNode, profil, sorotProfil, modeProfil])
+  }, [model, pilihan, titikBelok, draf, hasilPeta, modeSkenarioAktif, alat, ubah, deteksiOtomatis, deteksiElevasiNode, profil, sorotProfil, modeProfil])
 
   // Pintasan keyboard: undo/redo, hapus pilihan, batalkan draf.
   useEffect(() => {
@@ -1266,6 +1340,83 @@ export function SimulasiPage() {
       )
     } finally {
       setBerjalan(false)
+    }
+  }
+
+
+  /**
+   * Jalankan skenario pada salinan model: pengali demand atau uji
+   * gangguan. Model asli, hasil dasar, dan rekomendasi tidak berubah;
+   * hasil skenario disimpan terpisah dan mode skenario diaktifkan
+   * supaya peta diwarnai hasil skenario sampai pengguna keluar mode.
+   */
+  async function jalankanSkenario(permintaan: PermintaanSkenario) {
+    if (validasi.kesalahan.length > 0) {
+      setGalat(`Model belum bisa disimulasikan: ${validasi.kesalahan[0]}`)
+      setPanelBuka(true)
+      return
+    }
+    let salinan: ModelEditor | null = null
+    let judulSkenario = ''
+    let keterangan = ''
+    if (permintaan.jenis === 'demand') {
+      salinan = modelSkenarioDemand(model, permintaan.pengali)
+      const label = { 'rata-rata': 'Rata-rata', 'jam-puncak': 'Jam puncak', pertumbuhan: 'Proyeksi pertumbuhan' }[
+        permintaan.preset
+      ]
+      judulSkenario = `${label} ×${fmt(permintaan.pengali, 3)}`
+      keterangan = `Demand tiap junction pada salinan dikali ${fmt(permintaan.pengali, 3)}: demand total ${fmt(demandTotal, 3)} menjadi ${fmt(demandTotal * permintaan.pengali, 3)} L/detik. Demand model asli tidak berubah.`
+    } else if (permintaan.jenis === 'gangguan-pipa') {
+      const gangguan = modelGangguanPipa(model, permintaan.linkId)
+      if (!gangguan) {
+        setGalat(`Pipa ${permintaan.linkId} tidak bisa ditutup untuk uji gangguan (tidak ada, bukan pipa, atau sudah tutup).`)
+        return
+      }
+      salinan = gangguan.model
+      judulSkenario = `Pipa ${permintaan.linkId} ditutup`
+      keterangan = `Pipa ${permintaan.linkId} berstatus tutup pada salinan; demand sama dengan model asli. Model asli tidak berubah.`
+    } else {
+      const gangguan = modelGangguanReservoir(model, permintaan.reservoirId)
+      if (!gangguan) {
+        setGalat(
+          `Reservoir ${permintaan.reservoirId} tidak bisa dimatikan untuk uji gangguan (bukan reservoir atau tidak ada link terbuka yang terhubung ke reservoir itu).`,
+        )
+        return
+      }
+      salinan = gangguan.model
+      judulSkenario = `Reservoir ${permintaan.reservoirId} dimatikan`
+      const bagian: string[] = []
+      if (gangguan.linkDitutup.length > 0) bagian.push(`pipa ditutup: ${gangguan.linkDitutup.join(', ')}`)
+      if (gangguan.linkDikeluarkan.length > 0) {
+        bagian.push(`pompa/katup dikeluarkan dari salinan: ${gangguan.linkDikeluarkan.join(', ')}`)
+      }
+      keterangan = `Reservoir ${permintaan.reservoirId} dimatikan dengan menutup link yang terhubung langsung ke reservoir itu pada salinan (${bagian.join('; ')}). Demand sama dengan model asli dan model asli tidak berubah.`
+    }
+    if (!salinan) {
+      setGalat('Skenario tidak bisa disusun dari masukan tersebut. Periksa pengali atau pilihan gangguannya.')
+      return
+    }
+    setBerjalanSkenario(true)
+    setGalat(null)
+    try {
+      const { jalankanEpanet } = await import('./epanetRun')
+      const h = await jalankanEpanet(
+        buatInpEditor(salinan, `${judul} — skenario ${judulSkenario}`),
+        salinan.nodes.map((n) => n.id),
+        salinan.links.map((l) => l.id),
+      )
+      setHasilSkenario({ judul: judulSkenario, keterangan, hasil: h, modelSalinan: salinan, sidikModel })
+      setModeSkenario(true)
+      setPanelBuka(true)
+      setPesan(
+        `Skenario selesai: ${judulSkenario}. Peta kini diwarnai hasil skenario; hasil dasar dan rekomendasi tidak berubah. Keluar mode skenario di panel Skenario untuk kembali ke tampilan dasar.`,
+      )
+    } catch (e) {
+      setGalat(
+        `Skenario gagal dijalankan: ${e instanceof Error ? e.message : String(e)}. Bila gangguan memutus junction dari semua sumber, EPANET dapat menolak jaringan yang terputus; itu sendiri tanda daerah tersebut kehilangan pasokan pada gangguan ini. Model asli dan hasil dasar tidak berubah.`,
+      )
+    } finally {
+      setBerjalanSkenario(false)
     }
   }
 
@@ -1802,6 +1953,23 @@ export function SimulasiPage() {
             namaBerkas={namaBerkas}
           />
 
+          <PanelSkenario
+            model={model}
+            keadaanDasar={!hasil ? 'belum' : hasilBasi ? 'basi' : 'segar'}
+            hasil={tampilanHasilSkenario}
+            hasilBasi={skenarioBasi}
+            modeAktif={modeSkenarioAktif}
+            berjalan={berjalan || berjalanSkenario}
+            onJalankan={(permintaan) => void jalankanSkenario(permintaan)}
+            onJalankanDasar={() => void jalankan()}
+            onKeluarMode={() => {
+              setModeSkenario(false)
+              setPesan('Keluar mode skenario: warna peta kembali ke hasil dasar.')
+            }}
+            onTampilkanMode={() => setModeSkenario(true)}
+            onFokusNode={(id) => fokusElemen({ kind: 'node', id })}
+          />
+
           {hasil && ringkasanHasil && (
             <section aria-label="Hasil simulasi">
               <h2>Hasil simulasi{hasilBasi ? ' (basi)' : ''}</h2>
@@ -1944,6 +2112,9 @@ export function SimulasiPage() {
               </button>
             )}
           </span>
+        )}
+        {modeSkenarioAktif && hasilSkenario && (
+          <span className="sim-page-basi">Mode skenario: {hasilSkenario.judul}</span>
         )}
         {hasilBasi && <span className="sim-page-basi">Hasil basi, jalankan ulang</span>}
         {kotor && <span>Perubahan belum disimpan</span>}

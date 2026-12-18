@@ -1,0 +1,109 @@
+/* Panel Skenario halaman simulasi. Nilai dari map-tokens.css:
+   krem, tinta, oranye bakar, hairline. */
+
+.skenario-preset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 8px;
+}
+
+.skenario-preset-pilihan {
+  min-height: 44px;
+}
+
+.skenario-dua-kolom {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.skenario-dasar-kosong {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.skenario-dasar-kosong button,
+.skenario-mode button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
+  background: var(--map-surface);
+  color: var(--map-text);
+  font: inherit;
+  font-size: var(--map-text-sm);
+  cursor: pointer;
+}
+
+.skenario-dasar-kosong button:disabled {
+  background: #ece7df;
+  color: var(--map-text-muted);
+  cursor: not-allowed;
+}
+
+.skenario-hasil {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--map-border);
+}
+
+.skenario-mode {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--map-accent);
+  border-radius: var(--map-radius-md);
+  background: var(--map-accent-soft);
+  font-size: var(--map-text-sm);
+}
+
+.skenario-mode p {
+  margin: 0;
+}
+
+.skenario-tabel td:not(:first-child),
+.skenario-tabel th:not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.skenario-terdampak {
+  display: grid;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skenario-terdampak button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
+  background: var(--map-surface);
+  color: var(--map-text);
+  font: inherit;
+  font-size: var(--map-text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.skenario-terdampak button:hover {
+  border-color: var(--map-accent);
+}
+
+.skenario-terdampak-id {
+  font-weight: 700;
+}
