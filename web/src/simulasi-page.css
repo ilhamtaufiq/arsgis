@@ -913,7 +913,79 @@
   background: var(--map-accent-soft);
 }
 
-/* Tombol Terapkan langsung di baris temuan, terpisah dari tombol fokus. */
+.sim-page-temuan li.terbuka .sim-page-temuan-fokus {
+  border-color: var(--map-accent-strong);
+}
+
+.sim-page-temuan-isi {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Petunjuk bahwa card temuan bisa diklik untuk opsi perbaikan. */
+.sim-page-temuan small.sim-page-temuan-petunjuk {
+  font-weight: 600;
+  color: var(--map-text-muted);
+}
+
+.sim-page-temuan-chevron {
+  flex: none;
+  margin-top: 2px;
+  color: var(--map-text-muted);
+  transition: transform 0.15s ease;
+}
+
+.sim-page-temuan-chevron.terbuka {
+  transform: rotate(180deg);
+}
+
+/* Area pengembangan card temuan: opsi uji / Terapkan, terpisah dari tombol card. */
+.sim-page-temuan-opsi {
+  display: grid;
+  gap: 6px;
+  padding: 2px 2px 2px 10px;
+}
+
+.sim-page-temuan-uji-progres {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.sim-page-temuan-uji-teks {
+  margin: 0;
+  color: var(--map-text-muted);
+  font-size: var(--map-text-xs);
+}
+
+.sim-page-temuan-uji {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-start;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--map-accent-strong);
+  border-radius: var(--map-radius-md);
+  background: var(--map-bg);
+  color: var(--map-accent-strong);
+  font: inherit;
+  font-size: var(--map-text-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sim-page-temuan-uji:hover:not(:disabled) {
+  background: var(--map-accent-soft);
+}
+
+.sim-page-temuan-uji:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Tombol Terapkan di dalam pengembangan temuan, terpisah dari tombol card. */
 .sim-page-temuan-terapkan-bungkus {
   display: grid;
   gap: 3px;
