@@ -136,13 +136,13 @@ type AsalModel = 'kosong' | 'contoh' | 'impor' | 'imporPeta' | 'unit' | 'tersimp
 type Dialog = 'muatUnit' | 'tersimpan' | 'simpan' | 'aset' | null
 
 const ALAT: { id: Alat; label: string; ikon: typeof MousePointer2; petunjuk: string }[] = [
-  { id: 'pilih', label: 'Pilih / geser', ikon: MousePointer2, petunjuk: 'Klik elemen untuk memilih, seret node untuk memindahkannya.' },
+  { id: 'pilih', label: 'Pilih / geser', ikon: MousePointer2, petunjuk: 'Klik elemen untuk memilih, seret node atau titik belok pipa untuk memindahkannya.' },
   { id: 'junction', label: 'Junction', ikon: CircleDot, petunjuk: 'Klik peta untuk menaruh junction.' },
   { id: 'reservoir', label: 'Reservoir', ikon: Square, petunjuk: 'Klik peta untuk menaruh reservoir (sumber head tetap).' },
   { id: 'tank', label: 'Tangki', ikon: Triangle, petunjuk: 'Klik peta untuk menaruh tangki.' },
-  { id: 'pipa', label: 'Pipa', ikon: Route, petunjuk: 'Klik node awal, klik titik belok bila perlu, lalu klik node akhir.' },
-  { id: 'pompa', label: 'Pompa', ikon: Fan, petunjuk: 'Klik node awal (sisi hisap), lalu node akhir (sisi tekan).' },
-  { id: 'katup', label: 'Katup', ikon: SlidersHorizontal, petunjuk: 'Klik node awal, lalu node akhir katup.' },
+  { id: 'pipa', label: 'Pipa', ikon: Route, petunjuk: 'Klik node awal, klik titik belok bila perlu (bisa diseret, Backspace membatalkan titik terakhir), lalu klik node akhir.' },
+  { id: 'pompa', label: 'Pompa', ikon: Fan, petunjuk: 'Klik node awal (sisi hisap), klik titik belok bila perlu, lalu node akhir (sisi tekan).' },
+  { id: 'katup', label: 'Katup', ikon: SlidersHorizontal, petunjuk: 'Klik node awal, klik titik belok bila perlu, lalu node akhir katup.' },
   { id: 'hapus', label: 'Hapus', ikon: Trash2, petunjuk: 'Klik node atau link untuk menghapusnya.' },
 ]
 
@@ -171,6 +171,21 @@ function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
+/**
+ * Handle titik belok link terpilih/draf: lingkaran cukup besar untuk
+ * disentuh. Titik tengah segmen lebih kecil dan samar; menyeretnya membuat
+ * titik belok baru. Handle bukan junction, hanya geometri garis.
+ */
+function ikonTitikBelok(jenis: 'belok' | 'tengah' | 'draf', aktif = false): L.DivIcon {
+  const ukuran = jenis === 'tengah' ? 28 : 32
+  return L.divIcon({
+    className: 'sim-page-ikon-titik-belok',
+    html: `<span class="titik-belok ${jenis}${aktif ? ' aktif' : ''}"></span>`,
+    iconSize: [ukuran, ukuran],
+    iconAnchor: [ukuran / 2, ukuran / 2],
+  })
+}
+
 function fmt(n: number | null | undefined, desimal = 2): string {
   if (n === null || n === undefined || Number.isNaN(n)) return '–'
   return n.toFixed(desimal).replace('.', ',')
@@ -191,6 +206,8 @@ export function SimulasiPage() {
   const [alat, setAlat] = useState<Alat>('pilih')
   const [pilihan, setPilihan] = useState<Pilihan>(null)
   const [draf, setDraf] = useState<{ jenis: JenisLinkEditor; dari: string; vertices: [number, number][] } | null>(null)
+  /** Titik belok link terpilih yang sedang dipilih untuk dihapus dari panel. */
+  const [titikBelok, setTitikBelok] = useState<{ linkId: string; indeks: number } | null>(null)
   const [asal, setAsal] = useState<AsalModel>('kosong')
   const [kotor, setKotor] = useState(false)
   const [catatan, setCatatan] = useState<string[]>([])
@@ -673,7 +690,10 @@ export function SimulasiPage() {
         }
         return
       }
-      if (alat === 'pilih') setPilihan(null)
+      if (alat === 'pilih') {
+        setPilihan(null)
+        setTitikBelok(null)
+      }
     },
     [alat, draf, klikNode, model, nodeDekat, ubah, deteksiOtomatis, deteksiElevasiNode],
   )
@@ -724,6 +744,7 @@ export function SimulasiPage() {
           setPesan(`${LABEL_LINK[link.jenis]} ${link.id} dihapus.`)
         } else if (alat === 'pilih') {
           setPilihan({ kind: 'link', id: link.id })
+          if (titikBelok?.linkId !== link.id) setTitikBelok(null)
           setPanelBuka(true)
         }
       })
@@ -732,6 +753,83 @@ export function SimulasiPage() {
       hit.on('click', () => garis.fire('click'))
       hit.addTo(layer)
       garis.addTo(layer)
+      // Handle titik belok link terpilih (alat Pilih): seret untuk
+      // memindahkan, klik kanan untuk menghapus. Titik tengah tiap segmen
+      // samar; diklik/diseret menjadi titik belok baru. Selama seret garis
+      // mengikuti langsung tanpa dispatch; lepas = satu langkah undo.
+      // Titik belok hanya geometri, bukan junction, jadi tidak ada
+      // snapping yang mengubah topologi.
+      if (terpilih && alat === 'pilih') {
+        const gambarUlang = (baru: [number, number][]) => {
+          garis.setLatLngs(baru)
+          hit.setLatLngs(baru)
+        }
+        link.vertices.forEach(([lng, lat], indeks) => {
+          const aktif = titikBelok?.linkId === link.id && titikBelok.indeks === indeks
+          const handle = L.marker([lat, lng], {
+            draggable: true,
+            bubblingMouseEvents: false,
+            zIndexOffset: 800,
+            icon: ikonTitikBelok('belok', aktif),
+            title: `Titik belok ${indeks + 1} ${link.id} — seret untuk memindahkan, klik kanan untuk menghapus`,
+          })
+          handle.on('click', () => setTitikBelok({ linkId: link.id, indeks }))
+          handle.on('contextmenu', () => {
+            ubah({ tipe: 'hapusVertex', id: link.id, indeks })
+            setTitikBelok(null)
+            setPesan(`Titik belok ${indeks + 1} ${link.id} dihapus.`)
+          })
+          // Jangan ubah state saat dragstart/drag: effect gambar ulang akan
+          // membuang marker yang sedang diseret. Pilihan dicatat di dragend.
+          handle.on('drag', () => {
+            const pos = handle.getLatLng()
+            gambarUlang(coords.map((c, i) => (i === indeks + 1 ? [pos.lat, pos.lng] : c)))
+          })
+          handle.on('dragend', () => {
+            const pos = handle.getLatLng()
+            ubah({ tipe: 'geserVertex', id: link.id, indeks, lat: pos.lat, lng: pos.lng })
+            setTitikBelok({ linkId: link.id, indeks })
+          })
+          handle.addTo(layer)
+        })
+        for (let segmen = 0; segmen < coords.length - 1; segmen++) {
+          const [latA, lngA] = coords[segmen]
+          const [latB, lngB] = coords[segmen + 1]
+          const tengah: [number, number] = [(latA + latB) / 2, (lngA + lngB) / 2]
+          const handle = L.marker(tengah, {
+            draggable: true,
+            bubblingMouseEvents: false,
+            zIndexOffset: 700,
+            icon: ikonTitikBelok('tengah'),
+            title: `Tambah titik belok di segmen ini ${link.id} — klik atau seret`,
+          })
+          let terseret = false
+          handle.on('dragstart', () => {
+            terseret = false
+          })
+          handle.on('drag', () => {
+            terseret = true
+            const pos = handle.getLatLng()
+            const baru = [...coords]
+            baru.splice(segmen + 1, 0, [pos.lat, pos.lng])
+            gambarUlang(baru)
+          })
+          handle.on('dragend', () => {
+            const pos = handle.getLatLng()
+            ubah({ tipe: 'tambahVertex', id: link.id, indeks: segmen, lat: pos.lat, lng: pos.lng })
+            setTitikBelok({ linkId: link.id, indeks: segmen })
+            setPesan(`Titik belok baru ditambahkan ke ${link.id}. Seret untuk menyesuaikan jalurnya.`)
+          })
+          handle.on('click', () => {
+            // Klik sesudah seret sudah ditangani dragend.
+            if (terseret) return
+            ubah({ tipe: 'tambahVertex', id: link.id, indeks: segmen, lat: tengah[0], lng: tengah[1] })
+            setTitikBelok({ linkId: link.id, indeks: segmen })
+            setPesan(`Titik belok baru ditambahkan ke ${link.id}. Seret untuk menyesuaikan jalurnya.`)
+          })
+          handle.addTo(layer)
+        }
+      }
       // Penanda arah di tengah link untuk pompa/katup.
       if (link.jenis !== 'pipa') {
         const tengah = coords[Math.floor(coords.length / 2)]
@@ -750,10 +848,44 @@ export function SimulasiPage() {
     if (draf) {
       const dari = model.nodes.find((n) => n.id === draf.dari)
       if (dari) {
-        L.polyline(
-          [[dari.lat, dari.lng], ...draf.vertices.map(([lng, lat]) => [lat, lng] as [number, number])],
-          { color: '#df5e3a', weight: 3, dashArray: '4 6', interactive: false },
-        ).addTo(layer)
+        const coordsDraf: [number, number][] = [
+          [dari.lat, dari.lng],
+          ...draf.vertices.map(([lng, lat]) => [lat, lng] as [number, number]),
+        ]
+        const garisDraf = L.polyline(coordsDraf, {
+          color: '#df5e3a',
+          weight: 3,
+          dashArray: '4 6',
+          interactive: false,
+        }).addTo(layer)
+        // Titik belok draf bisa diseret sebelum link selesai digambar;
+        // klik kanan menghapus titik itu, Backspace membatalkan titik
+        // terakhir (lihat pintasan keyboard dan bilah status).
+        draf.vertices.forEach(([lng, lat], indeks) => {
+          const handle = L.marker([lat, lng], {
+            draggable: true,
+            bubblingMouseEvents: false,
+            zIndexOffset: 800,
+            icon: ikonTitikBelok('draf'),
+            title: `Titik belok draf ${indeks + 1} — seret untuk memindahkan, klik kanan untuk menghapus`,
+          })
+          handle.on('drag', () => {
+            const pos = handle.getLatLng()
+            garisDraf.setLatLngs(coordsDraf.map((c, i) => (i === indeks + 1 ? [pos.lat, pos.lng] : c)))
+          })
+          handle.on('dragend', () => {
+            const pos = handle.getLatLng()
+            setDraf((d) =>
+              d
+                ? { ...d, vertices: d.vertices.map((v, i) => (i === indeks ? [pos.lng, pos.lat] : v)) }
+                : d,
+            )
+          })
+          handle.on('contextmenu', () => {
+            setDraf((d) => (d ? { ...d, vertices: d.vertices.filter((_, i) => i !== indeks) } : d))
+          })
+          handle.addTo(layer)
+        })
       }
     }
 
@@ -764,6 +896,7 @@ export function SimulasiPage() {
       const marker = L.marker([node.lat, node.lng], {
         draggable: alat === 'pilih',
         bubblingMouseEvents: false,
+        zIndexOffset: 1000,
         icon: L.divIcon({
           className: 'sim-page-ikon-node',
           html: `<span class="node ${node.jenis}${terpilih ? ' terpilih' : ''}"${warna ? ` style="background:${warna}"` : ''}>${node.id}</span>`,
@@ -795,7 +928,7 @@ export function SimulasiPage() {
       const batas = L.latLngBounds(model.nodes.map((n) => [n.lat, n.lng] as [number, number]))
       map.fitBounds(batas.pad(0.15), { maxZoom: 17 })
     }
-  }, [model, pilihan, draf, hasil, hasilBasi, alat, ubah, deteksiOtomatis, deteksiElevasiNode])
+  }, [model, pilihan, titikBelok, draf, hasil, hasilBasi, alat, ubah, deteksiOtomatis, deteksiElevasiNode])
 
   // Pintasan keyboard: undo/redo, hapus pilihan, batalkan draf.
   useEffect(() => {
@@ -811,18 +944,36 @@ export function SimulasiPage() {
       } else if (e.key === 'Escape') {
         setDraf(null)
         setPilihan(null)
+        setTitikBelok(null)
+      } else if (e.key === 'Backspace' && draf && draf.vertices.length > 0) {
+        // Batalkan titik belok draf terakhir tanpa membatalkan seluruh draf.
+        e.preventDefault()
+        setDraf({ ...draf, vertices: draf.vertices.slice(0, -1) })
+      } else if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        titikBelok &&
+        linkTerpilih &&
+        titikBelok.linkId === linkTerpilih.id &&
+        titikBelok.indeks < linkTerpilih.vertices.length
+      ) {
+        // Titik belok yang dipilih dihapus lebih dulu, bukan seluruh link.
+        e.preventDefault()
+        ubah({ tipe: 'hapusVertex', id: linkTerpilih.id, indeks: titikBelok.indeks })
+        setTitikBelok(null)
+        setPesan(`Titik belok ${titikBelok.indeks + 1} ${linkTerpilih.id} dihapus.`)
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && pilihan) {
         e.preventDefault()
         if (pilihan.kind === 'node' && nodeTerpilih) hapusNode(nodeTerpilih)
         if (pilihan.kind === 'link' && linkTerpilih) {
           ubah({ tipe: 'hapusLink', id: linkTerpilih.id })
           setPilihan(null)
+          setTitikBelok(null)
         }
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [pilihan, nodeTerpilih, linkTerpilih, hapusNode, ubah])
+  }, [pilihan, titikBelok, draf, nodeTerpilih, linkTerpilih, hapusNode, ubah])
 
   // --- Aksi berkas ------------------------------------------------------------
   function modelBaru() {
@@ -1217,6 +1368,7 @@ export function SimulasiPage() {
               onClick={() => {
                 setAlat(id)
                 setDraf(null)
+                setTitikBelok(null)
               }}
             >
               <Ikon size={19} aria-hidden="true" />
@@ -1326,6 +1478,18 @@ export function SimulasiPage() {
               key={linkTerpilih.id}
               link={linkTerpilih}
               panjangM={panjangLinkM(model, linkTerpilih)}
+              panjangGeodetikM={panjangLinkM(model, { ...linkTerpilih, panjangManualM: null })}
+              titikBelokIndeks={
+                titikBelok?.linkId === linkTerpilih.id && titikBelok.indeks < linkTerpilih.vertices.length
+                  ? titikBelok.indeks
+                  : null
+              }
+              onHapusTitikBelok={() => {
+                if (titikBelok?.linkId !== linkTerpilih.id) return
+                ubah({ tipe: 'hapusVertex', id: linkTerpilih.id, indeks: titikBelok.indeks })
+                setPesan(`Titik belok ${titikBelok.indeks + 1} ${linkTerpilih.id} dihapus.`)
+                setTitikBelok(null)
+              }}
               hasilLink={hasil && !hasilBasi ? (hasil.hasil.pipes.get(linkTerpilih.id) ?? null) : null}
               onUbah={(ubahLink) => {
                 if (ubahLink.id !== undefined && ubahLink.id !== linkTerpilih.id) {
@@ -1345,8 +1509,12 @@ export function SimulasiPage() {
               onHapus={() => {
                 ubah({ tipe: 'hapusLink', id: linkTerpilih.id })
                 setPilihan(null)
+                setTitikBelok(null)
               }}
-              onTutup={() => setPilihan(null)}
+              onTutup={() => {
+                setPilihan(null)
+                setTitikBelok(null)
+              }}
             />
           ) : (
             <section aria-label="Pengaturan model">
@@ -1531,7 +1699,21 @@ export function SimulasiPage() {
 
       <footer className="sim-page-status" role="status">
         <span>{ALAT.find((a) => a.id === alat)?.petunjuk}</span>
-        {draf && <span>Menggambar {LABEL_LINK[draf.jenis].toLowerCase()} dari {draf.dari} — Escape untuk batal.</span>}
+        {draf && (
+          <span>
+            Menggambar {LABEL_LINK[draf.jenis].toLowerCase()} dari {draf.dari} — klik titik belok, seret
+            untuk menyesuaikan, klik node akhir untuk selesai, Escape untuk batal.
+            {draf.vertices.length > 0 && (
+              <button
+                type="button"
+                className="sim-page-batal-titik"
+                onClick={() => setDraf({ ...draf, vertices: draf.vertices.slice(0, -1) })}
+              >
+                Batalkan titik terakhir
+              </button>
+            )}
+          </span>
+        )}
         {hasilBasi && <span className="sim-page-basi">Hasil basi, jalankan ulang</span>}
         {kotor && <span>Perubahan belum disimpan</span>}
         {pesan && <span>{pesan}</span>}
@@ -1936,6 +2118,9 @@ function FormNode({
 function FormLink({
   link,
   panjangM,
+  panjangGeodetikM,
+  titikBelokIndeks,
+  onHapusTitikBelok,
   hasilLink,
   onUbah,
   onHapus,
@@ -1943,6 +2128,9 @@ function FormLink({
 }: {
   link: LinkEditor
   panjangM: number
+  panjangGeodetikM: number
+  titikBelokIndeks: number | null
+  onHapusTitikBelok: () => void
   hasilLink: { debitLps: number | null; kecepatanMps: number | null } | null
   onUbah: (ubah: Partial<LinkEditor>) => void
   onHapus: () => void
@@ -1987,7 +2175,7 @@ function FormLink({
       {link.jenis === 'pipa' && (
         <>
           <Angka
-            label={`Panjang manual (m), kosong = geodetik ${fmt(panjangM, 0)} m`}
+            label={`Panjang manual (m), kosong = geodetik ${fmt(panjangGeodetikM, 0)} m`}
             nilai={link.panjangManualM}
             langkah={10}
             onUbah={(v) => onUbah({ panjangManualM: v })}
@@ -2044,6 +2232,25 @@ function FormLink({
           />
         </>
       )}
+      <p className="sim-page-muted">
+        Jalur {link.vertices.length} titik belok, panjang berlaku {fmt(panjangM, 0)} m
+        {link.panjangManualM !== null && ` (manual; geodetik jalur ${fmt(panjangGeodetikM, 0)} m)`}. Seret
+        titik belok di peta untuk mengubah jalur, klik atau seret titik tengah segmen untuk menambah titik
+        belok, klik kanan titik belok untuk menghapusnya. Titik belok hanya bentuk jalur, bukan junction:
+        menempelkannya ke pipa lain tidak menyambungkan aliran, untuk cabang tambahkan junction.
+      </p>
+      <button
+        type="button"
+        className="sim-page-hapus"
+        disabled={titikBelokIndeks === null}
+        title={titikBelokIndeks === null ? 'Klik titik belok di peta dulu' : undefined}
+        onClick={onHapusTitikBelok}
+      >
+        <Trash2 size={15} aria-hidden="true" />{' '}
+        {titikBelokIndeks === null
+          ? 'Hapus titik belok (klik titiknya di peta dulu)'
+          : `Hapus titik belok ${titikBelokIndeks + 1}`}
+      </button>
       <button type="button" className="sim-page-hapus" onClick={onHapus}>
         <Trash2 size={15} aria-hidden="true" /> Hapus {LABEL_LINK[link.jenis].toLowerCase()}
       </button>
