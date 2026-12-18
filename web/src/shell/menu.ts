@@ -14,9 +14,9 @@ export type ItemMenu = {
 export const SEMUA_MENU: readonly ItemMenu[] = [
   { id: 'peta', judul: 'Peta', href: '/peta' },
   { id: 'dashboard', judul: 'Dasbor', href: '/dashboard' },
-  { id: 'simulasi', judul: 'Simulasi', href: '/simulasi', keterangan: 'Workspace simulasi hidrolik EPANET' },
+  { id: 'simulasi', judul: 'Simulasi', href: '/simulasi', keterangan: 'Simulasi hidrolik EPANET' },
   { id: 'pelanggan', judul: 'Pelanggan', href: '/pelanggan' },
-  { id: 'om', judul: 'O&M', href: '/om', keterangan: 'Operasi dan pemeliharaan' },
+  { id: 'om', judul: 'Operasi & Pemeliharaan', href: '/om' },
   { id: 'impor', judul: 'Impor data', href: '/impor' },
   { id: 'admin', judul: 'Admin', href: '/admin' },
 ]

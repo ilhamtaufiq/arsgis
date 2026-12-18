@@ -17,6 +17,16 @@
   overflow: hidden;
 }
 .stage .side-panel:has(> .panel-head:last-child) { bottom: auto; border-radius: 0 0 var(--map-radius-lg) 0; }
+/* Panel Lapisan ringkas: lebar maks 320px (token), tinggi seukuran isi, bukan sepenuh layar. */
+.stage .side-panel.panel-lapisan {
+  top: var(--map-edge);
+  bottom: auto;
+  left: var(--map-edge);
+  max-height: calc(100% - 2 * var(--map-edge));
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
+}
+.stage .side-panel.panel-lapisan:has(> .panel-head:last-child) { border-radius: var(--map-radius-md); }
 
 .panel-head {
   flex: 0 0 var(--map-panel-header);
@@ -35,8 +45,9 @@
 }
 .panel-head h2:focus-visible { outline: 2px solid var(--map-accent); outline-offset: 2px; border-radius: var(--map-radius-sm); }
 .panel-head button {
-  width: 28px;
-  height: 28px;
+  width: 44px;
+  height: 44px;
+  flex: none;
   display: grid;
   place-items: center;
   border: 0;
@@ -61,7 +72,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 36px;
+  height: 44px;
   padding: 0 10px;
   border: 1px solid var(--map-border-input);
   border-radius: var(--map-radius-md);
@@ -73,7 +84,7 @@
 .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .filters select {
   min-width: 0;
-  height: 32px;
+  height: 44px;
   padding: 0 8px;
   border: 1px solid var(--map-border-input);
   border-radius: var(--map-radius-md);
@@ -87,21 +98,51 @@
 .layer-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .layer-row {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: 1fr auto auto;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 44px;
-  padding: 6px 8px;
+  padding: 4px 4px 4px 8px;
   border-radius: var(--map-radius-md);
-  cursor: pointer;
 }
 .layer-row:hover { background: var(--map-surface); }
-.layer-row:focus-within { outline: 2px solid var(--map-accent); outline-offset: -2px; }
+.layer-row-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  cursor: pointer;
+}
+.layer-row-main input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  accent-color: #b8431f;
+}
+.layer-toggle-btn {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--map-accent-strong);
+  border-radius: var(--map-radius-pill);
+  background: transparent;
+  color: var(--map-accent-strong);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.layer-toggle-btn:hover { background: var(--map-accent-soft); }
+.layer-toggle-btn.is-on {
+  border-color: var(--map-border);
+  color: var(--map-text-muted);
+}
+.layer-toggle-btn:focus-visible { outline: 2px solid var(--map-accent); outline-offset: 2px; }
 .layer-text { display: grid; min-width: 0; }
 .layer-name { font-weight: 500; overflow-wrap: anywhere; }
 .layer-src { font-size: var(--map-text-xs); line-height: var(--map-leading-xs); color: var(--map-text-muted); overflow-wrap: anywhere; }
 .layer-active { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; }
-.layer-active button { border: 0; background: transparent; color: var(--map-accent-strong); cursor: pointer; font: inherit; }
+.layer-active button { min-height: 44px; padding: 0 12px; border: 1px solid var(--map-border); border-radius: var(--map-radius-pill); background: transparent; color: var(--map-text-muted); cursor: pointer; font: inherit; font-weight: 600; }
 .layer-active button:focus-visible { outline: 2px solid var(--map-accent); outline-offset: 2px; border-radius: var(--map-radius-sm); }
 
 /* Lencana jenis. Warna dari token, teks selalu ada. */
@@ -142,7 +183,7 @@
 /* Tombol alat */
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .tool-btn {
-  min-height: 40px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -158,7 +199,7 @@
 .tool-btn:hover:not(:disabled) { border-color: var(--map-accent-strong); }
 .tool-btn:focus-visible { outline: 2px solid var(--map-accent); outline-offset: 2px; }
 .tool-btn[aria-pressed="true"], .tool-btn.primary { background: var(--map-accent-strong); border-color: var(--map-accent-strong); color: var(--map-on-accent); }
-.tool-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.tool-btn:disabled { opacity: 1; background: #ece7df; border-color: var(--map-border); color: var(--map-text-muted); box-shadow: none; cursor: not-allowed; }
 
 /* Kerangka tunggu */
 .skeleton { height: 44px; border-radius: var(--map-radius-md); background: linear-gradient(90deg, var(--map-surface), #eef0f3, var(--map-surface)); background-size: 200% 100%; animation: panel-shimmer 1.2s linear infinite; }
@@ -177,6 +218,15 @@
     border-radius: var(--map-radius-lg) var(--map-radius-lg) 0 0;
     padding-bottom: env(safe-area-inset-bottom);
     overscroll-behavior: contain;
+  }
+  .stage .side-panel.panel-lapisan {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: 70%;
+    border: 0;
+    border-radius: var(--map-radius-lg) var(--map-radius-lg) 0 0;
   }
   /* Panel yang diminimalkan (hanya kepala) tetap menempel di bawah. */
   .stage .side-panel:has(> .panel-head:last-child) { top: auto; bottom: 0; border-radius: var(--map-radius-lg) var(--map-radius-lg) 0 0; }

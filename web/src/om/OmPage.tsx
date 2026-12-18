@@ -4,6 +4,7 @@ import { fetchMe, fetchNetworks } from '../api'
 import { GangguanPanel } from './GangguanPanel'
 import { JatuhTempoPanel } from './JatuhTempoPanel'
 import { RehabPanel } from './RehabPanel'
+import { daftarGangguan, jatuhTempo, rehabPrioritas } from './omApi'
 import { bolehCatat } from './omLogic'
 import './om.css'
 
@@ -27,23 +28,38 @@ export function OmPage() {
   const networkId = pilihan ?? (units.some((u) => u.id === dariUrl) ? dariUrl : (units[0]?.id ?? null))
   const bisaCatat = bolehCatat(me.data?.role)
 
+  // Hitungan badge tab memakai kunci query yang sama dengan panelnya, jadi tidak ada permintaan tambahan.
+  const gangguan = useQuery({
+    queryKey: ['om', 'gangguan', networkId, ''],
+    queryFn: () => daftarGangguan({ networkId: networkId as number }),
+    enabled: networkId !== null,
+  })
+  const perawatan = useQuery({
+    queryKey: ['om', 'jatuh-tempo', networkId, 30],
+    queryFn: () => jatuhTempo(networkId as number, 30),
+    enabled: networkId !== null,
+  })
+  const rehab = useQuery({
+    queryKey: ['om', 'rehab-prioritas', networkId],
+    queryFn: () => rehabPrioritas(networkId as number),
+    enabled: networkId !== null,
+  })
+  const jumlah: Record<Tab, number | undefined> = {
+    gangguan: gangguan.data?.length,
+    'jatuh-tempo': perawatan.data?.length,
+    rehab: rehab.data?.length,
+  }
+
   return (
     <main className="om-halaman">
       <header className="om-header">
         <div>
-          <p className="om-kicker">Operasi dan pemeliharaan</p>
-          <h1>Gangguan, perawatan, dan rehabilitasi</h1>
+          <h1>Operasi &amp; pemeliharaan</h1>
+          <p className="om-subjudul">
+            Pantau gangguan, jadwal perawatan, dan tindak lanjut perbaikan di tiap unit SPAM — dari laporan masuk
+            sampai selesai.
+          </p>
         </div>
-        <label className="om-field">
-          Unit SPAM
-          <select value={networkId ?? ''} onChange={(e) => setPilihan(Number(e.target.value))} disabled={units.length === 0}>
-            {units.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.nama}
-              </option>
-            ))}
-          </select>
-        </label>
       </header>
 
       {networks.isError && <p role="alert" className="om-error">{(networks.error as Error).message}</p>}
@@ -51,16 +67,37 @@ export function OmPage() {
 
       {networkId !== null && (
         <>
-          <nav className="om-tab" aria-label="Bagian operasi dan pemeliharaan">
-            {TAB.map((t) => (
-              <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
-                {t.label}
-              </button>
-            ))}
-          </nav>
+          <div className="om-tab-baris">
+            <nav className="om-tab" aria-label="Bagian operasi dan pemeliharaan">
+              {TAB.map((t) => (
+                <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
+                  {t.label}
+                  {jumlah[t.id] !== undefined && <span className="om-tab-badge">{jumlah[t.id]}</span>}
+                </button>
+              ))}
+            </nav>
+            <label className="om-field om-unit">
+              Unit SPAM
+              <select value={networkId ?? ''} onChange={(e) => setPilihan(Number(e.target.value))} disabled={units.length === 0}>
+                {units.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.nama}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           {tab === 'gangguan' && <GangguanPanel networkId={networkId} bisaCatat={bisaCatat} />}
-          {tab === 'jatuh-tempo' && <JatuhTempoPanel networkId={networkId} bisaCatat={bisaCatat} />}
-          {tab === 'rehab' && <RehabPanel networkId={networkId} />}
+          {tab === 'jatuh-tempo' && (
+            <section className="om-kartu">
+              <JatuhTempoPanel networkId={networkId} bisaCatat={bisaCatat} />
+            </section>
+          )}
+          {tab === 'rehab' && (
+            <section className="om-kartu">
+              <RehabPanel networkId={networkId} />
+            </section>
+          )}
         </>
       )}
     </main>

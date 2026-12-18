@@ -1,8 +1,11 @@
-/* Gaya operasi dan pemeliharaan (Tahap C). Nama kelas berawalan om- agar tidak bentrok dengan styles.css. */
+/* Gaya operasi dan pemeliharaan. Token style arsgis: krem #fbfaf8, tinta, aksi #b8431f,
+   hairline #ddd6cb, radius maks 8px, pill hanya chip/badge, muted #5b6470.
+   Nama kelas berawalan om- agar tidak bentrok dengan styles.css. */
 
 .om-halaman {
   box-sizing: border-box;
-  max-width: 1200px;
+  width: 100%;
+  max-width: 1400px;
   margin: 0 auto;
   padding: 16px;
   display: grid;
@@ -11,26 +14,59 @@
   font-size: 14px;
   color: inherit;
 }
-
-.om-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: end;
-  gap: 12px;
+@media (min-width: 768px) {
+  .om-halaman { padding: 24px; }
 }
+
 .om-header h1 { margin: 0; font-size: 20px; }
-.om-kicker { margin: 0; font-size: 12px; color: #4b5563; text-transform: uppercase; letter-spacing: 0.04em; }
+.om-subjudul { margin: 4px 0 0; color: #5b6470; max-width: 72ch; }
+.om-kicker { margin: 0; font-size: 12px; color: #5b6470; text-transform: uppercase; letter-spacing: 0.04em; }
 
+/* Tab + pemilih unit dalam satu baris, dekat daftar. */
+.om-tab-baris { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px; }
 .om-tab { display: flex; flex-wrap: wrap; gap: 8px; }
+.om-unit { min-width: min(260px, 100%); }
+.om-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: 1px 7px;
+  margin-left: 8px;
+  border-radius: 999px;
+  background: #f1ebe2;
+  color: #5b6470;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+button[aria-pressed="true"] .om-tab-badge { background: #b8431f; color: #fff; }
 
-.om-dua-kolom { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
-.om-kolom { min-width: 0; display: grid; gap: 12px; align-content: start; }
+.om-status-tab { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.om-dua-kolom { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); min-width: 0; align-items: start; }
+.om-kolom {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  background: #fff;
+  border: 1px solid #ddd6cb;
+  border-radius: 8px;
+  padding: 16px;
+}
 @media (min-width: 900px) {
   .om-dua-kolom { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
 }
 
 .om-panel { display: grid; gap: 12px; min-width: 0; }
+.om-kartu {
+  background: #fff;
+  border: 1px solid #ddd6cb;
+  border-radius: 8px;
+  padding: 16px;
+  min-width: 0;
+}
 
 .om-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 8px; }
 
@@ -41,47 +77,104 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-  border-radius: 6px;
-  background: transparent;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #ddd6cb;
+  border-radius: 8px;
+  background: #fff;
   color: inherit;
   font: inherit;
+}
+.om-field textarea { min-height: 0; }
+.om-field input:focus-visible,
+.om-field select:focus-visible,
+.om-field textarea:focus-visible {
+  outline: 2px solid color-mix(in srgb, #b8431f 55%, transparent);
+  outline-offset: 1px;
+  border-color: #b8431f;
 }
 .om-inline { display: inline-flex; align-items: center; gap: 6px; }
 .om-inline select { width: auto; }
 
+/* Tombol seragam: outline putih hairline; utama oranye bakar. Bukan transparan mentah. */
 :is(.om-halaman, .om-panel, .om-dua-kolom, .om-aset) button {
-  padding: 6px 10px;
-  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-  border-radius: 6px;
-  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid #ddd6cb;
+  border-radius: 8px;
+  background: #fff;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
-:is(.om-halaman, .om-panel, .om-dua-kolom, .om-aset) button:disabled { opacity: 0.5; cursor: default; }
-:is(.om-halaman, .om-panel, .om-dua-kolom, .om-aset) button[aria-pressed="true"] { background: color-mix(in srgb, currentColor 14%, transparent); font-weight: 600; }
-.om-kecil { margin-left: 8px; padding: 2px 6px; font-size: 12px; }
+:is(.om-halaman, .om-panel, .om-dua-kolom, .om-aset) button:hover:not(:disabled) { background: #fbfaf8; border-color: #c9bfae; }
+:is(.om-halaman, .om-panel, .om-dua-kolom, .om-aset) button:focus-visible {
+  outline: 2px solid color-mix(in srgb, #b8431f 55%, transparent);
+  outline-offset: 1px;
+}
+:is(.om-halaman, .om-panel, .om-dua-kolom, .om-aset) button:disabled {
+  background: #ece7dd;
+  border-color: #ddd6cb;
+  color: #5b6470;
+  cursor: not-allowed;
+}
+:is(.om-halaman, .om-panel, .om-dua-kolom, .om-aset) button[aria-pressed="true"] {
+  background: #fdf3ee;
+  border-color: #b8431f;
+  color: #8f3315;
+  font-weight: 600;
+}
+:is(.om-halaman, .om-panel, .om-dua-kolom, .om-aset) button.om-btn-utama {
+  background: #b8431f;
+  border-color: #b8431f;
+  color: #fff;
+  font-weight: 600;
+}
+:is(.om-halaman, .om-panel, .om-dua-kolom, .om-aset) button.om-btn-utama:hover:not(:disabled) {
+  background: #9c3818;
+  border-color: #9c3818;
+}
+:is(.om-halaman, .om-panel, .om-dua-kolom, .om-aset) button.om-btn-utama:disabled {
+  background: #ece7dd;
+  border-color: #ddd6cb;
+  color: #5b6470;
+}
+:is(.om-halaman, .om-panel, .om-dua-kolom, .om-aset) button.om-kecil { margin-left: 8px; min-height: 36px; padding: 2px 8px; font-size: 12px; }
 
 .om-baris { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .om-baris > .om-field { flex: 1 1 120px; }
 
 .om-form { display: grid; gap: 10px; min-width: 0; }
-.om-fieldset { border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 8px; padding: 10px; display: grid; gap: 8px; margin: 0; min-width: 0; }
+.om-fieldset { border: 1px solid #ddd6cb; border-radius: 8px; padding: 10px; display: grid; gap: 8px; margin: 0; min-width: 0; background: #fbfaf8; }
 
 .om-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.om-item {
+:is(.om-halaman, .om-panel, .om-dua-kolom, .om-aset) button.om-item {
   width: 100%;
   text-align: left;
   display: grid;
-  gap: 2px;
+  gap: 4px;
+  justify-content: stretch;
+  justify-items: start;
 }
-.om-item-aktif { border-color: currentColor; }
+.om-item-aktif { border-color: #b8431f; background: #fdf3ee; }
 .om-item-judul { font-weight: 600; overflow-wrap: anywhere; }
+.om-item-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.om-kosong {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  padding: 16px;
+  background: #fbfaf8;
+  border: 1px solid #ddd6cb;
+  border-radius: 8px;
+}
 
 .om-list-ringkas { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
-.om-bagian { display: grid; gap: 8px; padding: 10px 0; border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent); min-width: 0; }
+.om-bagian { display: grid; gap: 8px; padding: 10px 0; border-top: 1px solid #ddd6cb; min-width: 0; }
 .om-bagian h4 { margin: 4px 0 0; font-size: 13px; }
 .om-aset h3 { margin: 12px 0 0; font-size: 14px; }
 .om-aset p { margin: 0; overflow-wrap: anywhere; }
@@ -91,22 +184,24 @@
 
 .om-tabel { width: 100%; border-collapse: collapse; font-size: 13px; display: block; overflow-x: auto; }
 .om-tabel th,
-.om-tabel td { text-align: left; padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); vertical-align: top; }
+.om-tabel td { text-align: left; padding: 8px; border-bottom: 1px solid #ddd6cb; vertical-align: top; }
+.om-tabel th { background: #fbfaf8; font-weight: 600; }
 
-.om-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: color-mix(in srgb, currentColor 12%, transparent); }
-.om-badge-terlambat { background: #fee2e2; color: #991b1b; }
+.om-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; background: #f1ebe2; color: #5b6470; }
+.om-badge-terlambat, .om-badge-dilaporkan { background: #fee2e2; color: #991b1b; }
 .om-badge-hari_ini { background: #fef3c7; color: #92400e; }
-.om-badge-segera { background: #e0f2fe; color: #075985; }
+.om-badge-segera, .om-badge-ditangani { background: #e0f2fe; color: #075985; }
+.om-badge-selesai { background: #dcfce7; color: #166534; }
 
 .om-detail { display: grid; gap: 10px; min-width: 0; }
 .om-detail h3 { margin: 0; }
 .om-dl { margin: 0; display: grid; gap: 6px; }
 .om-dl > div { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: 8px; }
-.om-dl dt { opacity: 0.7; }
+.om-dl dt { color: #5b6470; }
 .om-dl dd { margin: 0; overflow-wrap: anywhere; }
 .om-deskripsi { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .om-foto-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
-.om-foto { width: 100%; height: auto; border-radius: 6px; object-fit: cover; aspect-ratio: 4 / 3; }
+.om-foto { width: 100%; height: auto; border-radius: 8px; object-fit: cover; aspect-ratio: 4 / 3; }
 
 .om-riwayat summary { cursor: pointer; font-size: 13px; }
 .om-riwayat-list { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 12px; overflow-wrap: anywhere; }
@@ -114,14 +209,10 @@
 .om-link { font-size: 13px; text-decoration: underline; color: inherit; }
 
 .om-picker { display: grid; gap: 4px; }
-.om-picker-peta { height: 240px; width: 100%; border-radius: 6px; border: 1px solid var(--border, #d4d4d8); }
-.om-picker-catatan { margin: 0; font-size: 12px; color: #52525b; }
+.om-picker-peta { height: 240px; width: 100%; border-radius: 8px; border: 1px solid #ddd6cb; }
+.om-picker-catatan { margin: 0; font-size: 12px; color: #5b6470; }
 
-/* Ponsel: target sentuh tombol dan kolom isian 44 px. Tabel sudah digulir di dalam dirinya (.om-tabel). */
 @media (max-width: 767px) {
-  :is(.om-halaman, .om-panel, .om-dua-kolom, .om-aset) button { min-height: 44px; }
-  .om-field input,
-  .om-field select { min-height: 44px; }
-  .om-halaman { padding: 16px; }
   .om-tabel-wrap, .om-tabel { max-width: 100%; }
+  .om-unit { width: 100%; }
 }

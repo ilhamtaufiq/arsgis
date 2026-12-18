@@ -2,6 +2,10 @@
    Tanpa ini, layer base akan berada di atas utilities dan mengalahkan kelas seperti p-4. */
 @layer theme, base, components, utilities;
 
+/* Inter self-host lewat paket npm (ter-bundle Vite, tanpa berkas biner di repo dan tanpa Google Fonts).
+   Nama keluarganya "Inter Variable"; tumpukan font di bawah dan di styles.css/landing.css memakainya. */
+@import "@fontsource-variable/inter";
+
 /* Preflight tidak diimpor di sini, supaya gaya peta dan Leaflet tidak berubah. */
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
@@ -9,36 +13,40 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Token bersama style UI/UX arsgis: krem hangat, tinta, satu aksi oranye bakar, hairline, radius kecil.
+   styles.css tidak lagi mendefinisikan --primary/--border/--destructive; token di sini satu-satunya sumber. */
 :root {
-  --radius: 0.75rem;
-  --background: #ffffff;
-  --foreground: #333333;
+  --radius: 0.5rem;
+  --background: #fbfaf8;
+  --foreground: #1f2937;
   --card: #ffffff;
-  --card-foreground: #333333;
+  --card-foreground: #1f2937;
   --popover: #ffffff;
-  --popover-foreground: #333333;
-  /* Palet Tangerine Arumanis: primary oklch(0.64 0.17 36.44) */
-  --primary: oklch(0.64 0.17 36.44);
+  --popover-foreground: #1f2937;
+  --primary: #b8431f;
   --primary-foreground: #ffffff;
-  --secondary: #f4f4f5;
-  --secondary-foreground: #333333;
-  --muted: #f4f4f5;
-  /* Diturunkan dari #6b7280 agar kontras AA di latar #EBEBEB (halaman dashboard dan admin). */
+  --secondary: #f3efe8;
+  --secondary-foreground: #1f2937;
+  --muted: #f3efe8;
   --muted-foreground: #5b6470;
-  --accent: #fbe3d9;
+  --accent: #f7e8df;
   --accent-foreground: #7c2d12;
-  --destructive: oklch(0.64 0.21 25.33);
-  --border: #e5e7eb;
-  --input: #e5e7eb;
-  --ring: oklch(0.64 0.17 36.44);
-  --sidebar: hsl(0 0% 98%);
-  --sidebar-foreground: hsl(240 5.3% 26.1%);
-  --sidebar-primary: oklch(0.64 0.17 36.44);
-  --sidebar-primary-foreground: hsl(0 0% 98%);
-  --sidebar-accent: hsl(240 4.8% 95.9%);
-  --sidebar-accent-foreground: hsl(240 5.9% 10%);
-  --sidebar-border: hsl(220 13% 91%);
-  --sidebar-ring: hsl(217.2 91.2% 59.8%);
+  --destructive: #b91c1c;
+  --border: #ddd6cb;
+  --input: #cfc6b8;
+  --ring: #b8431f;
+  --sidebar: #f6f1e9;
+  --sidebar-foreground: #1f2937;
+  --sidebar-primary: #b8431f;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f7e8df;
+  --sidebar-accent-foreground: #7c2d12;
+  --sidebar-border: #ddd6cb;
+  --sidebar-ring: #b8431f;
+}
+
+@theme {
+  --font-sans: "Inter Variable", Inter, system-ui, sans-serif;
 }
 
 @theme inline {
@@ -77,10 +85,17 @@
 .dark {
   --sidebar: hsl(240 5.9% 10%);
   --sidebar-foreground: hsl(240 4.8% 95.9%);
-  --sidebar-primary: hsl(224.3 76.3% 48%);
+  --sidebar-primary: #b8431f;
   --sidebar-primary-foreground: hsl(0 0% 100%);
   --sidebar-accent: hsl(240 3.7% 15.9%);
   --sidebar-accent-foreground: hsl(240 4.8% 95.9%);
   --sidebar-border: hsl(240 3.7% 15.9%);
-  --sidebar-ring: hsl(217.2 91.2% 59.8%);
+  --sidebar-ring: #b8431f;
+}
+
+/* Tanpa layer supaya menang atas body di preflight.css (layer base) yang masih menyebut "Inter". */
+body {
+  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+  background: var(--background);
+  color: var(--foreground);
 }

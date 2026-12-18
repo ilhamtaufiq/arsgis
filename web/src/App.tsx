@@ -16,10 +16,21 @@ import { DEFAULT_PIPE_FUNCTIONS, useMapStore } from './store'
 import { Combobox } from './components/Combobox'
 import { menuUntukUser } from './shell/menu'
 import { Tautan } from './shell/navigasi'
-import { Home, LocateFixed } from 'lucide-react'
+import { Gauge, Home, LayoutDashboard, LocateFixed, Map as MapIcon, Settings, Upload, Users, Wrench } from 'lucide-react'
 import { bboxTerlaluLebar as bboxMelewatiBatas } from './petaDasar'
 import { PemilihPetaDasar, usePilihanPetaDasar } from './PetaDasar'
 import type { Bbox, FeatureType } from './types'
+
+/** Ikon navigasi kiri peta per item menu; label teks tetap tampil di sampingnya. */
+const IKON_NAV: Record<string, typeof MapIcon> = {
+  peta: MapIcon,
+  dashboard: LayoutDashboard,
+  simulasi: Gauge,
+  pelanggan: Users,
+  om: Wrench,
+  impor: Upload,
+  admin: Settings,
+}
 
 export function App() {
   const networkId = useMapStore((s) => s.networkId)
@@ -45,7 +56,7 @@ export function App() {
   const user = me.data ?? null
   const customerAllowed = canSeeCustomerData(user)
 
-  // Peta dimulai tanpa unit. Jaringan (unit SPAM) dipilih pengguna; cakupan desa tampil tanpa pilihan.
+  // Peta dimulai tanpa unit dan tanpa cakupan SPM (nilai awal store): jaringan yang menonjol.
   const units = (networks.data ?? []).filter((n) => n.unit_spam_id !== null)
 
   // Jenis yang diminta mengikuti filter "Jenis fitur". Sr hanya ikut diminta bila peran
@@ -150,9 +161,11 @@ export function App() {
                 networkId !== null && (item.id === 'om' || item.id === 'impor')
                   ? `${item.href}?unit=${networkId}`
                   : item.href
+              const Ikon = IKON_NAV[item.id] ?? MapIcon
               return (
                 <Tautan key={item.id} href={href} title={item.keterangan} aria-current={item.id === 'peta' ? 'page' : undefined}>
-                  {item.judul}
+                  <Ikon size={18} aria-hidden="true" />
+                  <span>{item.judul}</span>
                 </Tautan>
               )
             })}
@@ -198,21 +211,7 @@ export function App() {
           </div>
         )}
         {bboxTerlaluLebar && (
-          <div
-            role="status"
-            style={{
-              position: 'absolute',
-              bottom: 16,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              zIndex: 1000,
-              background: '#fff',
-              padding: '6px 12px',
-              borderRadius: 8,
-              boxShadow: '0 1px 4px rgba(0,0,0,.2)',
-              fontSize: 13,
-            }}
-          >
+          <div className="banner banner-bbox" role="status">
             Perbesar peta untuk melihat pipa dan titik.
           </div>
         )}

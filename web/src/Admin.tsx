@@ -4,15 +4,13 @@ import './preflight.css'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchMe, fetchNetworks, type Role } from './api'
-import { AuthPanel } from './Auth'
-import { AppSidebar } from '@/components/app-sidebar'
-import { SiteHeader } from '@/components/site-header'
+import { StatusState } from '@/components/shared/StatusState'
+import { Tautan } from './shell/navigasi'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -20,7 +18,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 type AdminUser = { id: number; username: string; role: Role; active: boolean; created_at: string }
 type AdminImport = { id: number; nama_file: string; status: string; network_id: number | null; dibuat_oleh: string; jumlah_fitur: number | null; waktu: string }
 
-const ROLES: Role[] = ['viewer', 'kepala_desa', 'bendahara', 'editor', 'admin']
+const ROLES: Role[] = ['admin', 'editor', 'kepala_desa', 'bendahara', 'viewer']
+
+// Label peran untuk tampilan; nilai yang dikirim ke API tetap sama.
+const LABEL_PERAN: Record<Role, string> = {
+  admin: 'Admin',
+  editor: 'Editor',
+  kepala_desa: 'Kepala desa',
+  bendahara: 'Bendahara',
+  viewer: 'Pengamat',
+}
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -41,25 +48,27 @@ export function AdminPage() {
   const user = me.data ?? null
 
   return (
-    <SidebarProvider>
-      <AppSidebar />
-      <SidebarInset>
-        <SiteHeader title="Admin" actions={<AuthPanel user={user} inline />} />
-        <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
-          {me.isPending ? null : user?.role !== 'admin' ? (
-            <Card>
-              <CardContent className="py-6 text-sm text-muted-foreground">
-                {user ? 'Halaman ini hanya untuk admin.' : 'Masuk dengan akun admin untuk membuka halaman ini.'}
-              </CardContent>
-            </Card>
-          ) : (
-            <Tabs defaultValue="pengguna">
-              <TabsList>
-                <TabsTrigger value="pengguna">Pengguna</TabsTrigger>
-                <TabsTrigger value="jaringan">Jaringan</TabsTrigger>
-                <TabsTrigger value="impor">Impor</TabsTrigger>
-                <TabsTrigger value="sinkron">Sinkron Arumanis</TabsTrigger>
-              </TabsList>
+    <main className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col gap-4 p-4 md:p-6">
+      <div className="grid gap-1">
+        <h1 className="text-2xl font-semibold tracking-tight">Admin</h1>
+        <p className="text-sm text-muted-foreground">Kelola pengguna, jaringan, impor, dan sinkron data dari Arumanis.</p>
+      </div>
+      {me.isPending ? (
+        <StatusState tipe="memuat" judul="Memuat…" />
+      ) : user?.role !== 'admin' ? (
+        <StatusState
+          tipe="kosong"
+          judul="Hanya untuk admin"
+          deskripsi={user ? 'Halaman ini hanya untuk admin.' : 'Masuk dengan akun admin untuk membuka halaman ini.'}
+        />
+      ) : (
+        <Tabs defaultValue="pengguna">
+          <TabsList>
+            <TabsTrigger value="pengguna" className="min-h-11 px-3">Pengguna</TabsTrigger>
+            <TabsTrigger value="jaringan" className="min-h-11 px-3">Jaringan</TabsTrigger>
+            <TabsTrigger value="impor" className="min-h-11 px-3">Impor</TabsTrigger>
+            <TabsTrigger value="sinkron" className="min-h-11 px-3">Sinkron Arumanis</TabsTrigger>
+          </TabsList>
               <TabsContent value="pengguna" className="flex flex-col gap-4">
                 <UsersTab currentUser={user.username} />
               </TabsContent>
@@ -69,27 +78,25 @@ export function AdminPage() {
               <TabsContent value="impor" className="flex flex-col gap-4">
                 <ImportsTab />
               </TabsContent>
-              <TabsContent value="sinkron" className="flex flex-col gap-4">
-                <SyncTab />
-              </TabsContent>
-            </Tabs>
-          )}
-        </main>
-      </SidebarInset>
-    </SidebarProvider>
+          <TabsContent value="sinkron" className="flex flex-col gap-4">
+            <SyncTab />
+          </TabsContent>
+        </Tabs>
+      )}
+    </main>
   )
 }
 
 function RoleSelect({ value, label, onChange }: { value: Role; label: string; onChange: (r: Role) => void }) {
   return (
     <Select value={value} onValueChange={(v) => onChange(v as Role)}>
-      <SelectTrigger size="sm" className="w-28" aria-label={label}>
+      <SelectTrigger className="h-11 w-36" aria-label={label}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
         {ROLES.map((r) => (
           <SelectItem key={r} value={r}>
-            {r}
+            {LABEL_PERAN[r]}
           </SelectItem>
         ))}
       </SelectContent>
@@ -136,31 +143,33 @@ function UsersTab({ currentUser }: { currentUser: string }) {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Buat pengguna</CardTitle>
-          <CardDescription>Password minimal 10 karakter. Akun baru langsung bisa dipakai untuk masuk.</CardDescription>
+          <CardDescription>Kata sandi minimal 10 karakter. Akun baru langsung bisa dipakai untuk masuk.</CardDescription>
         </CardHeader>
         <CardContent>
-          <form className="grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end" onSubmit={handleCreate}>
+          <form className="grid max-w-2xl gap-3 sm:grid-cols-2" onSubmit={handleCreate}>
             <div className="grid gap-1.5">
-              <Label htmlFor="new-username">Username</Label>
-              <Input id="new-username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
+              <Label htmlFor="new-username">Nama pengguna</Label>
+              <Input id="new-username" className="h-11" autoComplete="username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="new-password">Password</Label>
-              <Input id="new-password" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+              <Label htmlFor="new-password">Kata sandi</Label>
+              <Input id="new-password" className="h-11" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
             </div>
             <div className="grid gap-1.5">
               <Label>Peran</Label>
               <RoleSelect value={form.role} label="Peran baru" onChange={(role) => setForm({ ...form, role })} />
             </div>
-            <Button type="submit" disabled={create.isPending}>
-              Buat
-            </Button>
+            <div className="flex items-end">
+              <Button type="submit" className="h-11" disabled={create.isPending}>
+                {create.isPending ? 'Membuat…' : 'Buat pengguna'}
+              </Button>
+            </div>
           </form>
-          {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
+          {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="w-fit max-w-full">
         <CardHeader>
           <CardTitle className="text-base">Daftar pengguna</CardTitle>
         </CardHeader>
@@ -169,7 +178,7 @@ function UsersTab({ currentUser }: { currentUser: string }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Username</TableHead>
+                  <TableHead>Nama pengguna</TableHead>
                   <TableHead>Peran</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Dibuat</TableHead>
@@ -188,8 +197,14 @@ function UsersTab({ currentUser }: { currentUser: string }) {
                     <TableCell>
                       <Button
                         size="sm"
-                        variant={u.active ? 'secondary' : 'outline'}
-                        className="rounded-full"
+                        variant={u.active ? 'default' : 'outline'}
+                        className={
+                          u.active
+                            ? 'min-h-11 rounded-full bg-green-700 px-3 text-white hover:bg-green-800'
+                            : 'min-h-11 rounded-full px-3 text-muted-foreground'
+                        }
+                        aria-label={u.active ? `Nonaktifkan ${u.username}` : `Aktifkan ${u.username}`}
+                        title={u.active ? 'Klik untuk menonaktifkan' : 'Klik untuk mengaktifkan'}
                         onClick={() => update.mutate({ id: u.id, patch: { active: !u.active } })}
                       >
                         {u.active ? 'Aktif' : 'Nonaktif'}
@@ -232,24 +247,26 @@ function NetworksTab() {
           <CardTitle className="text-base">Buat jaringan</CardTitle>
         </CardHeader>
         <CardContent>
-          <form className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); create.mutate() }}>
+          <form className="grid max-w-2xl gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); create.mutate() }}>
             <div className="grid gap-1.5">
               <Label htmlFor="net-nama">Nama jaringan</Label>
-              <Input id="net-nama" value={nama} onChange={(e) => setNama(e.target.value)} required />
+              <Input id="net-nama" className="h-11" value={nama} onChange={(e) => setNama(e.target.value)} required />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="net-deskripsi">Deskripsi (opsional)</Label>
-              <Input id="net-deskripsi" value={deskripsi} onChange={(e) => setDeskripsi(e.target.value)} />
+              <Input id="net-deskripsi" className="h-11" value={deskripsi} onChange={(e) => setDeskripsi(e.target.value)} />
             </div>
-            <Button type="submit" disabled={create.isPending}>
-              Buat
-            </Button>
+            <div className="flex items-end">
+              <Button type="submit" className="h-11" disabled={create.isPending}>
+                {create.isPending ? 'Membuat…' : 'Buat jaringan'}
+              </Button>
+            </div>
           </form>
-          {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
+          {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="w-fit max-w-full">
         <CardHeader>
           <CardTitle className="text-base">Daftar jaringan</CardTitle>
         </CardHeader>
@@ -283,10 +300,13 @@ function ImportsTab() {
   })
 
   return (
-    <Card>
+    <Card className="w-fit max-w-full">
       <CardHeader>
         <CardTitle className="text-base">Semua impor</CardTitle>
-        <CardDescription>Termasuk batch yang belum disimpan ke jaringan.</CardDescription>
+        <CardDescription>
+          Termasuk batch yang belum disimpan ke jaringan. Unggah dan batalkan batch di{' '}
+          <Tautan href="/impor" className="underline underline-offset-2">halaman Impor</Tautan>.
+        </CardDescription>
       </CardHeader>
       <CardContent>
         {imports.data?.length === 0 && <p className="text-sm text-muted-foreground">Belum ada impor.</p>}
@@ -364,7 +384,7 @@ function SyncTab() {
   const interval = runs.data?.interval_menit ?? 0
 
   return (
-    <Card>
+    <Card className="w-fit max-w-full">
       <CardHeader className="flex flex-row items-start justify-between gap-4">
         <div className="grid gap-1.5">
           <CardTitle className="text-base">Sinkron data SPM dari Arumanis</CardTitle>
@@ -373,12 +393,12 @@ function SyncTab() {
             {interval > 0 ? `Sinkron otomatis tiap ${interval} menit.` : 'Sinkron otomatis dimatikan.'}
           </CardDescription>
         </div>
-        <Button onClick={() => sync.mutate()} disabled={sync.isPending}>
+        <Button className="h-11 shrink-0" onClick={() => sync.mutate()} disabled={sync.isPending}>
           {sync.isPending ? 'Menyinkron…' : 'Sinkron sekarang'}
         </Button>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {error && <p className="text-sm text-red-700">{error}</p>}
+        {error && <p className="text-sm text-destructive">{error}</p>}
         {runs.data?.data.length === 0 && <p className="text-sm text-muted-foreground">Belum pernah sinkron.</p>}
         {runs.data && runs.data.data.length > 0 && (
           <Table>

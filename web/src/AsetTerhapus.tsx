@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { fetchAsetTerhapus, pulihkanAset, type AsetTerhapus } from './asetApi'
 import { LABEL_JENIS } from './asetForm'
 import { formatWaktu } from './importLogic'
-import { KonfirmasiDialog } from './KonfirmasiDialog'
+import { ConfirmDialog } from './components/shared/ConfirmDialog'
 import type { FeatureType } from './types'
 
 const PER_HALAMAN = 20
@@ -42,8 +42,8 @@ export function PanelAsetTerhapus() {
   const baris = data.data?.data ?? []
 
   return (
-    <div className="impor-card">
-      <h2 className="impor-judul">Aset terhapus</h2>
+    <div className="impor-card impor-card-sekunder">
+      <h3 className="impor-judul impor-judul-kecil">Aset terhapus</h3>
       <p className="impor-muted">Aset yang dihapus, termasuk karena pembatalan impor, bisa dipulihkan di sini.</p>
       {data.isPending && <p className="impor-muted">Memuat aset terhapus…</p>}
       {data.isError && <p role="alert" className="panel-error">{(data.error as Error).message}</p>}
@@ -87,7 +87,8 @@ export function PanelAsetTerhapus() {
       {galat && <p role="alert" className="panel-error">{galat}</p>}
 
       {target && (
-        <KonfirmasiDialog
+        <ConfirmDialog
+          open
           judul="Pulihkan aset?"
           pesan={`Pulihkan "${target.nama ?? target.kode_aset ?? 'aset ini'}"? Aset akan kembali tampil di peta.`}
           labelAksi="Ya, pulihkan"

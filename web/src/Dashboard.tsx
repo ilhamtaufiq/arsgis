@@ -1,33 +1,29 @@
 import './preflight.css'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { fetchMe, fetchNetworks } from './api'
-import { AuthPanel } from './Auth'
 import { fetchDashboard, type DashboardData } from './dashboardApi'
-import { AppSidebar } from '@/components/app-sidebar'
+import { Combobox } from '@/components/Combobox'
 import { FeaturesChart } from '@/components/features-chart'
 import { ImportsTable } from '@/components/imports-table'
 import { KelengkapanCard } from './KelengkapanCard'
 import { JatuhTempoCard } from './om/JatuhTempoPanel'
 import { bolehCatat } from './om/omLogic'
 import { SectionCards } from '@/components/section-cards'
-import { SiteHeader } from '@/components/site-header'
+import { StatusState } from '@/components/shared/StatusState'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
-import { ASET_COLOR, ASET_LABEL } from '@/asetStyle'
+import { FEATURE_META } from './featureIcons'
+import type { FeatureType } from './types'
+import { navigate, usePathname } from './shell/navigasi'
 import { formatKm } from './format'
 
-// Label dan warna jenis fitur, sama dengan warna di peta.
-const JENIS: Record<string, { label: string; color: string }> = {
-  pipa: { label: 'Pipa', color: '#1d4ed8' },
-  valve: { label: 'Katup (valve)', color: '#111111' },
-  reservoir: { label: 'Reservoir', color: '#0f766e' },
-  sr: { label: 'Sambungan rumah', color: '#a16207' },
-  bronkaptering: { label: 'Bronkaptering', color: '#0891b2' },
-  tapping: { label: 'Tapping pipa', color: '#65a30d' },
-  mata_air: { label: 'Mata air', color: '#a21caf' },
-  ...Object.fromEntries(
-    Object.entries(ASET_LABEL).map(([k, label]) => [k, { label, color: ASET_COLOR[k as keyof typeof ASET_COLOR] }]),
-  ),
+// Label sumbu grafik yang lebih pendek dari label penuhnya. Tooltip tetap memakai label penuh.
+const LABEL_SUMBU: Record<string, string> = {
+  intake: 'Intake',
+  bak_penahan_tekanan: 'Bak tekanan',
+  sr: 'SR',
+  valve: 'Katup',
+  tapping: 'Tapping',
 }
 
 // Unit dibaca dari query string, misalnya /dashboard?unit=3. Tanpa parameter, statistik semua unit.
@@ -54,10 +50,13 @@ function gabung(list: DashboardData[]) {
 }
 
 /**
- * Halaman dashboard: statistik semua unit SPAM, atau satu unit bila ada ?unit=.
+ * Halaman dasbor: statistik semua unit SPAM, atau satu unit bila ada ?unit=.
  * Kelengkapan per desa tidak bergantung pada unit dan tampil untuk editor dan admin.
+ * Shell (sidebar + header) dipasang AppShell di main.tsx.
  */
 export function DashboardPage() {
+  // Berlangganan perubahan path supaya ?unit= yang ditulis navigate() langsung terbaca ulang.
+  usePathname()
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
   const networks = useQuery({ queryKey: ['networks'], queryFn: fetchNetworks })
   // Hanya baris jaringan yang merupakan unit SPAM (punya desa dan unit).
@@ -99,60 +98,158 @@ export function DashboardPage() {
     networks.isPending ||
     (unitId === null ? semuaUnit.some((q) => q.isPending) : satuUnit.isPending)
   const bisaKelengkapan = me.data?.role === 'editor' || me.data?.role === 'admin'
-  const judul = unitId === null ? 'Semua unit SPAM' : (satuUnit.data?.jaringan ?? '')
+  const namaUnit =
+    unitId === null ? null : (satuUnit.data?.jaringan ?? units.find((u) => u.id === unitId)?.nama ?? null)
 
-  const chartData = fitur.map((f) => ({
-    label: JENIS[f.feature_type]?.label ?? f.feature_type,
-    jumlah: f.jumlah,
-    color: JENIS[f.feature_type]?.color ?? '#6b7280',
-  }))
+  const gagalSatuUnit = unitId !== null && satuUnit.isError
+  const gagalSemuaUnit =
+    unitId === null && units.length > 0 && semuaUnit.every((q) => q.isError)
+  const gagal = networks.isError || gagalSatuUnit || gagalSemuaUnit
+  const kosong = !memuat && !gagal && sumber.length === 0
+
+  const chartData = fitur.map((f) => {
+    const meta = FEATURE_META[f.feature_type as FeatureType]
+    const label = meta?.label ?? f.feature_type
+    return {
+      label,
+      labelSumbu: LABEL_SUMBU[f.feature_type] ?? label,
+      jumlah: f.jumlah,
+      color: meta?.color ?? '#6b7280',
+    }
+  })
 
   return (
-    <SidebarProvider>
-      <AppSidebar />
-      <SidebarInset>
-        <SiteHeader
-          title={sumber.length > 0 ? `Dasbor · ${judul}` : 'Dasbor'}
-          actions={<AuthPanel user={me.data ?? null} inline />}
+    <main className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col gap-4 p-4 md:p-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="grid gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Dasbor</h1>
+          <p className="text-sm text-muted-foreground">
+            {unitId === null
+              ? 'Ringkasan jaringan semua unit SPAM.'
+              : namaUnit
+                ? `Ringkasan jaringan unit SPAM ${namaUnit}.`
+                : 'Ringkasan jaringan unit SPAM terpilih.'}
+          </p>
+        </div>
+        <div className="w-full max-w-sm [&_input]:min-h-11">
+          <Combobox
+            id="pemilih-unit"
+            label="Unit SPAM"
+            options={[
+              { value: '', label: 'Semua unit SPAM' },
+              ...units.map((u) => ({ value: String(u.id), label: u.nama })),
+            ]}
+            value={unitId === null ? '' : String(unitId)}
+            onChange={(v) => navigate(v === '' ? '/dashboard' : `/dashboard?unit=${v}`)}
+            placeholder="Pilih atau cari unit…"
+            disabled={networks.isPending}
+            emptyText="Tidak ada unit yang cocok."
+          />
+        </div>
+      </div>
+
+      {networks.isError && (
+        <StatusState
+          tipe="gagal"
+          judul="Daftar unit gagal dimuat"
+          deskripsi={(networks.error as Error).message}
+          aksi={
+            <Button variant="outline" onClick={() => networks.refetch()} disabled={networks.isFetching}>
+              {networks.isFetching ? 'Memuat…' : 'Coba lagi'}
+            </Button>
+          }
         />
-        <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
-          {satuUnit.isError && (
-            <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{(satuUnit.error as Error).message}</p>
-          )}
+      )}
+      {gagalSatuUnit && (
+        <StatusState
+          tipe="gagal"
+          judul="Statistik unit gagal dimuat"
+          deskripsi={(satuUnit.error as Error).message}
+          aksi={
+            <Button variant="outline" onClick={() => satuUnit.refetch()} disabled={satuUnit.isFetching}>
+              {satuUnit.isFetching ? 'Memuat…' : 'Coba lagi'}
+            </Button>
+          }
+        />
+      )}
+      {gagalSemuaUnit && (
+        <StatusState
+          tipe="gagal"
+          judul="Statistik semua unit gagal dimuat"
+          deskripsi={(semuaUnit[0].error as Error).message}
+          aksi={
+            <Button
+              variant="outline"
+              onClick={() => semuaUnit.forEach((q) => q.refetch())}
+              disabled={semuaUnit.some((q) => q.isFetching)}
+            >
+              {semuaUnit.some((q) => q.isFetching) ? 'Memuat…' : 'Coba lagi'}
+            </Button>
+          }
+        />
+      )}
 
-          <SectionCards memuat={memuat && sumber.length === 0} totalFitur={totalFitur} totalKm={totalKm} jenis={fitur.length} bisaSr={bisaSr} totalSr={totalSr} />
+      {unitId === null && !gagalSemuaUnit && sumber.length > 0 && semuaUnit.some((q) => q.isError) && (
+        <p className="text-sm text-muted-foreground" role="status">
+          Sebagian unit gagal dimuat; angka di bawah hanya dari {sumber.length} dari {units.length} unit.
+        </p>
+      )}
 
-          <div className="grid gap-4 lg:grid-cols-3">
-            <div className="min-w-0 lg:col-span-2">
-              <FeaturesChart data={chartData} />
-            </div>
-            <Card className="min-w-0">
-              <CardHeader>
-                <CardTitle>Pipa per fungsi</CardTitle>
-                <CardDescription>Panjang dan jumlah ruas</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ul className="flex flex-col gap-4 text-sm">
+      {kosong && (
+        <StatusState
+          tipe="kosong"
+          judul="Belum ada data jaringan"
+          deskripsi={
+            unitId === null
+              ? 'Belum ada unit SPAM dengan data jaringan yang bisa diringkas.'
+              : 'Unit ini belum punya data jaringan yang bisa diringkas.'
+          }
+          aksi={
+            bisaKelengkapan ? (
+              <Button variant="outline" onClick={() => navigate('/impor')}>
+                Impor data
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
+
+      {(sumber.length > 0 || memuat) && (
+        <SectionCards memuat={memuat && sumber.length === 0} totalFitur={totalFitur} totalKm={totalKm} jenis={fitur.length} bisaSr={bisaSr} totalSr={totalSr} />
+      )}
+
+      {sumber.length > 0 && (
+        <>
+          <FeaturesChart data={chartData} />
+          <Card className="min-w-0 gap-3 py-4">
+            <CardHeader className="px-4 md:px-6">
+              <CardTitle className="text-base">Pipa per fungsi</CardTitle>
+              <CardDescription>Panjang dan jumlah ruas</CardDescription>
+            </CardHeader>
+            <CardContent className="px-4 md:px-6">
+              {agregat.pipa.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Belum ada pipa.</p>
+              ) : (
+                <ul className="flex flex-wrap gap-x-10 gap-y-2 text-sm">
                   {agregat.pipa.map((p) => (
-                    <li key={p.fungsi} className="flex items-center justify-between">
+                    <li key={p.fungsi} className="flex items-baseline gap-3">
                       <span className="font-medium capitalize">{p.fungsi}</span>
                       <span className="tabular-nums text-muted-foreground">
                         {formatKm(p.km)} · {p.jumlah} ruas
                       </span>
                     </li>
                   ))}
-                  {sumber.length > 0 && agregat.pipa.length === 0 && <li className="text-muted-foreground">Belum ada pipa.</li>}
                 </ul>
-              </CardContent>
-            </Card>
-          </div>
+              )}
+            </CardContent>
+          </Card>
+        </>
+      )}
 
-          {unitId !== null && bisaSr && <ImportsTable rows={satuUnit.data?.impor_terakhir ?? []} />}
+      {unitId !== null && bisaSr && <ImportsTable rows={satuUnit.data?.impor_terakhir ?? []} />}
 
-          {bisaKelengkapan && <KelengkapanCard />}
-          {unitId !== null && me.data && <JatuhTempoCard networkId={unitId} bisaCatat={bolehCatat(me.data.role)} />}
-        </main>
-      </SidebarInset>
-    </SidebarProvider>
+      {bisaKelengkapan && <KelengkapanCard />}
+      {unitId !== null && me.data && <JatuhTempoCard networkId={unitId} bisaCatat={bolehCatat(me.data.role)} />}
+    </main>
   )
 }

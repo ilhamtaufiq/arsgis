@@ -26,7 +26,7 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
 })
 
-/** Halaman yang memakai shell bersama. Dashboard dan Admin sudah memasang sidebar dan header sendiri. */
+/** Halaman yang memakai shell bersama (sidebar + header AppShell). */
 function berGerbang(judul: string, halaman: ReactNode, shell?: { title: string; penuhLayar?: boolean; aksi?: ReactNode }) {
   return (
     <LoginGate judul={judul}>
@@ -43,13 +43,13 @@ function Rute() {
   if (path === '/masuk') return <LoginPage />
   // Peta berlayar penuh tanpa sidebar. Navigasi ke halaman lain lewat tombol Dashboard di peta.
   if (path === '/peta') return berGerbang('Peta jaringan', <MapPage />)
-  if (path === '/dashboard') return berGerbang('Dashboard', <DashboardPage />)
+  if (path === '/dashboard') return berGerbang('Dasbor', <DashboardPage />, { title: 'Dasbor' })
   if (path === '/pelanggan') return berGerbang('Pelanggan dan cakupan', <PelangganPage />, { title: 'Pelanggan' })
   if (path === '/impor') return berGerbang('Impor data', <ImporPage />, { title: 'Impor data' })
-  if (path === '/om') return berGerbang('Operasi dan pemeliharaan', <OmPage />, { title: 'O&M' })
+  if (path === '/om') return berGerbang('Operasi & Pemeliharaan', <OmPage />, { title: 'Operasi & Pemeliharaan' })
   // Workspace simulasi EPANET berlayar penuh dengan bar atas sendiri, seperti peta.
   if (path === '/simulasi') return berGerbang('Simulasi EPANET', <SimulasiPage />)
-  if (path === '/admin') return berGerbang('Admin', <AdminPage />)
+  if (path === '/admin') return berGerbang('Admin', <AdminPage />, { title: 'Admin' })
   if (/^\/desa\/\d+$/.test(path)) {
     // Halaman detail punya header dan tombol masuk sendiri, jadi shell tidak menambah tombol masuk.
     return (

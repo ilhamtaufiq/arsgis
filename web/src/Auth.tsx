@@ -1,6 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { logout, type User } from './api'
 
+const LABEL_PERAN: Record<User['role'], string> = {
+  admin: 'Admin',
+  editor: 'Editor',
+  viewer: 'Pengamat',
+  kepala_desa: 'Kepala desa',
+  bendahara: 'Bendahara',
+}
+
 type Props = {
   user: User | null
   /** Tampil polos di navbar, bukan sebagai panel mengambang di atas peta. */
@@ -22,7 +30,8 @@ export function AuthPanel({ user, inline = false }: Props) {
     return (
       <div className={className}>
         <span className="auth-who">
-          {user.username} <small>({user.role})</small>
+          {user.username}
+          <span className="auth-peran">{LABEL_PERAN[user.role]}</span>
         </span>
         <button type="button" onClick={handleLogout}>Keluar</button>
       </div>

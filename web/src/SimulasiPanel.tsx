@@ -606,7 +606,7 @@ export function SimulasiPanel() {
         </details>
       )}
 
-      <button type="button" className="simulasi-btn utama" disabled={!bisaJalan} onClick={() => void jalankan()}>
+      <button type="button" className="simulasi-btn utama simulasi-jalan" disabled={!bisaJalan} onClick={() => void jalankan()}>
         <Play size={16} aria-hidden="true" /> {berjalan ? 'Menjalankan simulasi…' : 'Jalankan simulasi'}
       </button>
       {galat && <p className="panel-error" role="alert">{galat}</p>}

@@ -77,7 +77,7 @@ export function ToolPanel() {
 
   return (
     <aside
-      className="side-panel"
+      className={`side-panel${panel === 'layer' ? ' panel-lapisan' : ''}`}
       aria-labelledby={titleId}
       onKeyDown={(e) => {
         // Esc yang sedang membatalkan gambar tidak ikut menutup panel.
@@ -141,15 +141,23 @@ function TypeBadge({ kind }: { kind: CatalogLayer['kind'] }) {
 function LayerRow({ layer }: { layer: CatalogLayer }) {
   const { on, toggle } = useLayerToggle(layer)
   return (
-    <li>
-      <label className="layer-row">
-        <input type="checkbox" checked={on} onChange={toggle} />
+    <li className="layer-row">
+      <label className="layer-row-main">
+        <input type="checkbox" checked={on} onChange={toggle} aria-label={`Tampilkan ${layer.nama}`} />
         <span className="layer-text">
           <span className="layer-name">{layer.nama}</span>
           <span className="layer-src">{layer.sumber}</span>
         </span>
-        <TypeBadge kind={layer.kind} />
       </label>
+      <TypeBadge kind={layer.kind} />
+      <button
+        type="button"
+        className={`layer-toggle-btn${on ? ' is-on' : ''}`}
+        aria-pressed={on}
+        onClick={toggle}
+      >
+        {on ? 'Matikan' : 'Nyalakan'}
+      </button>
     </li>
   )
 }

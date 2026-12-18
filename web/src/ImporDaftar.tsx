@@ -9,7 +9,7 @@ import {
   pesanGalatBatal,
   pesanKonfirmasiBatal,
 } from './importLogic'
-import { KonfirmasiDialog } from './KonfirmasiDialog'
+import { ConfirmDialog } from './components/shared/ConfirmDialog'
 
 /** Daftar batch impor. Batch yang dibatalkan tampil redup dan tidak bisa dibatalkan lagi. */
 export function ImporDaftar() {
@@ -43,7 +43,7 @@ export function ImporDaftar() {
       {daftar.isPending && <p className="impor-muted">Memuat daftar impor…</p>}
       {daftar.isError && (
         <div role="alert" className="panel-error">
-          <p>{(daftar.error as Error).message}</p>
+          <p>Riwayat impor gagal dimuat.</p>
           <button type="button" className="impor-btn" onClick={() => daftar.refetch()} disabled={daftar.isFetching}>
             {daftar.isFetching ? 'Memuat…' : 'Coba lagi'}
           </button>
@@ -88,7 +88,8 @@ export function ImporDaftar() {
       {galat && <p role="alert" className="panel-error">{galat}</p>}
 
       {target && (
-        <KonfirmasiDialog
+        <ConfirmDialog
+          open
           judul="Batalkan impor?"
           pesan={pesanKonfirmasiBatal(target)}
           labelAksi="Ya, batalkan impor"

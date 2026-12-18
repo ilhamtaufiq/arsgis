@@ -37,7 +37,7 @@ export function DesaDetailPage({ id }: { id: number }) {
 
   const d = detail.data
   return (
-    <div className="min-h-screen bg-muted/30 p-4 md:p-6">
+    <div className="mx-auto w-full max-w-[1400px] p-4 md:p-6">
       <header className="mb-4 flex items-center justify-between gap-3">
         <a href="/peta" className="text-sm text-muted-foreground hover:underline">← Kembali ke peta</a>
         <AuthPanel user={me.data ?? null} />
@@ -45,15 +45,15 @@ export function DesaDetailPage({ id }: { id: number }) {
 
       {detail.isLoading && <p className="text-sm text-muted-foreground">Memuat detail desa…</p>}
       {detail.isError && (
-        <Card><CardContent className="p-6 text-sm text-destructive">{(detail.error as Error).message}</CardContent></Card>
+        <Card className="rounded-lg border-[#ddd6cb] bg-white shadow-none"><CardContent className="p-6 text-sm text-destructive">{(detail.error as Error).message}</CardContent></Card>
       )}
 
       {d && (
         <div className="grid gap-4">
-          <Card>
+          <Card className="rounded-lg border-[#ddd6cb] bg-white shadow-none">
             <CardHeader>
               <CardTitle className="flex flex-wrap items-center gap-2 text-2xl">
-                {d.summary.nama}
+                <h1 className="text-2xl font-semibold">{d.summary.nama}</h1>
                 {cakupanRendah(d.summary.cakupan_persen) && (
                   <Badge variant="destructive">Cakupan rendah — prioritas</Badge>
                 )}
@@ -75,7 +75,7 @@ export function DesaDetailPage({ id }: { id: number }) {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="rounded-lg border-[#ddd6cb] bg-white shadow-none">
             <CardHeader>
               <CardTitle className="text-base">Unit SPAM</CardTitle>
               <CardDescription>
@@ -124,7 +124,7 @@ export function DesaDetailPage({ id }: { id: number }) {
                             <TableCell className="text-right tabular-nums">{nf(u.bjp_kk)}</TableCell>
                           </TableRow>
                           <TableRow>
-                            <TableCell colSpan={10} className="bg-muted/20">
+                            <TableCell colSpan={10} className="bg-[#fbfaf8]">
                               <UnitExisting u={u} />
                             </TableCell>
                           </TableRow>
@@ -167,7 +167,7 @@ function UnitExisting({ u }: { u: UnitDesa }) {
           {capaian.map((c, i) => (
             <div key={`${c.tahun}-${i}`} className="grid grid-cols-[3rem_1fr_auto] items-center gap-2 text-xs">
               <span className="tabular-nums">{c.tahun}</span>
-              <span className="h-2 overflow-hidden rounded bg-muted" aria-hidden="true">
+              <span className="h-2 overflow-hidden rounded bg-[#ece7dd]" aria-hidden="true">
                 <span className="block h-full bg-primary" style={{ width: `${barPersen(c.sr, maks)}%` }} />
               </span>
               <span className="tabular-nums text-muted-foreground">
@@ -215,7 +215,7 @@ function PokmasCard({ id, role }: { id: number; role: Role | null }) {
   const data = pokmas.data
 
   return (
-    <Card>
+    <Card className="rounded-lg border-[#ddd6cb] bg-white shadow-none">
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
@@ -269,12 +269,12 @@ function PokmasCard({ id, role }: { id: number; role: Role | null }) {
 
             {bisaEdit && (
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" disabled={sedangKirim} onClick={() => { setPesan(null); setMengedit(true) }}>
+                <Button className="h-11 bg-[#b8431f] text-white hover:bg-[#9c3818]" disabled={sedangKirim} onClick={() => { setPesan(null); setMengedit(true) }}>
                   {data.pokmas ? 'Ubah Pokmas' : 'Isi Pokmas'}
                 </Button>
                 {data.sumber === 'override' && (
                   <Button
-                    size="sm"
+                    className="h-11 rounded-lg border-[#ddd6cb] bg-white"
                     variant="outline"
                     disabled={sedangKirim}
                     onClick={() => setKonfirmasiKembali(true)}
@@ -362,10 +362,10 @@ function FormPokmas({
         />
       </div>
       <div className="flex flex-wrap gap-2 md:col-span-2">
-        <Button type="submit" size="sm" disabled={sedangKirim || isian.nama.trim() === ''}>
+        <Button type="submit" className="h-11 bg-[#b8431f] text-white hover:bg-[#9c3818]" disabled={sedangKirim || isian.nama.trim() === ''}>
           {sedangKirim ? 'Menyimpan…' : 'Simpan'}
         </Button>
-        <Button type="button" size="sm" variant="outline" disabled={sedangKirim} onClick={onBatal}>
+        <Button type="button" className="h-11 rounded-lg border-[#ddd6cb] bg-white" variant="outline" disabled={sedangKirim} onClick={onBatal}>
           Batal
         </Button>
       </div>
@@ -394,14 +394,14 @@ function CampoIsian({
         {label}
         {wajib ? ' *' : ''}
       </Label>
-      <Input id={id} value={value} onChange={onChange} maxLength={maks} required={wajib} />
+      <Input id={id} value={value} onChange={onChange} maxLength={maks} required={wajib} className="h-11 rounded-lg border-[#ddd6cb] bg-white" />
     </div>
   )
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border bg-background p-3">
+    <div className="rounded-lg border border-[#ddd6cb] bg-[#fbfaf8] p-3">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-1 text-lg font-semibold tabular-nums">{value}</p>
     </div>

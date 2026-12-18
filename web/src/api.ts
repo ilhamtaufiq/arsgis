@@ -7,10 +7,10 @@ export type User = { username: string; role: Role }
 
 /** Label peran untuk tampilan. Nilai `editor` ditampilkan sebagai operator/teknisi. */
 export const ROLE_LABEL: Record<Role, string> = {
-  viewer: 'Viewer',
+  viewer: 'Pengamat',
   kepala_desa: 'Kepala desa',
   bendahara: 'Bendahara',
-  editor: 'Operator/teknisi',
+  editor: 'Editor',
   admin: 'Admin',
 }
 

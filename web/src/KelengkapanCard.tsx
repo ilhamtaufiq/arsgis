@@ -4,6 +4,9 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { StatusState } from '@/components/shared/StatusState'
+import { Button } from '@/components/ui/button'
+import { navigate, Tautan } from './shell/navigasi'
 import { formatKm } from './format'
 
 type Status = 'lengkap' | 'selisih_sr' | 'belum_dipetakan' | 'tanpa_batas'
@@ -35,10 +38,11 @@ type Data = {
   data: Row[]
 }
 
-const STATUS: Record<Status, { label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline'; hint: string }> = {
-  lengkap: { label: 'Lengkap', variant: 'default', hint: 'SR di peta sama dengan SR tercatat' },
+// Warna badge bermakna: hijau lengkap, merah selisih, kuning tua belum dipetakan (masalah terbesar), abu tanpa batas.
+const STATUS: Record<Status, { label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline'; kelas?: string; hint: string }> = {
+  lengkap: { label: 'Lengkap', variant: 'default', kelas: 'bg-green-700 text-white', hint: 'SR di peta sama dengan SR tercatat' },
   selisih_sr: { label: 'Selisih SR', variant: 'destructive', hint: 'SR di peta berbeda dengan SR tercatat' },
-  belum_dipetakan: { label: 'Belum dipetakan', variant: 'outline', hint: 'Belum ada fitur jaringan' },
+  belum_dipetakan: { label: 'Belum dipetakan', variant: 'default', kelas: 'bg-amber-700 text-white', hint: 'Belum ada fitur jaringan' },
   tanpa_batas: { label: 'Tanpa batas', variant: 'secondary', hint: 'Desa belum punya poligon batas' },
 }
 
@@ -87,7 +91,7 @@ export function KelengkapanCard() {
     setSort((s) => (s.kolom === kolom ? { kolom, naik: !s.naik } : { kolom, naik: true }))
   const kepalaSort = (kolom: KolomSort, label: string, kanan = false) => (
     <TableHead className={kanan ? 'text-right' : undefined} aria-sort={sort.kolom === kolom ? (sort.naik ? 'ascending' : 'descending') : undefined}>
-      <button type="button" className="font-medium hover:underline" onClick={() => toggleSort(kolom)}>
+      <button type="button" className="inline-flex min-h-11 items-center font-medium hover:underline" onClick={() => toggleSort(kolom)}>
         {label}
         {sort.kolom === kolom ? (sort.naik ? ' ↑' : ' ↓') : ''}
       </button>
@@ -109,12 +113,12 @@ export function KelengkapanCard() {
             type="search"
             value={cari}
             onChange={(e) => setCari(e.target.value)}
-            placeholder="Cari desa atau kecamatan…"
-            aria-label="Cari desa atau kecamatan"
-            className="h-9 w-56 rounded-md border bg-transparent px-3 text-sm"
+            placeholder="Cari nama desa atau kecamatan…"
+            aria-label="Cari nama desa atau kecamatan"
+            className="h-11 w-64 max-w-full rounded-lg border bg-transparent px-3 text-sm"
           />
         <Select value={status} onValueChange={(v) => setStatus(v as 'semua' | Status)}>
-          <SelectTrigger size="sm" className="w-44" aria-label="Filter status">
+          <SelectTrigger className="h-11 w-44" aria-label="Filter status">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -129,17 +133,39 @@ export function KelengkapanCard() {
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {data.isError && <p className="text-sm text-red-700">{(data.error as Error).message}</p>}
+        {data.isError && (
+          <StatusState
+            tipe="gagal"
+            judul="Kelengkapan data gagal dimuat"
+            deskripsi={(data.error as Error).message}
+            aksi={
+              <Button variant="outline" onClick={() => data.refetch()} disabled={data.isFetching}>
+                {data.isFetching ? 'Memuat…' : 'Coba lagi'}
+              </Button>
+            }
+          />
+        )}
 
         {ring && (
           <div className="grid gap-3 sm:grid-cols-4">
             {(Object.keys(STATUS) as Status[]).map((s) => (
-              <div key={s} className="rounded-xl border p-3" title={STATUS[s].hint}>
-                <p className="text-xs text-muted-foreground">{STATUS[s].label}</p>
+              <div
+                key={s}
+                className={
+                  s === 'belum_dipetakan'
+                    ? 'rounded-lg border border-amber-700/50 bg-amber-50 p-3'
+                    : 'rounded-lg border p-3'
+                }
+                title={STATUS[s].hint}
+              >
+                <p className={s === 'belum_dipetakan' ? 'text-xs font-semibold text-amber-900' : 'text-xs text-muted-foreground'}>
+                  {STATUS[s].label}
+                  {s === 'belum_dipetakan' ? ' — perlu dipetakan' : ''}
+                </p>
                 <p className="text-xl font-semibold tabular-nums">{nf(ring.per_status[s] ?? 0)} desa</p>
               </div>
             ))}
-            <div className="rounded-xl border p-3 sm:col-span-4 text-sm text-muted-foreground">
+            <div className="rounded-lg border p-3 sm:col-span-4 text-sm text-muted-foreground">
               SR tercatat <strong className="text-foreground">{nf(ring.sr_tercatat)}</strong> · SR di peta{' '}
               <strong className="text-foreground">{nf(ring.sr_peta)}</strong> · pipa{' '}
               <strong className="text-foreground">{formatKm(ring.pipa_km)}</strong> · desa tanpa profil Pokmas{' '}
@@ -153,9 +179,9 @@ export function KelengkapanCard() {
           </div>
         )}
 
-        <div className="max-h-[480px] overflow-auto rounded-xl border">
+        <div className="max-h-[480px] overflow-auto rounded-lg border">
           <Table>
-            <TableHeader className="sticky top-0 bg-card">
+            <TableHeader className="sticky top-0 z-10 bg-card [&_th]:bg-card">
               <TableRow>
                 {kepalaSort('nama', 'Desa')}
                 {kepalaSort('kecamatan', 'Kecamatan')}
@@ -168,11 +194,19 @@ export function KelengkapanCard() {
             </TableHeader>
             <TableBody>
               {halamanRows.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell className="font-medium">{r.nama}</TableCell>
+                <TableRow
+                  key={r.id}
+                  className="cursor-pointer hover:bg-muted/50"
+                  onClick={() => navigate(`/desa/${r.id}`)}
+                >
+                  <TableCell className="font-medium">
+                    <Tautan href={`/desa/${r.id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>
+                      {r.nama}
+                    </Tautan>
+                  </TableCell>
                   <TableCell className="text-muted-foreground">{r.kecamatan}</TableCell>
                   <TableCell>
-                    <Badge variant={STATUS[r.status].variant} title={STATUS[r.status].hint}>
+                    <Badge variant={STATUS[r.status].variant} className={STATUS[r.status].kelas} title={STATUS[r.status].hint}>
                       {STATUS[r.status].label}
                     </Badge>
                   </TableCell>
@@ -187,7 +221,9 @@ export function KelengkapanCard() {
               {data.data && rows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={7} className="py-6 text-center text-muted-foreground">
-                    Tidak ada desa yang cocok dengan filter/pencarian ini.
+                    {(data.data?.data.length ?? 0) === 0
+                      ? 'Belum ada data desa.'
+                      : 'Tidak ada desa yang cocok dengan filter/pencarian ini.'}
                   </TableCell>
                 </TableRow>
               )}

@@ -52,7 +52,7 @@ export function OmAsetPanel({ featureId, networkId, kondisi, bisaCatat: bisaCata
   return (
     <section className="om-aset" aria-label="Operasi dan pemeliharaan aset">
       <h3>Pemeliharaan</h3>
-      {om.isPending && <p className="om-muted">Memuat data O&M…</p>}
+      {om.isPending && <p className="om-muted">Memuat data Operasi & Pemeliharaan…</p>}
       {om.isError && <p role="alert" className="om-error">{(om.error as Error).message}</p>}
       {om.data && (
         <>
@@ -61,7 +61,7 @@ export function OmAsetPanel({ featureId, networkId, kondisi, bisaCatat: bisaCata
           <JadwalBagian featureId={featureId} jadwal={om.data.jadwal} bisaCatat={bisaCatat} />
           <GangguanBagian gangguan={om.data.gangguan} featureId={featureId} networkId={networkId} bisaCatat={bisaCatat} />
           <details className="om-riwayat">
-            <summary>Riwayat O&amp;M ({om.data.riwayat.length})</summary>
+            <summary>Riwayat Operasi &amp; Pemeliharaan ({om.data.riwayat.length})</summary>
             {om.data.riwayat.length === 0 && <p className="om-muted">Belum ada riwayat.</p>}
             <ol className="om-riwayat-list">
               {om.data.riwayat.map((r, i) => (

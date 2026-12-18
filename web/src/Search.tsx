@@ -1,4 +1,5 @@
 import { useState, type KeyboardEvent } from 'react'
+import { Search as SearchIcon, X } from 'lucide-react'
 import { useMapStore } from './store'
 import { FEATURE_META, ikonHtml } from './featureIcons'
 import { SUMBER_ALAMAT, hasilDariKoordinat, parseKoordinat, type HasilLokasi } from './cariLokasi'
@@ -120,10 +121,7 @@ export function SearchBox({ features, units, desa }: Props) {
   return (
     <div className={`island${open ? ' is-open' : ''}${showResults ? ' has-results' : ''}`} role="search">
       <div className="island-bar" onClick={(e) => e.currentTarget.querySelector('input')?.focus()}>
-        <svg className="island-icon" viewBox="0 0 24 24" aria-hidden="true" width="18" height="18">
-          <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
-          <path d="M20 20l-4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-        </svg>
+        <SearchIcon className="island-icon" size={18} aria-hidden="true" />
         <input
           aria-label="Cari unit, desa, fitur, alamat, atau koordinat"
           aria-expanded={showResults && hasil.length > 0}
@@ -139,7 +137,7 @@ export function SearchBox({ features, units, desa }: Props) {
         />
         {query ? (
           <button type="button" className="island-clear" aria-label="Hapus pencarian" onMouseDown={(e) => e.preventDefault()} onClick={() => setQuery('')}>
-            ×
+            <X size={16} aria-hidden="true" />
           </button>
         ) : (
           !focused && (

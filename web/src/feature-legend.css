@@ -1,23 +1,69 @@
-/* Legenda jenis fitur. Mengikuti gaya .legend, tapi di kiri bawah yang paling bawah. */
+/* Legenda sekaligus filter jenis fitur. Token peta yang sama dengan legenda SPM (.legend):
+   krem melayang, hairline, radius 8px, font 13px. Di dalam .legend-stack posisinya statis. */
 .feature-legend {
   position: absolute;
   left: 16px;
   bottom: 16px;
   z-index: 1000;
-  max-width: 220px;
-  padding: 8px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  font-size: 12px;
-  color: #1f2937;
+  width: min(248px, calc(100vw - 24px));
+  padding: 4px 12px 8px;
+  background: var(--map-float);
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
+  box-shadow: var(--map-shadow-float);
+  -webkit-backdrop-filter: blur(var(--map-float-blur));
+  backdrop-filter: blur(var(--map-float-blur));
+  font-size: var(--map-text-sm);
+  line-height: var(--map-leading-sm);
+  color: var(--map-text);
 }
 .stage.has-panel .feature-legend { left: calc(var(--map-panel-width) + 16px); }
-.feature-legend summary { cursor: pointer; font-weight: 600; list-style: none; }
+.feature-legend summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
 .feature-legend summary::-webkit-details-marker { display: none; }
-.feature-legend ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
-.feature-legend li { display: flex; align-items: center; gap: 8px; }
-.feature-legend-garis { width: 20px; height: 4px; border-radius: 2px; flex: none; }
-.feature-legend-ikon { display: inline-flex; flex: none; }
-.feature-legend-filter { display: flex; align-items: center; gap: 8px; cursor: pointer; flex: 1; }
-.feature-legend-jumlah { margin-left: auto; color: #6b7280; font-variant-numeric: tabular-nums; }
+.feature-legend summary:focus-visible { outline: 2px solid var(--map-accent); outline-offset: 2px; }
+.feature-legend ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.feature-legend li { display: flex; align-items: center; }
+.feature-legend-garis { width: 20px; height: 6px; border-radius: 3px; flex: none; }
+.feature-legend-ikon { display: inline-flex; flex: none; width: 20px; justify-content: center; }
+.feature-legend-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-height: 44px;
+  cursor: pointer;
+}
+.feature-legend-filter input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  accent-color: #b8431f;
+}
+.feature-legend-jumlah {
+  margin-left: auto;
+  color: var(--map-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.feature-legend-semua {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-top: 1px solid var(--map-border);
+  background: transparent;
+  color: var(--map-accent-strong);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.feature-legend-semua:hover { background: var(--map-accent-soft); }
+.feature-legend-semua:focus-visible { outline: 2px solid var(--map-accent); outline-offset: -2px; }
