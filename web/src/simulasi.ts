@@ -715,6 +715,38 @@ export type ModelImpor = {
 
 export class InpTidakValid extends Error {}
 
+/** Jumlah angka desimal pada teks angka mentah; 107.190 terbaca 3, bukan 2. */
+function desimalMentah(teks: string | undefined): number | null {
+  if (!teks) return null
+  const cocok = teks.trim().match(/^[+-]?(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/)
+  if (!cocok) return null
+  const desimal = cocok[2]?.length ?? 0
+  const eksponen = cocok[3] ? Number(cocok[3]) : 0
+  return Math.max(0, desimal - eksponen)
+}
+
+/**
+ * Bersihkan titik belok yang tidak menambah bentuk jalur: duplikat berurutan
+ * persis sama dan titik yang persis sama dengan salah satu node ujung.
+ * Hanya geometri tampil/aset; teks .inp asli tidak diubah.
+ */
+export function bersihkanVertices(
+  vertices: [number, number][],
+  ujungA?: [number, number] | null,
+  ujungB?: [number, number] | null,
+): [number, number][] {
+  const hasil: [number, number][] = []
+  for (const v of vertices) {
+    if (ujungA && v[0] === ujungA[0] && v[1] === ujungA[1]) continue
+    if (ujungB && v[0] === ujungB[0] && v[1] === ujungB[1]) continue
+    const terakhir = hasil[hasil.length - 1]
+    if (terakhir && v[0] === terakhir[0] && v[1] === terakhir[1]) continue
+    hasil.push(v)
+  }
+  return hasil
+}
+
+
 function parseAngka(s: string | undefined): number | null {
   if (s === undefined) return null
   const n = Number(s)
@@ -763,10 +795,16 @@ export function parseInp(teks: string): ModelImpor {
   }
 
   const koordinat = new Map<string, [number, number]>()
+  const desimalKoordinat: number[] = []
   for (const [id, x, y] of sections.get('COORDINATES') ?? []) {
     const nx = parseAngka(x)
     const ny = parseAngka(y)
-    if (id && nx !== null && ny !== null) koordinat.set(id, [nx, ny])
+    if (id && nx !== null && ny !== null) {
+      koordinat.set(id, [nx, ny])
+      const dx = desimalMentah(x)
+      const dy = desimalMentah(y)
+      if (dx !== null && dy !== null) desimalKoordinat.push(Math.min(dx, dy))
+    }
   }
   if (koordinat.size === 0) {
     peringatan.push(
@@ -818,11 +856,15 @@ export function parseInp(teks: string): ModelImpor {
   }
 
   const verticesPerPipa = new Map<string, [number, number][]>()
+  const desimalVertices: number[] = []
   for (const [id, x, y] of sections.get('VERTICES') ?? []) {
     const nx = parseAngka(x)
     const ny = parseAngka(y)
     if (id && nx !== null && ny !== null) {
       verticesPerPipa.set(id, [...(verticesPerPipa.get(id) ?? []), [nx, ny]])
+      const dx = desimalMentah(x)
+      const dy = desimalMentah(y)
+      if (dx !== null && dy !== null) desimalVertices.push(Math.min(dx, dy))
     }
   }
 
@@ -931,6 +973,61 @@ export function parseInp(teks: string): ModelImpor {
     peringatan.push(`${nodes.length - berkoordinat.length} node tidak punya koordinat dan tidak digambar di peta.`)
   }
 
+  // Titik belok ganda dibersihkan dari geometri tampil/aset saja.
+  let verticesDibersihkan = 0
+  for (const l of links) {
+    const bersih = bersihkanVertices(l.vertices, koordinat.get(l.dari), koordinat.get(l.ke))
+    verticesDibersihkan += l.vertices.length - bersih.length
+    l.vertices = bersih
+  }
+  if (verticesDibersihkan > 0) {
+    peringatan.push(
+      `${verticesDibersihkan} titik belok ganda atau sama dengan node ujung dibersihkan dari tampilan peta; teks .inp asli dan hasil simulasi tidak berubah.`,
+    )
+  }
+
+  if (koordinatGeografis) {
+    // Presisi kasar: mayoritas baris koordinat hanya <= 3 desimal. Satu
+    // langkah 0,001 derajat kira-kira 110 m, jadi layout di peta satelit
+    // bisa tampak bergeser dari gambar latar EPANET walau berkas digambar
+    // persis apa adanya.
+    const kasar = (daftar: number[]) =>
+      daftar.length > 0 && daftar.filter((d) => d <= 3).length * 2 > daftar.length
+    const desimalUmum = (daftar: number[]) => {
+      const hitung = new Map<number, number>()
+      for (const d of daftar.filter((x) => x <= 3)) hitung.set(d, (hitung.get(d) ?? 0) + 1)
+      return [...hitung.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 3
+    }
+    if (kasar(desimalKoordinat)) {
+      const n = desimalUmum(desimalKoordinat)
+      const geser = n >= 3 ? 'sekitar 100 m' : n === 2 ? 'sekitar 1 km' : 'beberapa kilometer'
+      peringatan.push(
+        `Koordinat node pada berkas hanya ${n} angka desimal, jadi posisi di peta bisa bergeser ${geser} dari posisi sebenarnya dan layout-nya bisa berbeda dari gambar latar di EPANET. Ini bukan kesalahan impor: arsgis menggambar persis isi berkas. Untuk posisi yang tepat, pakai koordinat 6-7 angka desimal dari GIS/Google Earth, atau geser node manual di peta. Simulasi tetap bisa dijalankan.`,
+      )
+    } else if (kasar(desimalVertices)) {
+      const n = desimalUmum(desimalVertices)
+      peringatan.push(
+        `Koordinat titik belok pipa pada berkas hanya ${n} angka desimal, jadi jalur pipa di peta bisa bergeser sekitar 100 m dari posisi sebenarnya walau node-nya tepat. Pakai koordinat titik belok 6-7 angka desimal dari GIS/Google Earth, atau geser titik belok manual di peta. Simulasi tetap bisa dijalankan.`,
+      )
+    }
+
+    // Node bertumpuk pada koordinat persis sama.
+    const kelompok = new Map<string, string[]>()
+    for (const n of berkoordinat) {
+      const [x, y] = n.koordinat as [number, number]
+      const kunci = `${x},${y}`
+      kelompok.set(kunci, [...(kelompok.get(kunci) ?? []), n.id])
+    }
+    const bertumpuk = [...kelompok.values()].filter((ids) => ids.length > 1)
+    if (bertumpuk.length > 0) {
+      const tampil = bertumpuk.slice(0, 5).map((ids) => ids.join(' dan ')).join('; ')
+      const sisa = bertumpuk.length - 5
+      peringatan.push(
+        `Ada node bertumpuk pada koordinat yang persis sama: ${tampil}${sisa > 0 ? `; dan ${sisa} kelompok lain` : ''}. Di peta mereka tampil sebagai satu titik; geser node ke posisi sebenarnya bila memang berbeda tempat.`,
+      )
+    }
+  }
+
   const units = (sections.get('OPTIONS') ?? []).find((b) => b[0]?.toUpperCase() === 'UNITS')?.[1]?.toUpperCase()
   if (units && units !== 'LPS') {
     peringatan.push(
@@ -1015,7 +1112,7 @@ export function petakanKeAset(model: ModelImpor): { aset: AsetImpor[]; perJenis:
         diameter_mm: l.diameterMm === null ? null : Math.round(l.diameterMm),
         elevasi_m: null,
         kapasitas_m3: null,
-        geometry: { type: 'LineString', coordinates: [a, ...l.vertices, b] },
+        geometry: { type: 'LineString', coordinates: [a, ...bersihkanVertices(l.vertices, a, b), b] },
         extra: {
           sumber: 'impor_epanet',
           epanet_id: l.id,

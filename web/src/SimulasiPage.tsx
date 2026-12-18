@@ -423,6 +423,9 @@ export function SimulasiPage() {
       setRekomendasi(null)
       setGalat(null)
       setCatatan(catatanBaru)
+      // Catatan pemuatan (termasuk peringatan presisi koordinat impor)
+      // harus terlihat, bukan hanya pesan bilah status yang sekilas.
+      if (catatanBaru.length > 0) setPanelBuka(true)
       setKotor(false)
       mintaFitRef.current = baru.nodes.length > 0
     },
@@ -1020,7 +1023,12 @@ export function SimulasiPage() {
       const { model: editor, peringatan } = dariModelImpor(parsed)
       mintaGantiModel(() => {
         muatModel(editor, parsed.judul, 'impor', [...parsed.peringatan, ...peringatan])
-        setPesan(`Berkas ${file.name} dimuat: ${editor.nodes.length} node, ${editor.links.length} link. Model bisa diedit lalu disimulasikan.`)
+        setPesan(
+          `Berkas ${file.name} dimuat: ${editor.nodes.length} node, ${editor.links.length} link.` +
+            (parsed.peringatan.length + peringatan.length > 0
+              ? ' Ada catatan pemuatan di panel kanan, periksa sebelum mensimulasi.'
+              : ' Model bisa diedit lalu disimulasikan.'),
+        )
       })
     } catch (e) {
       setGalat(e instanceof InpTidakValid ? e.message : `Berkas tidak bisa dibaca: ${String(e)}`)
