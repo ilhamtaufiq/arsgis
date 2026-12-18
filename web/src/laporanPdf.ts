@@ -46,6 +46,31 @@ export type TabelLaporan = {
   judul?: string
   kolom: string[]
   baris: string[][]
+  /** Kolom yang diratakan kanan (angka); kosong = deteksi otomatis renderer. */
+  kolomRataKanan?: boolean[]
+  /**
+   * Indeks kolom keparahan yang digambar sebagai lencana berwarna
+   * (nilai "Kritis"/"Peringatan"/"Info"); teksnya tetap tertulis supaya
+   * terbaca saat dicetak hitam-putih.
+   */
+  lencanaKolom?: number
+  /** Tabel pendukung yang tampil lebih redup, mis. varian yang ditolak. */
+  redup?: boolean
+}
+
+/** Satu angka kunci pada sampul dan kotak KPI ringkasan hasil. */
+export type KpiLaporan = {
+  label: string
+  nilai: string
+  keterangan?: string
+}
+
+/** Rekomendasi teruji sebagai blok terstruktur pada laporan. */
+export type BlokRekomendasiLaporan = {
+  judul: string
+  tindakan: string[]
+  perbaikan: string
+  estimasi: string
 }
 
 /** Data grafik vektor satu profil memanjang pada lampiran laporan. */
@@ -77,6 +102,16 @@ export type BagianLaporan = {
   peringatan?: string
   baris: string[]
   tabel: TabelLaporan[]
+  /** Kotak KPI sesudah baris bagian (ringkasan hasil simulasi). */
+  kpi?: KpiLaporan[]
+  /** Blok rekomendasi teruji, digambar sesudah tabel ke-blokSesudahTabelKe. */
+  blokRekomendasi?: BlokRekomendasiLaporan[]
+  blokSesudahTabelKe?: number
+  blokJudul?: string
+  blokIntro?: string
+  /** Baris penutup sesudah tabel/blok, mis. asumsi harga satuan. */
+  barisAkhir?: string[]
+  barisAkhirJudul?: string
   /** Teks monospace apa adanya (lampiran laporan EPANET). */
   teksMono?: string
   /** True bila skema jaringan digambar pada bagian ini. */
@@ -97,10 +132,20 @@ export type SkemaLaporan = {
   keterangan: string
 }
 
+export type KeadaanHasilLaporan = 'segar' | 'basi' | 'belum'
+
 export type LaporanSimulasi = {
   judulModel: string
   asalLabel: string
   dibuatPadaLabel: string
+  /** Tanggal singkat untuk footer halaman isi. */
+  dibuatPadaSingkatLabel: string
+  /** Sampul laporan: keadaan hasil dan angka kunci. */
+  sampul: {
+    keadaan: KeadaanHasilLaporan
+    keadaanLabel: string
+    kpi: KpiLaporan[]
+  }
   bagian: BagianLaporan[]
   skema: SkemaLaporan | null
   catatan: string[]
@@ -287,6 +332,37 @@ function bagianCatatan(m: MasukanLaporan): BagianLaporan {
   return { id: 'catatan-pemuatan', judul: 'Catatan pemuatan model', baris: [...m.catatan], tabel: [] }
 }
 
+/** Angka ringkasan hasil untuk kotak KPI hasil dan sampul laporan. */
+function ringkasanHasil(m: MasukanLaporan): {
+  terendah: { id: string; v: number } | null
+  tertinggi: { id: string; v: number } | null
+  tercepat: { id: string; v: number } | null
+} {
+  if (!m.hasil) return { terendah: null, tertinggi: null, tercepat: null }
+  const hasil = m.hasil
+  const tekanan = m.model.nodes
+    .filter((n) => n.jenis === 'junction')
+    .map((n) => ({ id: n.id, v: hasil.nodes.get(n.id)?.tekananM ?? null }))
+    .filter((x): x is { id: string; v: number } => x.v !== null)
+  const kecepatan = m.model.links
+    .map((l) => ({ id: l.id, v: hasil.pipes.get(l.id)?.kecepatanMps ?? null }))
+    .filter((x): x is { id: string; v: number } => x.v !== null)
+  return {
+    terendah: tekanan.reduce<{ id: string; v: number } | null>(
+      (best, cur) => (best === null || cur.v < best.v ? cur : best),
+      null,
+    ),
+    tertinggi: tekanan.reduce<{ id: string; v: number } | null>(
+      (best, cur) => (best === null || cur.v > best.v ? cur : best),
+      null,
+    ),
+    tercepat: kecepatan.reduce<{ id: string; v: number } | null>(
+      (best, cur) => (best === null || Math.abs(cur.v) > Math.abs(best.v) ? cur : best),
+      null,
+    ),
+  }
+}
+
 function bagianHasil(m: MasukanLaporan): BagianLaporan {
   const { model, hasil } = m
   const baris: string[] = []
@@ -299,26 +375,10 @@ function bagianHasil(m: MasukanLaporan): BagianLaporan {
       'HASIL BASI — model berubah setelah simulasi terakhir. Angka hasil di bawah adalah hasil simulasi sebelumnya dan ditandai basi; jalankan ulang simulasi untuk hasil terbaru.'
   }
 
+  const ringkas = ringkasanHasil(m)
+  const kpi: KpiLaporan[] = []
   if (hasil) {
-    const tekanan = model.nodes
-      .filter((n) => n.jenis === 'junction')
-      .map((n) => ({ id: n.id, v: hasil.nodes.get(n.id)?.tekananM ?? null }))
-      .filter((x): x is { id: string; v: number } => x.v !== null)
-    const terendah = tekanan.reduce<{ id: string; v: number } | null>(
-      (best, cur) => (best === null || cur.v < best.v ? cur : best),
-      null,
-    )
-    const tertinggi = tekanan.reduce<{ id: string; v: number } | null>(
-      (best, cur) => (best === null || cur.v > best.v ? cur : best),
-      null,
-    )
-    const kecepatan = model.links
-      .map((l) => ({ id: l.id, v: hasil.pipes.get(l.id)?.kecepatanMps ?? null }))
-      .filter((x): x is { id: string; v: number } => x.v !== null)
-    const tercepat = kecepatan.reduce<{ id: string; v: number } | null>(
-      (best, cur) => (best === null || Math.abs(cur.v) > Math.abs(best.v) ? cur : best),
-      null,
-    )
+    const { terendah, tertinggi, tercepat } = ringkas
     const tandaBasi = m.hasilBasi ? ' (basi)' : ''
     baris.push(
       `Tekanan terendah${tandaBasi}: ${terendah ? `${fmtLaporan(terendah.v, 1)} m (${terendah.id})` : '–'}`,
@@ -331,6 +391,35 @@ function bagianHasil(m: MasukanLaporan): BagianLaporan {
         `Temuan: ${r.total} (kritis ${r.kritis}, peringatan ${r.peringatan}, info ${r.info}), skor pelanggaran ${fmtLaporan(m.analisis.skor, 0)}`,
       )
     }
+    const keteranganBasi = m.hasilBasi ? 'Hasil basi' : undefined
+    kpi.push(
+      {
+        label: 'Tekanan terendah',
+        nilai: terendah ? `${fmtLaporan(terendah.v, 1)} m` : '–',
+        keterangan: terendah ? `${terendah.id}${keteranganBasi ? ` · ${keteranganBasi}` : ''}` : keteranganBasi,
+      },
+      {
+        label: 'Tekanan tertinggi',
+        nilai: tertinggi ? `${fmtLaporan(tertinggi.v, 1)} m` : '–',
+        keterangan: tertinggi ? `${tertinggi.id}${keteranganBasi ? ` · ${keteranganBasi}` : ''}` : keteranganBasi,
+      },
+      {
+        label: 'Kecepatan tertinggi',
+        nilai: tercepat ? `${fmtLaporan(tercepat.v)} m/detik` : '–',
+        keterangan: tercepat ? `${tercepat.id}${keteranganBasi ? ` · ${keteranganBasi}` : ''}` : keteranganBasi,
+      },
+      m.analisis
+        ? {
+            label: 'Temuan',
+            nilai: `${m.analisis.ringkasan.total}`,
+            keterangan: `kritis ${m.analisis.ringkasan.kritis} · peringatan ${m.analisis.ringkasan.peringatan} · info ${m.analisis.ringkasan.info}`,
+          }
+        : {
+            label: 'Temuan',
+            nilai: '–',
+            keterangan: m.hasilBasi ? 'Hasil basi' : 'Belum dianalisis',
+          },
+    )
   }
   baris.push(
     `Legenda kecepatan link: ${LEGENDA_KECEPATAN.map((l) => l.label).join('; ')}`,
@@ -341,6 +430,7 @@ function bagianHasil(m: MasukanLaporan): BagianLaporan {
   const tabelNode: TabelLaporan = {
     judul: `Tabel node${m.hasilBasi && hasil ? ' (hasil basi)' : ''}`,
     kolom: ['ID', 'Jenis', 'Elevasi/head (m)', 'Demand (L/detik)', 'Tekanan (m)'],
+    kolomRataKanan: [false, false, true, true, true],
     baris: model.nodes.map((n) => [
       n.nama ? `${n.id} (${n.nama})` : n.id,
       LABEL_NODE[n.jenis],
@@ -352,6 +442,7 @@ function bagianHasil(m: MasukanLaporan): BagianLaporan {
   const tabelLink: TabelLaporan = {
     judul: `Tabel link${m.hasilBasi && hasil ? ' (hasil basi)' : ''}`,
     kolom: ['ID', 'Jenis', 'Dari ke', 'Diameter (mm)', 'Panjang (m)', 'Debit (L/detik)', 'Kecepatan (m/detik)', 'Headloss (m/km)'],
+    kolomRataKanan: [false, false, false, true, true, true, true, true],
     baris: model.links.map((l) => {
       const h = hasil?.pipes.get(l.id)
       return [
@@ -389,6 +480,7 @@ function bagianHasil(m: MasukanLaporan): BagianLaporan {
     peringatan,
     baris,
     tabel: [tabelNode, tabelLink],
+    kpi: kpi.length > 0 ? kpi : undefined,
     teksMono,
     skema: true,
   }
@@ -442,6 +534,7 @@ function bagianRekomendasi(m: MasukanLaporan): BagianLaporan {
     tabel.push({
       judul: `Temuan (${analisis.temuan.length})`,
       kolom: ['Keparahan', 'Elemen', 'Nilai (ambang)', 'Rekomendasi teruji untuk temuan ini', 'Penjelasan'],
+      lencanaKolom: 0,
       baris: analisis.temuan.map((t) => {
         let rekomendasiTeks = 'Uji skenario perbaikan belum dijalankan.'
         if (m.rekomendasi) {
@@ -465,6 +558,7 @@ function bagianRekomendasi(m: MasukanLaporan): BagianLaporan {
     })
   }
 
+  const blokRekomendasi: BlokRekomendasiLaporan[] = []
   if (!m.rekomendasi) {
     baris.push('Uji skenario perbaikan: belum dijalankan, jadi belum ada rekomendasi teruji.')
   } else {
@@ -475,28 +569,26 @@ function bagianRekomendasi(m: MasukanLaporan): BagianLaporan {
         : `Uji skenario perbaikan: ${ringkasan.selesai} dari ${ringkasan.total} varian selesai diuji, ${ringkasan.diterima} terbukti, ${ringkasan.ditolak} ditolak, ${ringkasan.gagalTeknis} gagal teknis${ringkasan.dibatalkan ? ', sisanya belum diuji karena dibatalkan' : ''}.`,
     )
     if (m.rekomendasi.daftar.length > 0) {
-      tabel.push({
-        judul: `Rekomendasi teruji (${m.rekomendasi.daftar.length})`,
-        kolom: ['Rekomendasi', 'Tindakan', 'Perbaikan', 'Estimasi biaya (asumsi)'],
-        baris: m.rekomendasi.daftar.map((rek) => {
-          const sesudah = rek.analisis.ringkasan
-          const estimasi = estimasiBiayaVarian(m.model, rek.varian.model, m.harga)
-          return [
-            rek.varian.judul,
-            rek.varian.tindakan.join('; '),
-            `Skor membaik ${fmtLaporan(rek.penilaian.perbaikanSkor, 0)} poin. Temuan ${r.total} menjadi ${sesudah.total} (kritis ${r.kritis} menjadi ${sesudah.kritis}). Tekanan terendah ${fmtLaporan(r.tekananMinM, 1)} m menjadi ${fmtLaporan(sesudah.tekananMinM, 1)} m, tekanan tertinggi ${fmtLaporan(r.tekananMaksM, 1)} m menjadi ${fmtLaporan(sesudah.tekananMaksM, 1)} m, kecepatan tertinggi ${fmtLaporan(r.kecepatanMaksMps)} menjadi ${fmtLaporan(sesudah.kecepatanMaksMps)} m/detik.`,
+      for (const rek of m.rekomendasi.daftar) {
+        const sesudah = rek.analisis.ringkasan
+        const estimasi = estimasiBiayaVarian(m.model, rek.varian.model, m.harga)
+        blokRekomendasi.push({
+          judul: rek.varian.judul,
+          tindakan: [...rek.varian.tindakan],
+          perbaikan: `Skor membaik ${fmtLaporan(rek.penilaian.perbaikanSkor, 0)} poin. Temuan ${r.total} menjadi ${sesudah.total} (kritis ${r.kritis} menjadi ${sesudah.kritis}). Tekanan terendah ${fmtLaporan(r.tekananMinM, 1)} m menjadi ${fmtLaporan(sesudah.tekananMinM, 1)} m, tekanan tertinggi ${fmtLaporan(r.tekananMaksM, 1)} m menjadi ${fmtLaporan(sesudah.tekananMaksM, 1)} m, kecepatan tertinggi ${fmtLaporan(r.kecepatanMaksMps)} menjadi ${fmtLaporan(sesudah.kecepatanMaksMps)} m/detik.`,
+          estimasi:
             estimasi.baris.length > 0
               ? `${formatRupiah(estimasi.total)}${estimasi.lengkap ? '' : ' (belum lengkap)'}${estimasi.belumTermasuk.length > 0 ? `. Belum termasuk: ${estimasi.belumTermasuk.join('; ')}` : ''}`
               : 'Tidak terhitung dari harga satuan saat ini.',
-          ]
-        }),
-      })
+        })
+      }
     }
     const rincianGagal = m.rekomendasi.rincian.filter((h) => h.keadaan !== 'diterima')
     if (rincianGagal.length > 0) {
       tabel.push({
         judul: `Varian yang tidak terbukti (${rincianGagal.length})`,
         kolom: ['Varian', 'Keadaan', 'Tindakan', 'Alasan'],
+        redup: true,
         baris: rincianGagal.map((h) => [
           h.varian.judul,
           h.keadaan === 'gagalTeknis' ? 'Gagal teknis' : 'Ditolak',
@@ -518,8 +610,22 @@ function bagianRekomendasi(m: MasukanLaporan): BagianLaporan {
     }
   }
 
-  baris.push(...barisHarga(m.harga))
-  return { id: 'rekomendasi', judul: 'Rekomendasi', baris, tabel }
+  return {
+    id: 'rekomendasi',
+    judul: 'Rekomendasi',
+    baris,
+    tabel,
+    blokRekomendasi: blokRekomendasi.length > 0 ? blokRekomendasi : undefined,
+    blokSesudahTabelKe: tabel.length > 0 && tabel[0].lencanaKolom !== undefined ? 0 : -1,
+    blokJudul:
+      blokRekomendasi.length > 0 ? `Rekomendasi teruji (${blokRekomendasi.length})` : undefined,
+    blokIntro:
+      blokRekomendasi.length > 0
+        ? 'Varian berikut benar-benar dijalankan ulang di EPANET dan terbukti memperbaiki tanpa temuan kritis baru.'
+        : undefined,
+    barisAkhir: barisHarga(m.harga),
+    barisAkhirJudul: 'Asumsi harga satuan estimasi biaya',
+  }
 }
 
 const LABEL_SEGMEN_LAPORAN: Record<string, string> = { pipa: 'Pipa', pompa: 'Pompa', katup: 'Katup' }
@@ -684,6 +790,7 @@ function bagianLampiranProfilUtama(
         {
           judul: `Titik ${judul}`,
           kolom: ['Node', 'Jenis', 'Jarak kumulatif (m)', 'Elevasi (m)', 'Tekanan sisa (m)', 'Head hidrolik (m)'],
+          kolomRataKanan: [false, false, true, true, true, true],
           baris: profil.titik.map((t) => [
             labelTitikProfil(t),
             LABEL_NODE[t.jenis],
@@ -696,6 +803,7 @@ function bagianLampiranProfilUtama(
         {
           judul: `Segmen ${judul}`,
           kolom: ['Link', 'Jenis', 'Dari -> ke', 'Panjang (m)', 'Diameter (mm)'],
+          kolomRataKanan: [false, false, false, true, true],
           baris: profil.segmen.map((seg) => [
             seg.nama ? `${seg.linkId} (${seg.nama})` : seg.linkId,
             LABEL_SEGMEN_LAPORAN[seg.jenis],
@@ -768,6 +876,46 @@ export function bangunLaporanSimulasi(m: MasukanLaporan): LaporanSimulasi {
               : 'Warna link mengikuti kecepatan, warna node mengikuti tekanan.',
         }
 
+  const keadaan: KeadaanHasilLaporan = !m.hasil ? 'belum' : m.hasilBasi ? 'basi' : 'segar'
+  const ringkasSampul = ringkasanHasil(m)
+  const panjangPipaSampul = m.model.links
+    .filter((l) => l.jenis === 'pipa')
+    .reduce((s, l) => s + panjangLinkM(m.model, l), 0)
+  const kpiSampul: KpiLaporan[] = [
+    { label: 'Node', nilai: `${m.model.nodes.length}` },
+    { label: 'Link', nilai: `${m.model.links.length}` },
+  ]
+  if (m.hasil && ringkasSampul.terendah) {
+    kpiSampul.push({
+      label: 'Tekanan terendah',
+      nilai: `${fmtLaporan(ringkasSampul.terendah.v, 1)} m`,
+      keterangan: `${ringkasSampul.terendah.id}${keadaan === 'basi' ? ' · hasil basi' : ''}`,
+    })
+  } else {
+    kpiSampul.push({ label: 'Total panjang pipa', nilai: `${fmtLaporan(panjangPipaSampul, 0)} m` })
+  }
+  if (keadaan === 'segar' && m.analisis) {
+    kpiSampul.push({
+      label: 'Temuan kritis',
+      nilai: `${m.analisis.ringkasan.kritis}`,
+      keterangan: `dari ${m.analisis.ringkasan.total} temuan`,
+    })
+  } else if (m.hasil && ringkasSampul.tertinggi) {
+    kpiSampul.push({
+      label: 'Tekanan tertinggi',
+      nilai: `${fmtLaporan(ringkasSampul.tertinggi.v, 1)} m`,
+      keterangan: `${ringkasSampul.tertinggi.id}${keadaan === 'basi' ? ' · hasil basi' : ''}`,
+    })
+  } else {
+    kpiSampul.push({
+      label: 'Demand total',
+      nilai: `${fmtLaporan(
+        m.model.nodes.reduce((s, n) => s + (n.jenis === 'junction' ? n.demandLps : 0), 0),
+        3,
+      )} L/detik`,
+    })
+  }
+
   return {
     judulModel: m.judul,
     asalLabel: m.asalLabel,
@@ -775,6 +923,21 @@ export function bangunLaporanSimulasi(m: MasukanLaporan): LaporanSimulasi {
       dateStyle: 'full',
       timeStyle: 'short',
     }).format(m.dibuatPada),
+    dibuatPadaSingkatLabel: new Intl.DateTimeFormat('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(m.dibuatPada),
+    sampul: {
+      keadaan,
+      keadaanLabel:
+        keadaan === 'segar'
+          ? 'Hasil simulasi segar'
+          : keadaan === 'basi'
+            ? 'HASIL BASI'
+            : 'Belum disimulasikan',
+      kpi: kpiSampul,
+    },
     bagian: [
       bagianUmpanBalik(m),
       bagianPropertiModel(m),
