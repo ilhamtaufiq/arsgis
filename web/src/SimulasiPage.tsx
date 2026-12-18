@@ -121,6 +121,12 @@ import {
   type RingkasanUji,
   type Temuan,
 } from './rekomendasi'
+import { buatProfilJalur } from './profilJalur'
+import {
+  PanelProfilMemanjang,
+  type KeadaanHasilProfil,
+  type PilihanProfil,
+} from './ProfilMemanjang'
 import type { HasilSimulasi } from './epanetRun'
 import type { JenisNode } from './simulasi'
 import './map-tokens.css'
@@ -239,6 +245,11 @@ export function SimulasiPage() {
   const [galat, setGalat] = useState<string | null>(null)
   const [berjalan, setBerjalan] = useState(false)
   const [hasil, setHasil] = useState<HasilJalan | null>(null)
+  /** Profil memanjang: node awal/akhir terpilih, mode klik di peta, sorotan dari grafik. */
+  const [profilAwal, setProfilAwal] = useState<string | null>(null)
+  const [profilAkhir, setProfilAkhir] = useState<string | null>(null)
+  const [modeProfil, setModeProfil] = useState(false)
+  const [sorotProfil, setSorotProfil] = useState<PilihanProfil | null>(null)
   const [ambang, setAmbang] = useState<AmbangRekomendasi>(AMBANG_DEFAULT)
   const [rekomendasi, setRekomendasi] = useState<{
     sidik: string
@@ -344,6 +355,17 @@ export function SimulasiPage() {
   )
   const sidikRekomendasi = `${sidikModel}|${JSON.stringify(ambang)}`
   const rekomendasiAktif = rekomendasi && rekomendasi.sidik === sidikRekomendasi ? rekomendasi : null
+  // Profil memanjang hanya memakai tekanan dari hasil yang masih segar;
+  // belum simulasi atau hasil basi berarti profil elevasi saja.
+  const keadaanHasilProfil: KeadaanHasilProfil = !hasil ? 'belum' : hasilBasi ? 'basi' : 'segar'
+  const profil = useMemo(() => {
+    if (!profilAwal || !profilAkhir) return null
+    const tekanan =
+      hasil && !hasilBasi
+        ? new Map([...hasil.hasil.nodes].map(([id, v]) => [id, v.tekananM] as const))
+        : null
+    return buatProfilJalur(model, profilAwal, profilAkhir, tekanan)
+  }, [model, profilAwal, profilAkhir, hasil, hasilBasi])
   const nodeTerpilih = pilihan?.kind === 'node' ? (model.nodes.find((n) => n.id === pilihan.id) ?? null) : null
   const linkTerpilih = pilihan?.kind === 'link' ? (model.links.find((l) => l.id === pilihan.id) ?? null) : null
   const demandTotal = model.nodes.reduce((s, n) => s + (n.jenis === 'junction' ? n.demandLps : 0), 0)
@@ -668,6 +690,23 @@ export function SimulasiPage() {
 
   const klikNode = useCallback(
     (node: NodeEditor) => {
+      if (modeProfil) {
+        if (!profilAwal || (profilAwal && profilAkhir)) {
+          setProfilAwal(node.id)
+          setProfilAkhir(null)
+          setPesan(`Node awal profil: ${node.id}. Klik node akhir di peta.`)
+        } else {
+          setProfilAkhir(node.id)
+          setModeProfil(false)
+          setPanelBuka(true)
+          setPesan(
+            node.id === profilAwal
+              ? `Node akhir sama dengan node awal (${node.id}); pilih node akhir yang berbeda di panel Profil memanjang.`
+              : `Profil memanjang ${profilAwal} ke ${node.id} ditampilkan di panel.`,
+          )
+        }
+        return
+      }
       if (alat === 'pipa' || alat === 'pompa' || alat === 'katup') {
         if (!draf) {
           setDraf({ jenis: alat, dari: node.id, vertices: [] })
@@ -684,12 +723,25 @@ export function SimulasiPage() {
       setPilihan({ kind: 'node', id: node.id })
       setPanelBuka(true)
     },
-    [alat, draf, selesaiLink, hapusNode],
+    [alat, draf, selesaiLink, hapusNode, modeProfil, profilAwal, profilAkhir],
   )
 
   const klikPeta = useCallback(
     (latlng: L.LatLng) => {
       setGalat(null)
+      if (modeProfil) {
+        const dekat = nodeDekat(latlng)
+        if (dekat) {
+          klikNode(dekat)
+        } else {
+          setPesan(
+            !profilAwal || (profilAwal && profilAkhir)
+              ? 'Mode pilih profil: klik node awal pada jaringan.'
+              : `Mode pilih profil: klik node akhir pada jaringan (awal ${profilAwal}).`,
+          )
+        }
+        return
+      }
       if (alat === 'junction' || alat === 'reservoir' || alat === 'tank') {
         const dekat = nodeDekat(latlng)
         if (dekat) {
@@ -724,7 +776,7 @@ export function SimulasiPage() {
         setTitikBelok(null)
       }
     },
-    [alat, draf, klikNode, model, nodeDekat, ubah, deteksiOtomatis, deteksiElevasiNode],
+    [alat, draf, klikNode, model, nodeDekat, ubah, deteksiOtomatis, deteksiElevasiNode, modeProfil, profilAwal, profilAkhir],
   )
   const klikPetaRef = useRef(klikPeta)
   klikPetaRef.current = klikPeta
@@ -738,23 +790,34 @@ export function SimulasiPage() {
     if (!map || !layer) return
     layer.clearLayers()
 
+    // Jalur profil memanjang disorot oranye di atas warna hasil; elemen yang
+    // sedang disorot dari grafik profil lebih tebal lagi.
+    const segmenProfil = new Set(profil?.keadaan === 'ok' ? profil.segmen.map((s) => s.linkId) : [])
+    const nodeProfil = new Set(profil?.keadaan === 'ok' ? profil.titik.map((t) => t.nodeId) : [])
+
     for (const link of model.links) {
       const coords = coordsLink(model, link).map(([lng, lat]) => [lat, lng] as [number, number])
       if (coords.length < 2) continue
       const hasilLink = hasil && !hasilBasi ? hasil.hasil.pipes.get(link.id) : undefined
       const terpilih = pilihan?.kind === 'link' && pilihan.id === link.id
-      const warna = hasilLink
-        ? warnaKecepatan(hasilLink.kecepatanMps)
-        : link.jenis === 'pompa'
-          ? '#b45309'
-          : link.jenis === 'katup'
-            ? '#7c3aed'
-            : link.status === 'tutup'
-              ? '#9ca3af'
-              : '#2563eb'
+      const dalamProfil = segmenProfil.has(link.id)
+      const disorot = sorotProfil?.kind === 'link' && sorotProfil.id === link.id
+      const warna = disorot
+        ? '#b8431f'
+        : dalamProfil
+          ? '#df5e3a'
+          : hasilLink
+            ? warnaKecepatan(hasilLink.kecepatanMps)
+            : link.jenis === 'pompa'
+              ? '#b45309'
+              : link.jenis === 'katup'
+                ? '#7c3aed'
+                : link.status === 'tutup'
+                  ? '#9ca3af'
+                  : '#2563eb'
       const garis = L.polyline(coords, {
         color: warna,
-        weight: terpilih ? 6 : 4,
+        weight: disorot ? 8 : terpilih || dalamProfil ? 6 : 4,
         opacity: 0.95,
         dashArray: link.status === 'tutup' ? '6 6' : undefined,
         bubblingMouseEvents: false,
@@ -767,7 +830,9 @@ export function SimulasiPage() {
         { sticky: true },
       )
       garis.on('click', () => {
-        if (alat === 'hapus') {
+        if (modeProfil) {
+          setPesan('Mode pilih profil: klik node awal atau node akhir pada jaringan, bukan link.')
+        } else if (alat === 'hapus') {
           ubah({ tipe: 'hapusLink', id: link.id })
           setPilihan(null)
           setPesan(`${LABEL_LINK[link.jenis]} ${link.id} dihapus.`)
@@ -921,14 +986,16 @@ export function SimulasiPage() {
     for (const node of model.nodes) {
       const hasilNode = hasil && !hasilBasi ? hasil.hasil.nodes.get(node.id) : undefined
       const terpilih = pilihan?.kind === 'node' && pilihan.id === node.id
+      const dalamProfil = nodeProfil.has(node.id)
+      const disorot = sorotProfil?.kind === 'node' && sorotProfil.id === node.id
       const warna = hasilNode ? warnaTekanan(hasilNode.tekananM) : undefined
       const marker = L.marker([node.lat, node.lng], {
-        draggable: alat === 'pilih',
+        draggable: alat === 'pilih' && !modeProfil,
         bubblingMouseEvents: false,
         zIndexOffset: 1000,
         icon: L.divIcon({
           className: 'sim-page-ikon-node',
-          html: `<span class="node ${node.jenis}${terpilih ? ' terpilih' : ''}"${warna ? ` style="background:${warna}"` : ''}>${node.id}</span>`,
+          html: `<span class="node ${node.jenis}${terpilih ? ' terpilih' : ''}${dalamProfil ? ' profil' : ''}${disorot ? ' sorot-profil' : ''}"${warna ? ` style="background:${warna}"` : ''}>${node.id}</span>`,
           iconSize: [34, 22],
           iconAnchor: [17, 11],
         }),
@@ -957,7 +1024,7 @@ export function SimulasiPage() {
       const batas = L.latLngBounds(model.nodes.map((n) => [n.lat, n.lng] as [number, number]))
       map.fitBounds(batas.pad(0.15), { maxZoom: 17 })
     }
-  }, [model, pilihan, titikBelok, draf, hasil, hasilBasi, alat, ubah, deteksiOtomatis, deteksiElevasiNode])
+  }, [model, pilihan, titikBelok, draf, hasil, hasilBasi, alat, ubah, deteksiOtomatis, deteksiElevasiNode, profil, sorotProfil, modeProfil])
 
   // Pintasan keyboard: undo/redo, hapus pilihan, batalkan draf.
   useEffect(() => {
@@ -974,6 +1041,7 @@ export function SimulasiPage() {
         setDraf(null)
         setPilihan(null)
         setTitikBelok(null)
+        setModeProfil(false)
       } else if (e.key === 'Backspace' && draf && draf.vertices.length > 0) {
         // Batalkan titik belok draf terakhir tanpa membatalkan seluruh draf.
         e.preventDefault()
@@ -1329,15 +1397,20 @@ export function SimulasiPage() {
       setPesan(`Elemen ${t.elemenId} hanya ada pada model varian yang diuji, bukan pada model Anda, jadi tidak bisa difokuskan di peta.`)
       return
     }
-    setPilihan({ kind: t.elemenKind, id: t.elemenId })
+    fokusElemen({ kind: t.elemenKind, id: t.elemenId })
+  }
+
+  /** Pilih elemen dan pusatkan peta padanya; dipakai temuan rekomendasi dan grafik profil. */
+  function fokusElemen(p: PilihanProfil) {
+    setPilihan(p)
     const map = mapRef.current
     if (!map) return
     const zoom = Math.max(map.getZoom(), 16)
-    if (t.elemenKind === 'node') {
-      const n = model.nodes.find((x) => x.id === t.elemenId)
+    if (p.kind === 'node') {
+      const n = model.nodes.find((x) => x.id === p.id)
       if (n) map.setView([n.lat, n.lng], zoom)
     } else {
-      const l = model.links.find((x) => x.id === t.elemenId)
+      const l = model.links.find((x) => x.id === p.id)
       if (l) {
         const coords = coordsLink(model, l)
         const tengah = coords[Math.floor(coords.length / 2)]
@@ -1482,6 +1555,7 @@ export function SimulasiPage() {
                 setAlat(id)
                 setDraf(null)
                 setTitikBelok(null)
+                setModeProfil(false)
               }}
             >
               <Ikon size={19} aria-hidden="true" />
@@ -1702,6 +1776,32 @@ export function SimulasiPage() {
             </section>
           )}
 
+          <PanelProfilMemanjang
+            model={model}
+            profil={profil}
+            awal={profilAwal}
+            akhir={profilAkhir}
+            onAwal={setProfilAwal}
+            onAkhir={setProfilAkhir}
+            modePilih={modeProfil}
+            onModePilih={(aktif) => {
+              setModeProfil(aktif)
+              if (aktif) {
+                setDraf(null)
+                setPesan(
+                  !profilAwal || (profilAwal && profilAkhir)
+                    ? 'Mode pilih profil: klik node awal di peta.'
+                    : `Mode pilih profil: klik node akhir di peta (awal ${profilAwal}).`,
+                )
+              }
+            }}
+            keadaanHasil={keadaanHasilProfil}
+            sorot={sorotProfil}
+            onSorot={setSorotProfil}
+            onFokus={fokusElemen}
+            namaBerkas={namaBerkas}
+          />
+
           {hasil && ringkasanHasil && (
             <section aria-label="Hasil simulasi">
               <h2>Hasil simulasi{hasilBasi ? ' (basi)' : ''}</h2>
@@ -1823,7 +1923,13 @@ export function SimulasiPage() {
       </div>
 
       <footer className="sim-page-status" role="status">
-        <span>{ALAT.find((a) => a.id === alat)?.petunjuk}</span>
+        <span>
+          {modeProfil
+            ? !profilAwal || (profilAwal && profilAkhir)
+              ? 'Mode pilih profil: klik node awal di peta, Escape untuk batal.'
+              : `Mode pilih profil: klik node akhir di peta (awal ${profilAwal}), Escape untuk batal.`
+            : ALAT.find((a) => a.id === alat)?.petunjuk}
+        </span>
         {draf && (
           <span>
             Menggambar {LABEL_LINK[draf.jenis].toLowerCase()} dari {draf.dari} — klik titik belok, seret

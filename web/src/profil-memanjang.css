@@ -1,0 +1,190 @@
+/* Panel Profil memanjang halaman simulasi. Nilai dari map-tokens.css:
+   krem, tinta, oranye bakar untuk head/tekanan, hairline untuk kisi. */
+
+.profil-pilih {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.profil-aksi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.profil-aksi .profil-mode-aktif {
+  border-color: var(--map-accent-strong);
+  background: var(--map-accent-soft);
+  color: var(--map-accent-strong);
+  font-weight: 700;
+}
+
+.profil-grafik-bungkus {
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
+  background: var(--map-bg);
+  padding: 6px 4px 0;
+}
+
+.profil-grafik {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.profil-kisi {
+  stroke: var(--map-border);
+  stroke-width: 1;
+}
+
+.profil-sumbu {
+  fill: var(--map-text-muted);
+  font-size: 11px;
+}
+
+.profil-sumbu-judul {
+  fill: var(--map-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.profil-garis-elevasi {
+  fill: none;
+  stroke: var(--map-text);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.profil-garis-head {
+  fill: none;
+  stroke: var(--map-accent-strong);
+  stroke-width: 2.5;
+  stroke-dasharray: 7 4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.profil-tekanan {
+  stroke: var(--map-accent);
+  stroke-width: 5;
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.profil-segmen-sorot {
+  stroke: var(--map-accent);
+  stroke-width: 8;
+  opacity: 0.4;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.profil-sasaran {
+  stroke: transparent;
+  stroke-width: 18;
+  cursor: pointer;
+}
+
+.profil-sasaran-titik {
+  fill: transparent;
+  stroke: transparent;
+  cursor: pointer;
+  outline: none;
+}
+
+.profil-sasaran-titik:focus-visible {
+  stroke: var(--map-accent-strong);
+  stroke-width: 2;
+}
+
+.profil-titik {
+  fill: var(--map-bg);
+  stroke: var(--map-text);
+  stroke-width: 2.5;
+  pointer-events: none;
+}
+
+.profil-titik.aktif {
+  fill: var(--map-accent-soft);
+  stroke: var(--map-accent-strong);
+}
+
+.profil-titik-head {
+  fill: var(--map-accent-strong);
+  pointer-events: none;
+}
+
+.profil-penanda-tertinggi {
+  fill: none;
+  stroke: var(--map-text);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+  pointer-events: none;
+}
+
+.profil-penanda-terendah {
+  fill: none;
+  stroke: var(--map-danger-strong);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.profil-label-node {
+  fill: var(--map-text);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.profil-label-segmen {
+  fill: var(--map-text-muted);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.profil-label-penanda {
+  fill: var(--map-text);
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.profil-label-penanda.terendah {
+  fill: var(--map-danger-strong);
+}
+
+.profil-swatch {
+  display: inline-block;
+  width: 18px;
+  vertical-align: middle;
+}
+
+.profil-swatch.elevasi {
+  border-top: 3px solid var(--map-text);
+}
+
+.profil-swatch.head {
+  border-top: 3px dashed var(--map-accent-strong);
+}
+
+.profil-swatch.tekanan {
+  height: 10px;
+  background: var(--map-accent);
+  opacity: 0.4;
+}
+
+/* Node pada jalur profil dan yang disorot dari grafik, di peta editor. */
+.sim-page-ikon-node .node.profil {
+  outline: 3px solid var(--map-accent);
+  outline-offset: 1px;
+}
+
+.sim-page-ikon-node .node.sorot-profil {
+  outline: 4px solid var(--map-accent-strong);
+  outline-offset: 2px;
+}
