@@ -593,6 +593,107 @@ export type RekomendasiTeruji = {
 }
 
 // ---------------------------------------------------------------------------
+// Pemetaan temuan -> rekomendasi terbukti yang menanganinya
+// ---------------------------------------------------------------------------
+
+export type RekomendasiUntukTemuan = {
+  rekomendasi: RekomendasiTeruji
+  /**
+   * Nilai temuan yang sama pada analisis varian (satuan sama dengan
+   * temuan asal); null bila temuan itu hilang pada varian.
+   */
+  nilaiPrediksi: number | null
+  /** True bila temuan hilang pada varian, bukan hanya membaik sebagian. */
+  terselesaikan: boolean
+}
+
+/** Jenis temuan sekeluarga pada elemen yang sama (nilai fisik yang sama). */
+function keluargaTemuan(jenis: JenisTemuan): JenisTemuan[] {
+  switch (jenis) {
+    case 'tekananNegatif':
+    case 'tekananRendah':
+    case 'tekananTinggi':
+      return ['tekananNegatif', 'tekananRendah', 'tekananTinggi']
+    case 'kecepatanTinggi':
+    case 'kecepatanRendah':
+      return ['kecepatanTinggi', 'kecepatanRendah']
+    case 'headlossTinggi':
+      return ['headlossTinggi']
+  }
+}
+
+/** Arah perbaikan nilai temuan: +1 nilai harus naik, -1 nilai harus turun. */
+function arahPerbaikan(jenis: JenisTemuan): 1 | -1 {
+  return jenis === 'tekananNegatif' || jenis === 'tekananRendah' || jenis === 'kecepatanRendah'
+    ? 1
+    : -1
+}
+
+/**
+ * Pilih rekomendasi terbukti yang menangani satu temuan, untuk tombol
+ * Terapkan langsung di baris temuan. Aturannya:
+ *
+ * - Varian menangani temuan bila pada analisis varian temuan sekeluarga
+ *   pada elemen yang sama hilang (terselesaikan) atau nilainya bergerak
+ *   membaik menuju ambang. Temuan sekeluarga dipakai karena kunci temuan
+ *   berubah saat keadaannya bergeser (mis. tekanan negatif membaik menjadi
+ *   tekanan rendah: kunci lama hilang, tetapi temuannya belum selesai).
+ *   Bergeser ke sisi berlawanan (tekanan rendah menjadi tekanan tinggi,
+ *   kecepatan tinggi menjadi kecepatan rendah) tidak dihitung menangani.
+ * - Temuan link mengutamakan varian langsung pada elemen itu
+ *   (naik-<id> untuk headloss/kecepatan tinggi, turun-<id> untuk kecepatan
+ *   rendah) bila varian itu terbukti dan menangani temuannya, karena itulah
+ *   perbaikan yang diharapkan pengguna dari baris temuan tersebut.
+ * - Selain itu penangan terbaik yang dipilih: terselesaikan mengalahkan
+ *   sekadar membaik, lalu perbaikan nilai terbesar relatif terhadap jarak
+ *   awal temuan ke ambangnya, lalu perbaikanSkor terbesar.
+ *
+ * Hanya daftar rekomendasi terbukti yang boleh masuk; varian yang ditolak
+ * uji skenario tidak pernah dipilih. Null bila tidak ada penangan.
+ */
+export function rekomendasiUntukTemuan(
+  temuan: Temuan,
+  daftar: RekomendasiTeruji[],
+): RekomendasiUntukTemuan | null {
+  const arah = arahPerbaikan(temuan.jenis)
+  const keluarga = keluargaTemuan(temuan.jenis)
+  const jarakAwal = Math.abs(temuan.nilai - temuan.ambang)
+
+  type Kandidat = RekomendasiUntukTemuan & { langsung: boolean; perbaikanRelatif: number }
+  const kandidat: Kandidat[] = []
+  for (const rekomendasi of daftar) {
+    const penerus = rekomendasi.analisis.temuan.find(
+      (t) => t.elemenKind === temuan.elemenKind && t.elemenId === temuan.elemenId && keluarga.includes(t.jenis),
+    )
+    if (penerus && arahPerbaikan(penerus.jenis) !== arah) continue
+    const nilaiPrediksi = penerus ? penerus.nilai : null
+    const perbaikan = nilaiPrediksi === null ? jarakAwal : arah * (nilaiPrediksi - temuan.nilai)
+    if (nilaiPrediksi !== null && perbaikan <= 1e-9) continue
+    kandidat.push({
+      rekomendasi,
+      nilaiPrediksi,
+      terselesaikan: nilaiPrediksi === null,
+      langsung:
+        rekomendasi.varian.id === `naik-${temuan.elemenId}` ||
+        rekomendasi.varian.id === `turun-${temuan.elemenId}`,
+      perbaikanRelatif: jarakAwal > 1e-9 ? perbaikan / jarakAwal : perbaikan,
+    })
+  }
+  if (kandidat.length === 0) return null
+
+  kandidat.sort((a, b) => {
+    if (temuan.elemenKind === 'link' && a.langsung !== b.langsung) return a.langsung ? -1 : 1
+    if (a.terselesaikan !== b.terselesaikan) return a.terselesaikan ? -1 : 1
+    if (Math.abs(a.perbaikanRelatif - b.perbaikanRelatif) > 1e-9) {
+      return b.perbaikanRelatif - a.perbaikanRelatif
+    }
+    return b.rekomendasi.penilaian.perbaikanSkor - a.rekomendasi.penilaian.perbaikanSkor
+  })
+  const { rekomendasi, nilaiPrediksi, terselesaikan } = kandidat[0]
+  return { rekomendasi, nilaiPrediksi, terselesaikan }
+}
+
+// ---------------------------------------------------------------------------
 // Hasil uji per varian dan langkah manual saat rekomendasi gagal
 // ---------------------------------------------------------------------------
 

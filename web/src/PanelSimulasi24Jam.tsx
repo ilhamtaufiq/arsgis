@@ -14,6 +14,7 @@ import {
   type KontrolPompa,
   type Opsi24Jam,
 } from './simulasi24Jam'
+import { fmtLaporan, type BagianLaporan, type TabelLaporan } from './laporanPdf'
 import './simulasi24.css'
 
 /**
@@ -46,6 +47,8 @@ type Props = {
   onJalankan: (opsi: Opsi24Jam) => void
   onKeluarMode: () => void
   onTampilkanMode: () => void
+  /** Menyerahkan data panel ini untuk laporan PDF; penerima hanya menulis ke ref. */
+  onBagianLaporan?: (bagian: BagianLaporan) => void
 }
 
 type ModeKontrol = KontrolPompa['mode']
@@ -146,6 +149,7 @@ export function PanelSimulasi24Jam({
   onJalankan,
   onKeluarMode,
   onTampilkanMode,
+  onBagianLaporan,
 }: Props) {
   const [durasi, setDurasi] = useState<number | null>(DURASI_DEFAULT_JAM)
   const [langkah, setLangkah] = useState<number>(LANGKAH_DEFAULT_JAM)
@@ -231,8 +235,145 @@ export function PanelSimulasi24Jam({
     ? pompaGrafik
     : (pompa[0]?.id ?? '')
 
+  // Data panel ini untuk laporan PDF, dibangun dari props dan state saat
+  // ini. Dikirim setiap render; penerima hanya menulis ke ref.
+  const barisLaporan: string[] = [
+    `Pola pengali demand 24 jam: ${pola
+      .map(
+        (v, jam) =>
+          `${String(jam).padStart(2, '0')}.00: ${v === null ? 'belum diisi' : `x${fmtLaporan(v)}`}`,
+      )
+      .join('; ')}.`,
+    rataRata !== null
+      ? `Rata-rata pola: x${fmtLaporan(rataRata)}.`
+      : 'Rata-rata pola: tidak dihitung karena pola belum sah.',
+    `Durasi: ${durasi === null ? 'belum diisi' : `${fmtLaporan(durasi, 0)} jam`}.`,
+    `Langkah hidrolik: ${fmtLaporan(langkah)} jam.`,
+  ]
+  if (pompa.length === 0) {
+    barisLaporan.push('Mode kontrol pompa: tidak tersedia karena model tidak punya pompa.')
+  } else if (modeKontrol === 'level') {
+    barisLaporan.push(
+      `Mode kontrol pompa: nyala/mati berdasar level tangki; pompa ${pompaNilai || 'belum ada'}; tangki acuan ${tangkiNilai || 'belum ada'}; level nyala efektif ${fmtLaporan(levelNyalaEfektif)} m; level mati efektif ${fmtLaporan(levelMatiEfektif)} m.`,
+    )
+  } else if (modeKontrol === 'pola-jam') {
+    barisLaporan.push(
+      `Mode kontrol pompa: pola status per jam; pompa ${pompaNilai || 'belum ada'}; status per jam ${statusPerJam
+        .map((nyala, jam) => `${String(jam).padStart(2, '0')}.00 ${nyala ? 'nyala' : 'mati'}`)
+        .join('; ')}.`,
+    )
+  } else {
+    barisLaporan.push('Mode kontrol pompa: tanpa kontrol (pompa mengikuti keadaan model).')
+  }
+  barisLaporan.push(...kesalahan.map((k) => `Kesalahan validasi opsi: ${k}`))
+  barisLaporan.push(
+    hasil
+      ? `Mode 24 jam aktif: ${modeAktif ? 'ya' : 'tidak'}; jam terpilih ${labelJam(hasil.jamList[indeks] ?? 0)}; ${jumlahTitik} titik waktu terbaca.`
+      : 'Mode 24 jam aktif: tidak.',
+    `Node grafik tekanan terpilih: ${nodeGrafikNilai || 'tidak ada junction'}; tangki grafik level terpilih: ${tangkiGrafikNilai || 'tidak ada tangki'}; pompa grafik debit terpilih: ${pompaGrafikNilai || 'tidak ada pompa'}.`,
+  )
+
+  let statusLaporan: string | undefined
+  let peringatanLaporan: string | undefined
+  const tabelLaporan: TabelLaporan[] = []
+  if (!hasil) {
+    statusLaporan = 'Belum dijalankan: simulasi 24 jam belum dijalankan pada sesi ini.'
+  } else {
+    if (hasilBasi) {
+      peringatanLaporan =
+        'HASIL 24 JAM BASI - model berubah setelah simulasi 24 jam dijalankan.'
+      barisLaporan.push('Ringkasan tidak ditampilkan karena hasil basi.')
+    } else if (ringkasan) {
+      barisLaporan.push(
+        ringkasan.tekananTerendah
+          ? `Ringkasan tekanan terendah: ${fmtLaporan(ringkasan.tekananTerendah.nilaiM, 1)} m pada node ${ringkasan.tekananTerendah.nodeId} pukul ${labelJam(ringkasan.tekananTerendah.jam)}.`
+          : 'Ringkasan tekanan terendah: tidak ada tekanan junction terbaca.',
+      )
+      if (ringkasan.levelTangki.length === 0) {
+        barisLaporan.push('Ringkasan level tangki: model tidak punya tangki.')
+      } else {
+        barisLaporan.push(
+          ...ringkasan.levelTangki.map(
+            (t) =>
+              `Ringkasan level tangki ${t.tangkiId}: awal ${fmtLaporan(t.awalM)} m, akhir ${fmtLaporan(t.akhirM)} m.`,
+          ),
+        )
+      }
+      if (ringkasan.jamOperasiPompa.length === 0) {
+        barisLaporan.push('Ringkasan jam operasi pompa: model tidak punya pompa.')
+      } else {
+        barisLaporan.push(
+          ...ringkasan.jamOperasiPompa.map(
+            (p) => `Ringkasan jam operasi pompa ${p.pompaId}: ${fmtLaporan(p.jamOperasi, 1)} jam.`,
+          ),
+        )
+      }
+      barisLaporan.push(
+        ...ringkasan.tangkiKosong.map(
+          (t) =>
+            `Tangki ${t.tangkiId} menyentuh level minimum pertama kali pada ${labelJam(t.jam)}.`,
+        ),
+        ...ringkasan.tangkiMeluber.map(
+          (t) =>
+            `Tangki ${t.tangkiId} menyentuh level maksimum pertama kali pada ${labelJam(t.jam)}.`,
+        ),
+      )
+      if (
+        ringkasan.levelTangki.length > 0 &&
+        ringkasan.tangkiKosong.length === 0 &&
+        ringkasan.tangkiMeluber.length === 0
+      ) {
+        barisLaporan.push('Tidak ada tangki yang menyentuh level minimum atau maksimum.')
+      }
+    }
+    tabelLaporan.push({
+      judul: `Hasil per titik waktu${hasilBasi ? ' (hasil basi)' : ''}`,
+      kolom: [
+        'Jam',
+        'Tekanan junction terendah (m)',
+        'Tekanan junction tertinggi (m)',
+        ...(tangki.length > 0
+          ? tangki.map((t) => `Level tangki ${t.id} (m)`)
+          : ['Level tangki (m)']),
+        'Status pompa',
+      ],
+      baris: hasil.jamList.map((jam, i) => {
+        const tekanan = junction
+          .map((n) => hasil.nodes.get(n.id)?.[i]?.tekananM ?? null)
+          .filter((v): v is number => v !== null && Number.isFinite(v))
+        return [
+          labelJam(jam),
+          fmtLaporan(tekanan.length > 0 ? Math.min(...tekanan) : null, 1),
+          fmtLaporan(tekanan.length > 0 ? Math.max(...tekanan) : null, 1),
+          ...(tangki.length > 0
+            ? tangki.map((t) => fmtLaporan(hasil.nodes.get(t.id)?.[i]?.levelTangkiM))
+            : ['-']),
+          pompa.length > 0
+            ? pompa
+                .map((l) => {
+                  const s = hasil.links.get(l.id)?.[i]?.status
+                  return `${l.id}: ${s === null || s === undefined ? 'tidak terbaca' : s > 0 ? 'nyala' : 'mati'}`
+                })
+                .join('; ')
+            : '-',
+        ]
+      }),
+    })
+  }
+
+  useEffect(() => {
+    onBagianLaporan?.({
+      id: 'simulasi-24-jam',
+      judul: 'Simulasi 24 jam',
+      status: statusLaporan,
+      peringatan: peringatanLaporan,
+      baris: barisLaporan,
+      tabel: tabelLaporan,
+    })
+  })
+
   return (
-    <section aria-label="Simulasi 24 jam">
+    <section id="panel-bagian-24-jam" aria-label="Simulasi 24 jam">
       <h2>
         <Clock size={17} aria-hidden="true" /> Simulasi 24 jam
       </h2>

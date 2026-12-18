@@ -9,6 +9,7 @@ import {
   Download,
   Fan,
   FilePlus2,
+  FileText,
   FlaskConical,
   FolderOpen,
   ImagePlus,
@@ -114,6 +115,7 @@ import {
   langkahManual,
   nilaiVarian,
   perbandinganTerapkan,
+  rekomendasiUntukTemuan,
   ringkasHasilUji,
   type AmbangRekomendasi,
   type AnalisisRekomendasi,
@@ -192,6 +194,7 @@ import {
 } from './georeferensi'
 import { PanelGambarLatar, PanelPratinjauGeoreferensi } from './PanelGeoreferensi'
 import { PanelAlokasiTopologi, type SumberSr } from './PanelAlokasiTopologi'
+import { bangunLaporanSimulasi, type BagianLaporan } from './laporanPdf'
 import {
   terapkanAlokasi,
   titikSrDariFitur,
@@ -233,6 +236,15 @@ const ALAT: { id: Alat; label: string; ikon: typeof MousePointer2; petunjuk: str
 
 const LABEL_NODE: Record<JenisNode, string> = { junction: 'Junction', reservoir: 'Reservoir', tank: 'Tangki' }
 const LABEL_LINK: Record<JenisLinkEditor, string> = { pipa: 'Pipa', pompa: 'Pompa', katup: 'Katup' }
+const LABEL_ASAL: Record<AsalModel, string> = {
+  kosong: 'Gambar sendiri',
+  contoh: 'Model contoh',
+  impor: 'Impor .inp',
+  imporPeta: 'Impor peta KML/KMZ/GPX',
+  unit: 'Jaringan unit SPAM',
+  tersimpan: 'Simulasi tersimpan',
+}
+
 const LABEL_ASET: Record<string, string> = {
   pipa: 'Pipa',
   reservoir: 'Reservoir',
@@ -401,6 +413,31 @@ export function SimulasiPage() {
   )
   const [asumsi, setAsumsi] = useState<AsumsiSimulasi>(ASUMSI_DEFAULT)
   const [panelBuka, setPanelBuka] = useState(false)
+  /**
+   * Lebar panel kanan hasil seretan pengguna (px); null = lebar bawaan CSS
+   * clamp(400px, 36vw, 520px). Tersimpan lokal supaya pilihan lebar
+   * bertahan antar sesi; klik dua kali handle mengembalikan bawaan.
+   */
+  const [lebarPanel, setLebarPanel] = useState<number | null>(() => {
+    try {
+      const tersimpan = Number(localStorage.getItem('arsgis:lebar-panel-simulasi'))
+      return Number.isFinite(tersimpan) && tersimpan >= 340 && tersimpan <= 720 ? tersimpan : null
+    } catch {
+      return null
+    }
+  })
+  const [bagianAktifPanel, setBagianAktifPanel] = useState<string | null>(null)
+  const [membuatPdf, setMembuatPdf] = useState(false)
+  /**
+   * Data bagian panel anak untuk laporan PDF, dikumpulkan lewat callback
+   * tiap panel (parameter dan hasil rinci panel adalah state internalnya).
+   * Hanya ref: menulisnya tidak memicu render ulang.
+   */
+  const bagianPanelRef = useRef<Map<string, BagianLaporan>>(new Map())
+  const simpanBagianPanel = useCallback((bagian: BagianLaporan) => {
+    bagianPanelRef.current.set(bagian.id, bagian)
+  }, [])
+  const panelRef = useRef<HTMLElement>(null)
   const [konfirmasi, setKonfirmasi] = useState<{
     judul: string
     pesan: string
@@ -707,6 +744,18 @@ export function SimulasiPage() {
     },
     [kotor, model.nodes.length],
   )
+
+  // Peta Leaflet harus tahu ukuran wadahnya berubah saat panel kanan
+  // diseret/dibuka atau jendela berubah ukuran, supaya tile tidak meregang.
+  useEffect(() => {
+    const wadah = petaRef.current
+    if (!wadah || typeof ResizeObserver === 'undefined') return
+    const pengamat = new ResizeObserver(() => {
+      mapRef.current?.invalidateSize()
+    })
+    pengamat.observe(wadah)
+    return () => pengamat.disconnect()
+  }, [])
 
   // --- Peta -----------------------------------------------------------------
   // Peta yang sama dengan /peta: peta dasar bersama, tampilan awal sama, dan
@@ -2178,6 +2227,155 @@ export function SimulasiPage() {
     }
   }, [hasil, model])
 
+  // --- Panel kanan: lebar seret, navigasi bagian, laporan PDF -------------
+  const jepitLebarPanel = useCallback((lebar: number) => {
+    const maks = Math.min(720, Math.round(window.innerWidth * 0.65))
+    return Math.round(Math.min(Math.max(lebar, 340), Math.max(maks, 340)))
+  }, [])
+
+  const simpanLebarPanel = useCallback((lebar: number | null) => {
+    setLebarPanel(lebar)
+    try {
+      if (lebar === null) localStorage.removeItem('arsgis:lebar-panel-simulasi')
+      else localStorage.setItem('arsgis:lebar-panel-simulasi', String(lebar))
+    } catch {
+      // Pilihan lebar hanya diingat lokal; gagal simpan tidak menghalangi.
+    }
+  }, [])
+
+  const mulaiSeretPanel = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const target = e.currentTarget
+    target.setPointerCapture(e.pointerId)
+    const gerak = (ev: PointerEvent) => {
+      // Panel menempel di tepi kanan jendela; lebarnya jarak pointer ke tepi itu.
+      setLebarPanel(jepitLebarPanel(window.innerWidth - ev.clientX))
+    }
+    const selesai = (ev: PointerEvent) => {
+      target.removeEventListener('pointermove', gerak)
+      target.removeEventListener('pointerup', selesai)
+      target.removeEventListener('pointercancel', selesai)
+      simpanLebarPanel(jepitLebarPanel(window.innerWidth - ev.clientX))
+    }
+    target.addEventListener('pointermove', gerak)
+    target.addEventListener('pointerup', selesai)
+    target.addEventListener('pointercancel', selesai)
+  }
+
+  const lebarPanelKini = lebarPanel ?? 460
+  const tombolLebarPanel = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const langkah = e.shiftKey ? 48 : 16
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      simpanLebarPanel(jepitLebarPanel(lebarPanelKini + langkah))
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      simpanLebarPanel(jepitLebarPanel(lebarPanelKini - langkah))
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      simpanLebarPanel(340)
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      simpanLebarPanel(jepitLebarPanel(720))
+    }
+  }
+
+  const lompatBagianPanel = (id: string) => {
+    setBagianAktifPanel(id)
+    panelRef.current
+      ?.querySelector(`#${id}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  /**
+   * Export PDF memuat data seluruh panel kanan saat tombol diklik,
+   * termasuk bagian yang belum dijalankan (statusnya dinyatakan) dan
+   * hasil basi (berlabel mencolok). Tersedia selama model tidak kosong;
+   * export .rpt/CSV tetap nonaktif saat basi seperti sebelumnya.
+   * jsPDF di-lazy-load di sini supaya tidak masuk bundle awal.
+   */
+  const unduhLaporanPdf = async () => {
+    if (model.nodes.length === 0 || membuatPdf) return
+    setMembuatPdf(true)
+    setGalat(null)
+    try {
+      const keadaanBanner = umpanBalik
+        ? keadaanUmpanBalik({
+            sidikSekarang: sidikModel,
+            sidikSebelum: umpanBalik.sidikSebelum,
+            sidikSesudah: umpanBalik.sidikSesudah,
+            sidikSaatSimulasi: umpanBalik.sidikSaatSimulasi,
+          })
+        : null
+      const labelKeadaanBanner: Record<string, string> = {
+        menungguSimulasi: 'Rekomendasi diterapkan, menunggu simulasi ulang untuk verifikasi.',
+        selesai: 'Rekomendasi diterapkan dan terverifikasi simulasi ulang.',
+        berubahLagi: 'Model diubah lagi sesudah rekomendasi diterapkan.',
+        berubahLagiSelesai: 'Model diubah lagi sesudah rekomendasi diterapkan dan disimulasikan ulang.',
+        dibatalkan: 'Penerapan rekomendasi dibatalkan (Urungkan).',
+      }
+      const laporan = bangunLaporanSimulasi({
+        judul,
+        asalLabel: LABEL_ASAL[asal],
+        dibuatPada: new Date(),
+        model,
+        pilihan,
+        catatan,
+        validasi,
+        deteksiElevasiOtomatis: deteksiOtomatis,
+        asumsiTambahan:
+          asal === 'unit'
+            ? [
+                `Asumsi pemuatan unit SPAM: demand ${fmt(asumsi.demandPerSrLps, 3)} L/detik per SR, diameter asumsi ${fmt(asumsi.diameterAsumsiMm, 0)} mm, radius SR ${fmt(asumsi.radiusSrM, 0)} m, radius sumber ${fmt(asumsi.radiusSumberM, 0)} m, toleransi snap ${fmt(asumsi.toleransiSnapM, 0)} m.`,
+              ]
+            : [],
+        hasil: hasil?.hasil ?? null,
+        hasilBasi,
+        analisis,
+        ambang,
+        rekomendasi: rekomendasiAktif,
+        harga: muatHargaSatuan(),
+        umpanBalik: umpanBalik
+          ? {
+              judul: umpanBalik.judul,
+              tindakan: umpanBalik.tindakan,
+              keadaanLabel: keadaanBanner ? labelKeadaanBanner[keadaanBanner] : '',
+              perbandingan: perbandinganTerapkan(
+                umpanBalik.analisisSebelum,
+                umpanBalik.analisisJanji,
+                umpanBalik.analisisNyata,
+              ),
+            }
+          : null,
+        bagianPanel: [...bagianPanelRef.current.values()],
+      })
+      const { unduhLaporanPdf: unduhPdf } = await import('./laporanPdfRender')
+      unduhPdf(laporan, `${namaBerkas}-laporan.pdf`)
+      setPesan(
+        hasilBasi
+          ? 'Laporan PDF dibuat dari data panel saat ini, dengan hasil simulasi berlabel basi.'
+          : 'Laporan PDF dibuat dari data seluruh panel kanan saat ini.',
+      )
+    } catch (e) {
+      setGalat(
+        `Laporan PDF gagal dibuat: ${e instanceof Error ? e.message : 'galat tidak dikenal'}. Model dan hasil simulasi tidak berubah.`,
+      )
+    } finally {
+      setMembuatPdf(false)
+    }
+  }
+
+  const bagianNavPanel: { id: string; label: string }[] = [
+    { id: 'panel-bagian-model', label: pilihan ? 'Properti' : 'Model' },
+    { id: 'panel-bagian-profil', label: 'Profil' },
+    { id: 'panel-bagian-skenario', label: 'Skenario' },
+    { id: 'panel-bagian-24-jam', label: '24 jam' },
+    { id: 'panel-bagian-kualitas-air', label: 'Kualitas air' },
+    { id: 'panel-bagian-alokasi', label: 'Alokasi' },
+    ...(hasil ? [{ id: 'panel-bagian-hasil', label: 'Hasil' }] : []),
+    ...(analisis ? [{ id: 'panel-bagian-rekomendasi', label: 'Rekomendasi' }] : []),
+  ]
+
   return (
     <div className="sim-page">
       <header className="sim-page-bar">
@@ -2430,7 +2628,51 @@ export function SimulasiPage() {
           </button>
         </div>
 
-        <aside className={`sim-page-panel${panelBuka ? ' buka' : ''}`} aria-label="Panel properti dan hasil">
+        <div
+          className="sim-page-panel-handle"
+          role="slider"
+          tabIndex={0}
+          aria-label="Lebar panel kanan. Seret, atau gunakan panah kiri dan kanan. Klik dua kali untuk lebar bawaan."
+          aria-orientation="vertical"
+          aria-valuemin={340}
+          aria-valuemax={720}
+          aria-valuenow={lebarPanelKini}
+          aria-valuetext={`${lebarPanelKini} piksel`}
+          title="Seret untuk mengubah lebar panel. Klik dua kali untuk lebar bawaan."
+          onPointerDown={mulaiSeretPanel}
+          onKeyDown={tombolLebarPanel}
+          onDoubleClick={() => simpanLebarPanel(null)}
+        />
+        <aside
+          ref={panelRef}
+          className={`sim-page-panel${panelBuka ? ' buka' : ''}`}
+          style={lebarPanel !== null ? { width: lebarPanel } : undefined}
+          aria-label="Panel properti dan hasil"
+        >
+          <div className="sim-page-panel-nav-bungkus">
+            <nav className="sim-page-panel-nav" aria-label="Bagian panel kanan">
+              {bagianNavPanel.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  aria-current={bagianAktifPanel === b.id ? 'true' : undefined}
+                  className={bagianAktifPanel === b.id ? 'aktif' : undefined}
+                  onClick={() => lompatBagianPanel(b.id)}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </nav>
+            <button
+              type="button"
+              className="sim-page-panel-pdf"
+              disabled={model.nodes.length === 0 || membuatPdf}
+              title="Unduh laporan PDF berisi data seluruh panel kanan saat ini"
+              onClick={() => void unduhLaporanPdf()}
+            >
+              <FileText size={15} aria-hidden="true" /> {membuatPdf ? 'Membuat PDF…' : 'Laporan PDF'}
+            </button>
+          </div>
           {umpanBalik && (
             <BannerTerapkan
               umpanBalik={umpanBalik}
@@ -2512,7 +2754,7 @@ export function SimulasiPage() {
               }}
             />
           ) : (
-            <section aria-label="Pengaturan model">
+            <section id="panel-bagian-model" aria-label="Pengaturan model">
               <h2>Model</h2>
               <p className="sim-page-muted">
                 Satuan LPS (demand/debit L/detik, tekanan meter), headloss Hazen-Williams, steady-state.
@@ -2522,7 +2764,7 @@ export function SimulasiPage() {
                 <div><dt>Node</dt><dd>{model.nodes.length}</dd></div>
                 <div><dt>Link</dt><dd>{model.links.length}</dd></div>
                 <div><dt>Demand total</dt><dd>{fmt(demandTotal, 3)} L/detik</dd></div>
-                <div><dt>Asal model</dt><dd>{{ kosong: 'Gambar sendiri', contoh: 'Model contoh', impor: 'Impor .inp', imporPeta: 'Impor peta KML/KMZ/GPX', unit: 'Jaringan unit SPAM', tersimpan: 'Simulasi tersimpan' }[asal]}</dd></div>
+                <div><dt>Asal model</dt><dd>{LABEL_ASAL[asal]}</dd></div>
               </dl>
               <label className="sim-page-field sim-page-centang">
                 <input
@@ -2596,6 +2838,7 @@ export function SimulasiPage() {
             onSorot={setSorotProfil}
             onFokus={fokusElemen}
             namaBerkas={namaBerkas}
+            onBagianLaporan={simpanBagianPanel}
           />
 
           <PanelSkenario
@@ -2616,6 +2859,7 @@ export function SimulasiPage() {
               setModeKualitas(false)
             }}
             onFokusNode={(id) => fokusElemen({ kind: 'node', id })}
+            onBagianLaporan={simpanBagianPanel}
           />
 
           <PanelSimulasi24Jam
@@ -2638,6 +2882,7 @@ export function SimulasiPage() {
               setModeSkenario(false)
               setModeKualitas(false)
             }}
+            onBagianLaporan={simpanBagianPanel}
           />
 
           <PanelKualitasAir
@@ -2660,6 +2905,7 @@ export function SimulasiPage() {
               setModeSkenario(false)
             }}
             onFokusNode={(id) => fokusElemen({ kind: 'node', id })}
+            onBagianLaporan={simpanBagianPanel}
           />
 
           <PanelAlokasiTopologi
@@ -2669,10 +2915,11 @@ export function SimulasiPage() {
             keteranganSrTidakAda={keteranganSrTidakAda}
             onTerapkan={terapkanHasilAlokasi}
             onFokusTemuan={fokusTemuanTopologi}
+            onBagianLaporan={simpanBagianPanel}
           />
 
           {hasil && ringkasanHasil && (
-            <section aria-label="Hasil simulasi">
+            <section id="panel-bagian-hasil" aria-label="Hasil simulasi">
               <h2>Hasil simulasi{hasilBasi ? ' (basi)' : ''}</h2>
               {hasilBasi && (
                 <p className="sim-page-peringatan">
@@ -2764,6 +3011,19 @@ export function SimulasiPage() {
                   onClick={() => unduh(`${namaBerkas}-hasil.csv`, hasil.csv, 'text/csv')}
                 >
                   <Download size={15} aria-hidden="true" /> Hasil CSV
+                </button>
+                <button
+                  type="button"
+                  disabled={membuatPdf}
+                  title={
+                    hasilBasi
+                      ? 'Unduh laporan PDF data panel saat ini; hasil simulasi di dalamnya berlabel basi'
+                      : 'Unduh laporan PDF berisi data seluruh panel kanan saat ini'
+                  }
+                  onClick={() => void unduhLaporanPdf()}
+                >
+                  <FileText size={15} aria-hidden="true" />{' '}
+                  {membuatPdf ? 'Membuat PDF…' : hasilBasi ? 'Laporan PDF (hasil basi)' : 'Laporan PDF'}
                 </button>
               </div>
               <details>
@@ -3154,7 +3414,7 @@ function PanelRekomendasi({
           : 'Belum ada perbaikan otomatis yang terbukti'
   const rincianGagal = (rekomendasi?.rincian ?? []).filter((h) => h.keadaan !== 'diterima')
   return (
-    <section aria-label="Rekomendasi perbaikan">
+    <section id="panel-bagian-rekomendasi" aria-label="Rekomendasi perbaikan">
       <h2>
         <Lightbulb size={17} aria-hidden="true" /> Rekomendasi
       </h2>
@@ -3257,21 +3517,61 @@ function PanelRekomendasi({
         <>
           <h3>Temuan ({analisis.temuan.length})</h3>
           <ul className="sim-page-temuan">
-            {analisis.temuan.map((t) => (
-              <li key={t.kunci}>
-                <button type="button" onClick={() => onFokusTemuan(t)}>
-                  <span className={`sim-page-lencana ${t.keparahan}`}>{LABEL_KEPARAHAN[t.keparahan]}</span>
-                  <span>
-                    <strong>
-                      {t.elemenId}
-                      {t.nama ? ` · ${t.nama}` : ''}
-                    </strong>{' '}
-                    {fmt(t.nilai, 2)} {t.satuan} (ambang {fmt(t.ambang, 2)} {t.satuan})
-                    <small>{t.penjelasan}</small>
-                  </span>
-                </button>
-              </li>
-            ))}
+            {analisis.temuan.map((t) => {
+              // Tombol Terapkan di baris temuan hanya sesudah uji skenario
+              // dan hanya bila ada varian terbukti yang menangani temuan ini.
+              const pilihanRek = rekomendasi
+                ? rekomendasiUntukTemuan(t, rekomendasi.daftar)
+                : null
+              const labelNilai =
+                t.jenis === 'headlossTinggi'
+                  ? 'headloss'
+                  : t.jenis.startsWith('kecepatan')
+                    ? 'kecepatan'
+                    : 'tekanan'
+              return (
+                <li key={t.kunci}>
+                  <button
+                    type="button"
+                    className="sim-page-temuan-fokus"
+                    onClick={() => onFokusTemuan(t)}
+                  >
+                    <span className={`sim-page-lencana ${t.keparahan}`}>{LABEL_KEPARAHAN[t.keparahan]}</span>
+                    <span>
+                      <strong>
+                        {t.elemenId}
+                        {t.nama ? ` · ${t.nama}` : ''}
+                      </strong>{' '}
+                      {fmt(t.nilai, 2)} {t.satuan} (ambang {fmt(t.ambang, 2)} {t.satuan})
+                      <small>{t.penjelasan}</small>
+                    </span>
+                  </button>
+                  {rekomendasi &&
+                    (pilihanRek ? (
+                      <div className="sim-page-temuan-terapkan-bungkus">
+                        <button
+                          type="button"
+                          className="sim-page-temuan-terapkan"
+                          aria-label={`Terapkan rekomendasi untuk temuan ${t.elemenId}: ${pilihanRek.rekomendasi.varian.tindakan.join('; ')}`}
+                          onClick={() => onTerapkan(pilihanRek.rekomendasi)}
+                        >
+                          Terapkan: {pilihanRek.rekomendasi.varian.tindakan.join('; ')}
+                        </button>
+                        <small className="sim-page-temuan-prediksi">
+                          Prediksi:{' '}
+                          {pilihanRek.nilaiPrediksi === null
+                            ? 'temuan ini hilang'
+                            : `${labelNilai} ${fmt(t.nilai, 2)} ${t.satuan} → ${fmt(pilihanRek.nilaiPrediksi, 2)} ${t.satuan}`}
+                        </small>
+                      </div>
+                    ) : (
+                      <p className="sim-page-temuan-belum">
+                        Belum ada rekomendasi terbukti untuk temuan ini.
+                      </p>
+                    ))}
+                </li>
+              )
+            })}
           </ul>
 
           <div className="sim-page-aksi">
@@ -3598,7 +3898,7 @@ function FormNode({
 }) {
   const [idTeks, setIdTeks] = useState(node.id)
   return (
-    <section aria-label={`Properti ${LABEL_NODE[node.jenis]} ${node.id}`}>
+    <section id="panel-bagian-model" aria-label={`Properti ${LABEL_NODE[node.jenis]} ${node.id}`}>
       <div className="sim-page-panel-kepala">
         <h2>
           {LABEL_NODE[node.jenis]} {node.id}
@@ -3720,7 +4020,7 @@ function FormLink({
 }) {
   const [idTeks, setIdTeks] = useState(link.id)
   return (
-    <section aria-label={`Properti ${LABEL_LINK[link.jenis]} ${link.id}`}>
+    <section id="panel-bagian-model" aria-label={`Properti ${LABEL_LINK[link.jenis]} ${link.id}`}>
       <div className="sim-page-panel-kepala">
         <h2>
           {LABEL_LINK[link.jenis]} {link.id}

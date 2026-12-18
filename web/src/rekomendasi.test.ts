@@ -21,9 +21,12 @@ import {
   hampirBerhasil,
   langkahManual,
   nilaiVarian,
+  rekomendasiUntukTemuan,
   ringkasHasilUji,
   sisipPrv,
   type HasilUntukAnalisis,
+  type RekomendasiTeruji,
+  type Temuan,
 } from './rekomendasi'
 
 function node(id: string, jenis: NodeEditor['jenis'], ubah: Partial<NodeEditor> = {}): NodeEditor {
@@ -411,5 +414,88 @@ describe('umpan balik setelah rekomendasi diterapkan', () => {
 
     const berbeda = perbandinganTerapkan(sebelum, janji, sebelum)
     expect(berbeda.sesuaiJanji).toBe(false)
+  })
+})
+
+describe('rekomendasiUntukTemuan', () => {
+  function temuanContoh(ubah: Partial<Temuan> = {}): Temuan {
+    return {
+      kunci: 'tekananRendah:J1',
+      jenis: 'tekananRendah',
+      keparahan: 'peringatan',
+      elemenKind: 'node',
+      elemenId: 'J1',
+      nilai: 1.2,
+      satuan: 'm',
+      ambang: 10,
+      penjelasan: 'Tekanan rendah.',
+      ...ubah,
+    }
+  }
+
+  function rekContoh(id: string, temuanVarian: Temuan[], perbaikanSkor = 10): RekomendasiTeruji {
+    return {
+      varian: { id, judul: `Varian ${id}`, tindakan: [`Tindakan ${id}`], model: modelDasar },
+      analisis: {
+        temuan: temuanVarian,
+        ringkasan: { kritis: 0, peringatan: temuanVarian.length, info: 0, total: temuanVarian.length, tekananMinM: null, tekananMaksM: null, kecepatanMaksMps: null },
+        skor: 0,
+      },
+      penilaian: { diterima: true, perbaikanSkor, alasanTolak: null, kritisBaru: [] },
+    }
+  }
+
+  it('temuan link mengutamakan varian langsung pada pipa itu', () => {
+    const temuan = temuanContoh({
+      kunci: 'headlossTinggi:P1', jenis: 'headlossTinggi', elemenKind: 'link', elemenId: 'P1',
+      nilai: 18, satuan: 'm/km', ambang: 10,
+    })
+    const langsung = rekContoh('naik-P1', [{ ...temuan, nilai: 12 }], 5)
+    const kombinasi = rekContoh('naik-kombinasi', [], 50)
+    const hasilPilih = rekomendasiUntukTemuan(temuan, [kombinasi, langsung])
+    expect(hasilPilih?.rekomendasi.varian.id).toBe('naik-P1')
+    expect(hasilPilih?.nilaiPrediksi).toBe(12)
+    expect(hasilPilih?.terselesaikan).toBe(false)
+  })
+
+  it('temuan node memilih varian yang menyelesaikan, prediksi null bila temuan hilang', () => {
+    const temuan = temuanContoh()
+    const sebagian = rekContoh('naik-P1', [{ ...temuan, nilai: 6 }], 90)
+    const selesai = rekContoh('head-plus-10', [], 10)
+    const hasilPilih = rekomendasiUntukTemuan(temuan, [sebagian, selesai])
+    expect(hasilPilih?.rekomendasi.varian.id).toBe('head-plus-10')
+    expect(hasilPilih?.nilaiPrediksi).toBeNull()
+    expect(hasilPilih?.terselesaikan).toBe(true)
+  })
+
+  it('tekanan negatif yang membaik menjadi tekanan rendah belum terselesaikan', () => {
+    const temuan = temuanContoh({
+      kunci: 'tekananNegatif:J1', jenis: 'tekananNegatif', keparahan: 'kritis', nilai: -5, ambang: 0,
+    })
+    const penerus = temuanContoh({ nilai: 4 })
+    const hasilPilih = rekomendasiUntukTemuan(temuan, [rekContoh('head-plus-5', [penerus])])
+    expect(hasilPilih?.nilaiPrediksi).toBe(4)
+    expect(hasilPilih?.terselesaikan).toBe(false)
+  })
+
+  it('tidak membaik atau bergeser ke sisi berlawanan menghasilkan null', () => {
+    const temuan = temuanContoh()
+    expect(rekomendasiUntukTemuan(temuan, [rekContoh('naik-P2', [{ ...temuan, nilai: 1.2 }])])).toBeNull()
+    expect(rekomendasiUntukTemuan(temuan, [rekContoh('naik-P2', [{ ...temuan, nilai: 0.5 }])])).toBeNull()
+    const jadiTinggi = temuanContoh({
+      kunci: 'tekananTinggi:J1', jenis: 'tekananTinggi', nilai: 70, ambang: 60,
+    })
+    expect(rekomendasiUntukTemuan(temuan, [rekContoh('head-plus-10', [jadiTinggi])])).toBeNull()
+    expect(rekomendasiUntukTemuan(temuan, [])).toBeNull()
+  })
+
+  it('perbaikan nilai terbesar menang, perbaikanSkor menjadi penentu seri', () => {
+    const temuan = temuanContoh()
+    const kecil = rekContoh('naik-P1', [{ ...temuan, nilai: 4 }], 90)
+    const besar = rekContoh('head-plus-5', [{ ...temuan, nilai: 8 }], 10)
+    expect(rekomendasiUntukTemuan(temuan, [kecil, besar])?.rekomendasi.varian.id).toBe('head-plus-5')
+    const seriA = rekContoh('naik-P1', [{ ...temuan, nilai: 8 }], 10)
+    const seriB = rekContoh('head-plus-5', [{ ...temuan, nilai: 8 }], 20)
+    expect(rekomendasiUntukTemuan(temuan, [seriA, seriB])?.rekomendasi.varian.id).toBe('head-plus-5')
   })
 })

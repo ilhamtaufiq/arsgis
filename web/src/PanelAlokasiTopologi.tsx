@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ClipboardCheck, LocateFixed, Users } from 'lucide-react'
 import type { ModelEditor } from './editorModel'
 import {
@@ -11,6 +11,7 @@ import {
   type TingkatTemuan,
   type TitikSr,
 } from './alokasiTopologi'
+import { fmtLaporan, type BagianLaporan } from './laporanPdf'
 import './alokasi-topologi.css'
 
 /**
@@ -43,6 +44,8 @@ type Props = {
   keteranganSrTidakAda: string
   onTerapkan: (hasil: HasilAlokasi, ringkas: string) => void
   onFokusTemuan: (temuan: TemuanTopologi) => void
+  /** Menyerahkan data panel ini untuk laporan PDF; penerima hanya menulis ke ref. */
+  onBagianLaporan?: (bagian: BagianLaporan) => void
 }
 
 function fmt(n: number, desimal = 3): string {
@@ -62,6 +65,7 @@ export function PanelAlokasiTopologi({
   keteranganSrTidakAda,
   onTerapkan,
   onFokusTemuan,
+  onBagianLaporan,
 }: Props) {
   const junction = model.nodes.filter((n) => n.jenis === 'junction')
   const [cara, setCara] = useState<'sr' | 'merata'>('sr')
@@ -115,6 +119,138 @@ export function PanelAlokasiTopologi({
     return kelompok
   }, [pemeriksaan])
 
+  // Serahkan data panel untuk laporan PDF pada setiap render; penerima
+  // hanya menulisnya ke ref, jadi tidak ada array dependensi di sini.
+  useEffect(() => {
+    if (!onBagianLaporan) return
+
+    const baris: string[] = [
+      `Cara alokasi terpilih: ${cara === 'sr' ? 'dari titik SR' : 'merata (tanpa data SR)'}.`,
+    ]
+    if (sumberSr.length === 0) {
+      baris.push(
+        `Sumber titik SR tersedia: tidak ada.${keteranganSrTidakAda ? ` ${keteranganSrTidakAda}` : ''}`,
+      )
+    } else {
+      for (const s of sumberSr) {
+        baris.push(
+          `Sumber titik SR tersedia: ${s.label} (${s.titik.length} titik SR). Keterangan: ${s.keterangan}`,
+        )
+      }
+    }
+    baris.push(
+      sumber
+        ? `Sumber titik SR terpilih: ${sumber.label} (${sumber.titik.length} titik SR).`
+        : 'Sumber titik SR terpilih: tidak ada.',
+      `Radius alokasi SR: ${
+        radiusM === null
+          ? 'belum diisi'
+          : `${fmtLaporan(radiusM, Number.isInteger(radiusM) ? 0 : 2)} m`
+      }.`,
+      `Demand per SR: ${
+        demandPerSr === null ? 'belum diisi' : `${fmtLaporan(demandPerSr, 3)} L/detik`
+      }.`,
+      `Total demand merata yang diisi: ${
+        totalMerata.trim() === ''
+          ? 'belum diisi'
+          : Number.isFinite(totalMerataAngka)
+            ? `${fmtLaporan(totalMerataAngka, 3)} L/detik`
+            : totalMerata
+      }.`,
+      `Mode terapkan alokasi: ${
+        mode === 'timpa' ? 'timpa semua junction' : 'hanya junction yang demand-nya masih 0'
+      }.`,
+    )
+
+    const tabel: BagianLaporan['tabel'] = []
+    if (!pratinjau) {
+      if (junction.length === 0) {
+        baris.push('Pratinjau alokasi: belum bisa dihitung karena model belum punya junction.')
+      } else if (cara === 'sr' && sumber === null) {
+        baris.push(
+          `Pratinjau alokasi: belum bisa dihitung karena sumber titik SR tidak ada.${
+            keteranganSrTidakAda ? ` ${keteranganSrTidakAda}` : ''
+          }`,
+        )
+      } else if (caraSr) {
+        baris.push(
+          'Pratinjau alokasi: belum bisa dihitung karena masukan belum sah; radius dan demand per SR harus angka lebih dari nol.',
+        )
+      } else if (cara === 'merata') {
+        baris.push(
+          'Pratinjau alokasi: belum bisa dihitung karena masukan belum sah; total demand merata harus diisi angka lebih dari nol.',
+        )
+      } else {
+        baris.push('Pratinjau alokasi: belum bisa dihitung karena masukan belum sah.')
+      }
+    } else {
+      baris.push(
+        `Pratinjau alokasi: SR teralokasi ${pratinjau.srTeralokasi}, SR di luar radius ${pratinjau.srDiLuarRadius}, demand total ${fmtLaporan(pratinjau.totalLamaLps, 3)} menjadi ${fmtLaporan(pratinjau.totalBaruLps, 3)} L/detik, junction berubah ${pratinjau.jumlahBerubah} dari ${pratinjau.baris.length}.`,
+      )
+      tabel.push({
+        judul: 'Pratinjau alokasi per junction',
+        kolom: [
+          'Junction',
+          'SR terhitung',
+          'Demand lama (L/detik)',
+          'Demand baru (L/detik)',
+          'Berubah',
+        ],
+        baris: pratinjau.baris.map((b) => [
+          b.junctionId,
+          fmtLaporan(b.srTerhitung, 0),
+          fmtLaporan(b.demandLamaLps, 3),
+          fmtLaporan(b.demandBaruLps, 3),
+          b.berubah ? 'ya' : 'tidak',
+        ]),
+      })
+    }
+
+    if (!pemeriksaan) {
+      baris.push('Validasi topologi: belum dihitung (pemeriksaan belum dijalankan).')
+    } else {
+      baris.push(
+        `Validasi topologi: ${pemeriksaan.temuan.length} temuan (parah ${kelompokTemuan.parah.length}, peringatan ${kelompokTemuan.peringatan.length}, info ${kelompokTemuan.info.length}).`,
+      )
+      if (pemeriksaan.temuan.length === 0) {
+        baris.push(
+          'Tidak ada temuan topologi: semua node terhubung ke sumber dan tidak ada masalah geometri yang terdeteksi.',
+        )
+      } else {
+        tabel.push({
+          judul: 'Temuan validasi topologi',
+          kolom: ['Tingkat', 'Judul', 'Keterangan', 'Saran', 'Elemen'],
+          baris: pemeriksaan.temuan.map((t) => [
+            LABEL_TINGKAT[t.tingkat],
+            t.judul,
+            t.keterangan,
+            t.saran,
+            t.elemen ? `${t.elemen.kind === 'node' ? 'Node' : 'Link'} ${t.elemen.id}` : '–',
+          ]),
+        })
+      }
+    }
+
+    onBagianLaporan({
+      id: 'alokasi-topologi',
+      judul: 'Alokasi demand dan validasi topologi',
+      ...(!pratinjau && !pemeriksaan
+        ? {
+            status:
+              'Belum dihitung: pratinjau alokasi belum bisa dihitung dan validasi topologi belum dijalankan.',
+          }
+        : {}),
+      ...(pemeriksaanBasi
+        ? {
+            peringatan:
+              'PEMERIKSAAN TOPOLOGI BASI - model berubah setelah pemeriksaan dijalankan.',
+          }
+        : {}),
+      baris,
+      tabel,
+    })
+  })
+
   function ringkasTerapkan(): string {
     if (!pratinjau) return ''
     const caraTeks = caraSr
@@ -129,7 +265,7 @@ export function PanelAlokasiTopologi({
   }
 
   return (
-    <section aria-label="Alokasi demand dan validasi topologi">
+    <section id="panel-bagian-alokasi" aria-label="Alokasi demand dan validasi topologi">
       <h2>
         <Users size={17} aria-hidden="true" /> Alokasi demand
       </h2>

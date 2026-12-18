@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { FlaskConical, Play, X } from 'lucide-react'
 import type { ModelEditor } from './editorModel'
+import { fmtLaporan, type BagianLaporan } from './laporanPdf'
 import {
   MASUKAN_PENGALI_DEFAULT,
   PENGALI_JAM_PUNCAK_DEFAULT,
@@ -54,6 +55,8 @@ type Props = {
   onKeluarMode: () => void
   onTampilkanMode: () => void
   onFokusNode: (id: string) => void
+  /** Menyerahkan data panel ini untuk laporan PDF. */
+  onBagianLaporan?: (bagian: BagianLaporan) => void
 }
 
 function fmt(n: number | null | undefined, desimal = 2): string {
@@ -64,6 +67,14 @@ function fmt(n: number | null | undefined, desimal = 2): string {
 function fmtBertanda(n: number | null, desimal: number): string {
   if (n === null || Number.isNaN(n)) return '–'
   const teks = fmt(Math.abs(n), desimal)
+  if (n > 0) return `+${teks}`
+  if (n < 0) return `-${teks}`
+  return teks
+}
+
+function fmtBertandaLaporan(n: number | null, desimal: number): string {
+  if (n === null || Number.isNaN(n)) return '–'
+  const teks = fmtLaporan(Math.abs(n), desimal)
   if (n > 0) return `+${teks}`
   if (n < 0) return `-${teks}`
   return teks
@@ -87,6 +98,7 @@ export function PanelSkenario({
   onKeluarMode,
   onTampilkanMode,
   onFokusNode,
+  onBagianLaporan,
 }: Props) {
   const [preset, setPreset] = useState<PresetDemand>('jam-puncak')
   const [masukan, setMasukan] = useState<MasukanPengali>(MASUKAN_PENGALI_DEFAULT)
@@ -105,8 +117,129 @@ export function PanelSkenario({
   const ubahMasukan = (kunci: keyof MasukanPengali) => (v: string) =>
     setMasukan((sebelum) => ({ ...sebelum, [kunci]: v === '' ? null : Number(v) }))
 
+  // Data panel untuk laporan PDF, diserahkan setiap render; penerima
+  // hanya menulisnya ke ref, jadi tidak memicu render ulang.
+  const teksMasukan = (nilai: number | null, desimal = 2): string =>
+    nilai === null || Number.isNaN(nilai) ? 'belum diisi' : fmtLaporan(nilai, desimal)
+  const pipaTerpilih = pipaTerbuka.find((l) => l.id === pipaNilai)
+  const reservoirTerpilih = reservoir.find((n) => n.id === reservoirNilai)
+  const barisLaporan: string[] = [
+    `Preset pengali demand terpilih: ${LABEL_PRESET[preset]}.`,
+    `Masukan pengali jam puncak: ${teksMasukan(masukan.pengaliPuncak)}.`,
+    `Masukan pertumbuhan: ${teksMasukan(masukan.persenPerTahun)} persen per tahun.`,
+    `Masukan jumlah tahun proyeksi: ${
+      masukan.tahun === null || Number.isNaN(masukan.tahun)
+        ? 'belum diisi'
+        : `${masukan.tahun} tahun`
+    }.`,
+    pengali === null
+      ? 'Pengali hasil hitungan: tidak sah, masukan preset terpilih belum memenuhi syarat.'
+      : `Pengali hasil hitungan: ×${fmtLaporan(pengali, 3)}.`,
+    `Demand total model: ${fmtLaporan(demandTotal, 3)} L/detik.`,
+    pengali === null
+      ? 'Demand total skenario: belum dapat dihitung karena pengali hasil hitungan tidak sah.'
+      : `Demand total skenario: ${fmtLaporan(demandTotal * pengali, 3)} L/detik (×${fmtLaporan(pengali, 3)}).`,
+    `Jenis uji gangguan terpilih: ${
+      jenisGangguan === 'pipa' ? 'satu pipa ditutup' : 'satu reservoir dimatikan'
+    }.`,
+    pipaTerpilih
+      ? `Pipa terpilih untuk uji gangguan: ${pipaTerpilih.id}${
+          pipaTerpilih.nama ? ` (${pipaTerpilih.nama})` : ''
+        } (${pipaTerpilih.dari} ke ${pipaTerpilih.ke}).`
+      : 'Pipa terpilih untuk uji gangguan: belum dipilih.',
+    reservoirTerpilih
+      ? `Reservoir terpilih untuk uji gangguan: ${reservoirTerpilih.id}${
+          reservoirTerpilih.nama ? ` (${reservoirTerpilih.nama})` : ''
+        } (head ${fmtLaporan(reservoirTerpilih.headM, 1)} m).`
+      : 'Reservoir terpilih untuk uji gangguan: belum dipilih.',
+    keadaanDasar === 'belum'
+      ? 'Keadaan hasil dasar: belum dijalankan, jadi perbandingan terhadap dasar terbatas dan kolom dasar serta selisih kosong.'
+      : keadaanDasar === 'basi'
+        ? 'Keadaan hasil dasar: basi karena model berubah, jadi perbandingan terhadap dasar terbatas sampai simulasi dasar dijalankan ulang.'
+        : 'Keadaan hasil dasar: segar.',
+    modeAktif
+      ? 'Mode skenario di peta: aktif, warna node dan link di peta adalah hasil skenario, bukan hasil dasar.'
+      : 'Mode skenario di peta: tidak aktif, warna peta tidak menunjukkan hasil skenario.',
+  ]
+  if (hasil) {
+    barisLaporan.push(
+      `Hasil skenario: ${hasil.judul}.`,
+      `Keterangan hasil: ${hasil.keterangan}`,
+      `Ambang tekanan minimum daftar node terdampak: ${fmtLaporan(hasil.ambangTekananMinM, 0)} m.`,
+    )
+    if (hasil.terdampak.length === 0) {
+      barisLaporan.push(
+        'Tidak ada node terdampak: tidak ada junction dengan tekanan skenario negatif atau di bawah ambang tekanan minimum.',
+      )
+    }
+  }
+  const bagianLaporan: BagianLaporan = {
+    id: 'skenario',
+    judul: 'Skenario',
+    status: hasil
+      ? undefined
+      : 'Belum dijalankan: skenario belum dijalankan pada sesi ini.',
+    peringatan:
+      hasil && hasilBasi
+        ? 'HASIL SKENARIO BASI - model berubah setelah skenario dijalankan.'
+        : undefined,
+    baris: barisLaporan,
+    tabel: hasil
+      ? [
+          {
+            judul: 'Perbandingan dasar dan skenario',
+            kolom: ['Ukuran', 'Dasar', 'Skenario', 'Selisih'],
+            baris: hasil.perbandingan.map((b) => [
+              b.label,
+              b.dasar === null
+                ? fmtLaporan(b.dasar, b.desimal)
+                : `${fmtLaporan(b.dasar, b.desimal)}${b.satuan ? ` ${b.satuan}` : ''}`,
+              b.skenario === null
+                ? fmtLaporan(b.skenario, b.desimal)
+                : `${fmtLaporan(b.skenario, b.desimal)}${b.satuan ? ` ${b.satuan}` : ''}`,
+              b.selisih === null
+                ? fmtBertandaLaporan(b.selisih, b.desimal)
+                : `${fmtBertandaLaporan(b.selisih, b.desimal)}${b.satuan ? ` ${b.satuan}` : ''}`,
+            ]),
+          },
+          ...(hasil.terdampak.length > 0
+            ? [
+                {
+                  judul: `Node terdampak di bawah ambang (${hasil.terdampak.length})`,
+                  kolom: [
+                    'Node',
+                    'Keadaan',
+                    'Tekanan dasar (m)',
+                    'Tekanan skenario (m)',
+                    'Selisih (m)',
+                  ],
+                  baris: hasil.terdampak.map((n) => [
+                    n.nama ? `${n.id} (${n.nama})` : n.id,
+                    `${
+                      n.keadaan === 'negatif' ? 'Negatif' : 'Di bawah ambang'
+                    }${
+                      n.baruTerdampak === true
+                        ? ', baru terdampak'
+                        : n.baruTerdampak === false
+                          ? ', sudah di bawah ambang pada dasar'
+                          : ', tidak dapat dibandingkan dengan hasil dasar'
+                    }`,
+                    fmtLaporan(n.tekananDasarM, 1),
+                    fmtLaporan(n.tekananSkenarioM, 1),
+                    fmtBertandaLaporan(n.selisihM, 1),
+                  ]),
+                },
+              ]
+            : []),
+        ]
+      : [],
+  }
+  useEffect(() => {
+    onBagianLaporan?.(bagianLaporan)
+  })
+
   return (
-    <section aria-label="Skenario simulasi">
+    <section id="panel-bagian-skenario" aria-label="Skenario simulasi">
       <h2>
         <FlaskConical size={17} aria-hidden="true" /> Skenario
       </h2>
