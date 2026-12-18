@@ -1,4 +1,5 @@
 import {
+  bersihkanVertices,
   jarakM,
   type JenisKatup,
   type JenisNode,
@@ -672,6 +673,7 @@ export function dariModelImpor(m: ModelImpor): { model: ModelEditor; peringatan:
     )
   }
   const idNode = new Set(nodes.map((n) => n.id))
+  const koordinatNode = new Map(m.nodes.map((n) => [n.id, n.koordinat]))
   const links: LinkEditor[] = []
   for (const l of m.links) {
     if (!idNode.has(l.dari) || !idNode.has(l.ke)) continue
@@ -680,7 +682,9 @@ export function dariModelImpor(m: ModelImpor): { model: ModelEditor; peringatan:
       jenis: l.jenis === 'valve' ? 'katup' : l.jenis,
       dari: l.dari,
       ke: l.ke,
-      vertices: m.koordinatGeografis ? l.vertices : [],
+      vertices: m.koordinatGeografis
+        ? bersihkanVertices(l.vertices, koordinatNode.get(l.dari), koordinatNode.get(l.ke))
+        : [],
       panjangManualM: l.jenis === 'pipa' ? l.panjangM : null,
       diameterMm: l.diameterMm ?? 100,
       kekasaranC: l.kekasaranC ?? 130,

@@ -197,6 +197,71 @@ describe('parseInp', () => {
     expect(() => parseInp('[JUNCTIONS]\nJ1 0 0\n')).toThrow(InpTidakValid)
   })
 
+  it('memperingatkan koordinat kasar 3 desimal termasuk trailing zero, node bertumpuk, dan membersihkan titik belok ganda', () => {
+    // Pola sintetis meniru berkas Pamoyanan: bujur/lintang benar tetapi
+    // hanya 3 desimal, node bertumpuk, vertices duplikat dan sama ujung.
+    const kasar = `[JUNCTIONS]
+2 324 0
+5 278 0
+8 277 0.5
+[RESERVOIRS]
+R1 335
+4 305
+[PIPES]
+1 R1 2 100 90 140 0 Open
+5 5 8 500 50 140 0 Open
+14 2 4 600 63 140 0 Open
+[COORDINATES]
+2 107.185 -7.313
+5 107.186 -7.315
+8 107.190 -7.318
+R1 107.185 -7.313
+4 107.186 -7.314
+[VERTICES]
+5 107.187 -7.316
+5 107.187 -7.316
+5 107.190 -7.318
+14 107.185 -7.313
+14 107.185 -7.313
+14 107.186 -7.314
+[END]
+`
+    const model = parseInp(kasar)
+    expect(model.koordinatGeografis).toBe(true)
+    const gabung = model.peringatan.join(' ')
+    expect(gabung).toMatch(/hanya 3 angka desimal/)
+    expect(gabung).toMatch(/sekitar 100 m/)
+    expect(gabung).toMatch(/6-7 angka desimal/)
+    expect(gabung).toMatch(/bertumpuk/)
+    expect(gabung).toContain('2 dan R1')
+    expect(gabung).toMatch(/titik belok ganda/)
+    // Duplikat berurutan dan titik sama ujung dibuang dari geometri.
+    expect(model.links.find((l) => l.id === '5')?.vertices).toEqual([[107.187, -7.316]])
+    expect(model.links.find((l) => l.id === '14')?.vertices).toEqual([])
+    // Teks .inp asli tidak diubah.
+    expect(model.inp).toBe(kasar)
+    // Pemetaan aset konsisten tanpa titik ganda.
+    const { aset } = petakanKeAset(model)
+    const pipa5 = aset.find((a) => a.nama === '5')
+    expect(pipa5?.geometry.coordinates).toEqual([
+      [107.186, -7.315],
+      [107.187, -7.316],
+      [107.19, -7.318],
+    ])
+  })
+
+  it('koordinat 6 desimal tidak memicu peringatan presisi', () => {
+    const presisi = INP_CONTOH.replace(/(107\.\d{3}) (-6\.\d{3})/g, '$1000 $2000')
+    const model = parseInp(presisi)
+    expect(model.peringatan.some((p) => p.includes('angka desimal'))).toBe(false)
+  })
+
+  it('koordinat bukan geografis tidak ditambah peringatan presisi', () => {
+    const lokal = INP_CONTOH.replace('107.140 -6.820', '500000 9245000')
+    const model = parseInp(lokal)
+    expect(model.peringatan.some((p) => p.includes('angka desimal'))).toBe(false)
+  })
+
   it('menandai koordinat bukan lat/lng', () => {
     const lokal = INP_CONTOH.replace('107.140 -6.820', '500000 9245000')
     const model = parseInp(lokal)
