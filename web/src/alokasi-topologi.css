@@ -1,0 +1,100 @@
+/* Panel Alokasi demand dan Validasi topologi halaman simulasi.
+   Nilai dari map-tokens.css: krem, tinta, oranye bakar, hairline. */
+
+.alokasi-cara {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 8px;
+}
+
+.alokasi-cara-pilihan {
+  min-height: 44px;
+}
+
+.alokasi-dua-kolom {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.alokasi-konfirmasi {
+  padding: 10px;
+  margin-top: 10px;
+  border: 1px solid var(--map-accent);
+  border-radius: var(--map-radius-md);
+  background: var(--map-accent-soft);
+  font-size: var(--map-text-sm);
+}
+
+.alokasi-konfirmasi p {
+  margin: 0 0 8px;
+}
+
+.alokasi-judul-topologi {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--map-border);
+}
+
+.alokasi-temuan {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.alokasi-temuan button {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
+  background: var(--map-bg);
+  color: var(--map-text);
+  font: inherit;
+  font-size: var(--map-text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.alokasi-temuan button:hover {
+  background: var(--map-surface);
+}
+
+.alokasi-temuan-isi {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+}
+
+.alokasi-saran {
+  color: var(--map-text-muted);
+}
+
+.alokasi-tingkat {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--map-radius-sm);
+  font-size: var(--map-text-xs);
+  font-weight: 700;
+}
+
+.alokasi-tingkat-parah {
+  background: #fef2f2;
+  color: var(--map-danger-strong);
+}
+
+.alokasi-tingkat-peringatan {
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.alokasi-tingkat-info {
+  background: var(--map-surface);
+  color: var(--map-text-muted);
+}

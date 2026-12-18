@@ -182,6 +182,14 @@ import {
   type PengaturanGeoreferensi,
 } from './georeferensi'
 import { PanelGambarLatar, PanelPratinjauGeoreferensi } from './PanelGeoreferensi'
+import { PanelAlokasiTopologi, type SumberSr } from './PanelAlokasiTopologi'
+import {
+  terapkanAlokasi,
+  titikSrDariFitur,
+  type HasilAlokasi,
+  type TemuanTopologi,
+  type TitikSr,
+} from './alokasiTopologi'
 import './map-tokens.css'
 import './aset.css'
 import './simulasi-page.css'
@@ -367,6 +375,14 @@ export function SimulasiPage() {
   const [gambarLatar, setGambarLatar] = useState<KeadaanGambarLatar | null>(null)
   const [zoomPeta, setZoomPeta] = useState(ZOOM_AWAL_PETA)
   const [unitId, setUnitId] = useState<number | null>(null)
+  /**
+   * Titik SR unit SPAM yang terakhir dimuat, disimpan dari fitur muat unit
+   * supaya alokasi demand bisa diulang dengan radius/asumsi lain. Model
+   * editor sendiri tidak menyimpan titik SR. Null untuk model asal lain.
+   */
+  const [titikSrUnit, setTitikSrUnit] = useState<{ namaUnit: string; titik: TitikSr[] } | null>(
+    null,
+  )
   const [asumsi, setAsumsi] = useState<AsumsiSimulasi>(ASUMSI_DEFAULT)
   const [panelBuka, setPanelBuka] = useState(false)
   const [konfirmasi, setKonfirmasi] = useState<{
@@ -628,6 +644,7 @@ export function SimulasiPage() {
       setIndeksWaktu24(0)
       setRekomendasi(null)
       setUmpanBalik(null)
+      setTitikSrUnit(null)
       setGalat(null)
       setCatatan(catatanBaru)
       // Catatan pemuatan (termasuk peringatan presisi koordinat impor)
@@ -1602,13 +1619,14 @@ export function SimulasiPage() {
     mutationFn: async (unit: Network) => {
       const jenis = JENIS_FITUR_SIMULASI.filter((t) => bolehKelola || t !== 'sr')
       const fitur = await fetchFeatures(unit.id, BBOX_CIANJUR, jenis)
-      return bangunModel(fitur, asumsi, `Simulasi ${unit.nama}`, {
+      const m = bangunModel(fitur, asumsi, `Simulasi ${unit.nama}`, {
         networkId: unit.id,
         unitSpamId: unit.unit_spam_id,
         namaUnit: unit.nama,
       })
+      return { m, titikSr: titikSrDariFitur(fitur) }
     },
-    onSuccess: (m, unit) => {
+    onSuccess: ({ m, titikSr }, unit) => {
       setDialog(null)
       mintaGantiModel(() => {
         muatModel(dariModelSimulasi(m), `Simulasi ${unit.nama}`, 'unit', [
@@ -1619,6 +1637,7 @@ export function SimulasiPage() {
             : []),
         ])
         setUnitId(unit.id)
+        setTitikSrUnit({ namaUnit: unit.nama, titik: titikSr })
         setPesan(
           `Jaringan ${unit.nama} dimuat sebagai model editable: ${m.nodes.length} node, ${m.pipes.length} pipa. Periksa catatan di panel kanan sebelum mensimulasi.`,
         )
@@ -1975,6 +1994,71 @@ export function SimulasiPage() {
         const tengah = coords[Math.floor(coords.length / 2)]
         if (tengah) map.setView([tengah[1], tengah[0]], zoom)
       }
+    }
+  }
+
+  /**
+   * Sumber titik SR yang benar-benar tersedia untuk panel alokasi: titik SR
+   * unit yang dimuat (satu unit penuh), dan/atau SR lapisan referensi aset
+   * existing yang hanya mencakup bbox tampilan peta saat ini. Keduanya
+   * hanya ada untuk peran pembaca data pelanggan.
+   */
+  const sumberSr = useMemo<SumberSr[]>(() => {
+    const daftar: SumberSr[] = []
+    if (titikSrUnit && titikSrUnit.titik.length > 0) {
+      daftar.push({
+        jenis: 'unit',
+        label: `SR unit ${titikSrUnit.namaUnit}`,
+        keterangan:
+          'Titik SR dari jaringan unit SPAM yang dimuat. Demand awal model unit sudah ' +
+          'dialokasikan dari titik yang sama saat pemuatan; alokasi ulang di sini mengganti ' +
+          'atau melengkapinya sesuai pilihan penimpaan.',
+        titik: titikSrUnit.titik,
+      })
+    }
+    if (bolehKelola && asetReferensi.data) {
+      const titikReferensi = titikSrDariFitur(asetReferensi.data)
+      if (titikReferensi.length > 0) {
+        daftar.push({
+          jenis: 'referensi',
+          label: 'SR lapisan referensi aset',
+          keterangan:
+            'Hanya SR yang berada di dalam tampilan peta saat ini, dari semua jaringan yang ' +
+            'terlihat. SR di luar tampilan tidak ikut terhitung, jadi geser dan perbesar peta ' +
+            'sampai seluruh area model terlihat sebelum mengalokasi.',
+          titik: titikReferensi,
+        })
+      }
+    }
+    return daftar
+  }, [titikSrUnit, bolehKelola, asetReferensi.data])
+
+  const keteranganSrTidakAda = !bolehKelola
+    ? 'Data SR tidak tersedia untuk peran Anda: titik sambungan rumah hanya dibaca peran ' +
+      'pembaca data pelanggan. Pakai alokasi merata, atau isi demand junction manual.'
+    : asal === 'unit'
+      ? 'Unit SPAM yang dimuat tidak punya titik SR terpetakan, dan lapisan referensi aset ' +
+        'tidak memuat SR di tampilan peta saat ini. Pakai alokasi merata, atau isi demand ' +
+        'junction manual.'
+      : 'Model ini tidak membawa data SR: model impor .inp/peta dan gambar sendiri tidak ' +
+        'menyertakan titik sambungan rumah, dan lapisan referensi aset tidak memuat SR di ' +
+        'tampilan peta saat ini. Muat jaringan unit SPAM, geser peta ke area model dengan ' +
+        'lapisan referensi aset menyala, atau pakai alokasi merata.'
+
+  function terapkanHasilAlokasi(hasil: HasilAlokasi, ringkas: string) {
+    ubah({ tipe: 'terapkanModel', model: terapkanAlokasi(model, hasil) })
+    setPesan(ringkas)
+  }
+
+  /** Klik temuan topologi: pilih elemennya dan pusatkan peta pada titik temuan. */
+  function fokusTemuanTopologi(t: TemuanTopologi) {
+    if (t.elemen) setPilihan(t.elemen)
+    const map = mapRef.current
+    if (!map) return
+    if (t.titik) {
+      map.setView([t.titik.lat, t.titik.lng], Math.max(map.getZoom(), 16))
+    } else if (t.elemen) {
+      fokusElemen(t.elemen)
     }
   }
 
@@ -2455,6 +2539,15 @@ export function SimulasiPage() {
               setMode24(true)
               setModeSkenario(false)
             }}
+          />
+
+          <PanelAlokasiTopologi
+            model={model}
+            sidikModel={sidikModel}
+            sumberSr={sumberSr}
+            keteranganSrTidakAda={keteranganSrTidakAda}
+            onTerapkan={terapkanHasilAlokasi}
+            onFokusTemuan={fokusTemuanTopologi}
           />
 
           {hasil && ringkasanHasil && (
