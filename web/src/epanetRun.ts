@@ -1,4 +1,5 @@
 import type { HasilNode, HasilPipa } from './simulasi'
+import type { HasilDeretWaktu, TitikLink, TitikNode } from './simulasi24Jam'
 
 /**
  * Menjalankan simulasi EPANET di browser dengan paket `epanet-js`
@@ -64,6 +65,128 @@ export async function jalankanEpanet(inp: string, nodeIds: string[], linkIds: st
       laporan = ''
     }
     return { nodes, pipes, laporan }
+  } catch (e) {
+    try {
+      model.close()
+    } catch {
+      // Model mungkin belum terbuka; abaikan.
+    }
+    throw e instanceof Error ? e : new Error(String(e))
+  }
+}
+
+/** Batas pengaman jumlah langkah solver pada satu simulasi extended period. */
+const MAKS_LANGKAH_24_JAM = 10000
+
+/**
+ * Jalankan simulasi extended period (24 jam dan sejenisnya) dari teks
+ * .inp yang memuat [PATTERNS] dan [TIMES], misalnya hasil
+ * buatInp24Jam. Hasil dibaca per langkah hidrolik lewat
+ * openH/initH/runH/nextH epanet-js 0.9.0, termasuk langkah peristiwa
+ * di antara jam utuh saat tangki menyentuh batas atau kontrol pompa
+ * bekerja, jadi jamList tidak selalu berjarak sama.
+ *
+ * Level tangki dibaca dari tekanan node tangki (head dikurangi
+ * elevasi). Properti TankLevel pada engine terpin ini mengembalikan
+ * level awal yang konstan sepanjang simulasi (terbukti pada tes
+ * simulasi24Jam.test.ts), sedangkan tekanan node tangki dan volume
+ * tangki berubah mengikuti isi tangki.
+ *
+ * `tankIds` adalah id node tangki yang levelnya diambil; node lain
+ * levelTangkiM-nya null. Id yang tidak ada di model menghasilkan
+ * nilai null pada semua titik, bukan error.
+ */
+export async function jalankanEpanet24Jam(
+  inp: string,
+  nodeIds: string[],
+  linkIds: string[],
+  tankIds: string[],
+): Promise<HasilDeretWaktu> {
+  const { Project, Workspace, NodeProperty, LinkProperty, InitHydOption } = await import('epanet-js')
+  const ws = new Workspace()
+  await ws.loadModule()
+  const model = new Project(ws)
+  try {
+    ws.writeFile('model.inp', inp)
+    model.open('model.inp', 'report.rpt', 'out.bin')
+
+    const indeksNode = new Map<string, number | null>()
+    for (const id of nodeIds) {
+      try {
+        indeksNode.set(id, model.getNodeIndex(id))
+      } catch {
+        indeksNode.set(id, null)
+      }
+    }
+    const indeksLink = new Map<string, number | null>()
+    for (const id of linkIds) {
+      try {
+        indeksLink.set(id, model.getLinkIndex(id))
+      } catch {
+        indeksLink.set(id, null)
+      }
+    }
+    const tangki = new Set(tankIds)
+
+    const jamList: number[] = []
+    const nodes = new Map<string, TitikNode[]>(nodeIds.map((id) => [id, []]))
+    const links = new Map<string, TitikLink[]>(linkIds.map((id) => [id, []]))
+
+    model.openH()
+    try {
+      model.initH(InitHydOption.NoSave)
+      let langkah = 0
+      for (;;) {
+        const detik = model.runH()
+        jamList.push(detik / 3600)
+        for (const id of nodeIds) {
+          const idx = indeksNode.get(id)
+          if (idx === null || idx === undefined) {
+            nodes.get(id)?.push({ tekananM: null, demandLps: null, levelTangkiM: null })
+          } else {
+            const tekananM = model.getNodeValue(idx, NodeProperty.Pressure)
+            nodes.get(id)?.push({
+              tekananM,
+              demandLps: model.getNodeValue(idx, NodeProperty.Demand),
+              levelTangkiM: tangki.has(id) ? tekananM : null,
+            })
+          }
+        }
+        for (const id of linkIds) {
+          const idx = indeksLink.get(id)
+          if (idx === null || idx === undefined) {
+            links.get(id)?.push({ debitLps: null, kecepatanMps: null, status: null })
+          } else {
+            links.get(id)?.push({
+              debitLps: model.getLinkValue(idx, LinkProperty.Flow),
+              kecepatanMps: model.getLinkValue(idx, LinkProperty.Velocity),
+              status: model.getLinkValue(idx, LinkProperty.Status),
+            })
+          }
+        }
+        langkah++
+        if (langkah > MAKS_LANGKAH_24_JAM) {
+          throw new Error(
+            `Simulasi berhenti setelah ${MAKS_LANGKAH_24_JAM} langkah hidrolik; persingkat durasi atau perbesar langkah hidrolik.`,
+          )
+        }
+        if (model.nextH() <= 0) break
+      }
+    } finally {
+      try {
+        model.closeH()
+      } catch {
+        // Hidrolik mungkin belum terbuka; abaikan.
+      }
+    }
+    model.close()
+    let laporan = ''
+    try {
+      laporan = ws.readFile('report.rpt', 'utf8')
+    } catch {
+      laporan = ''
+    }
+    return { jamList, nodes, links, laporan }
   } catch (e) {
     try {
       model.close()
