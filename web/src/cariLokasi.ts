@@ -68,17 +68,26 @@ function pasanganKeLatLng(a: number, b: number, tafsirDasar: string): TafsirKoor
   return { jenis: 'koordinat', lat: a, lng: b, tafsir: tafsirDasar }
 }
 
-// --- UTM zona 48S ----------------------------------------------------------
+// --- UTM -------------------------------------------------------------------
 
-/** Konversi UTM zona 48S (WGS84) ke lat/lng, deret transversal Mercator standar. */
-export function utm48sKeLatLng(easting: number, northing: number): { lat: number; lng: number } {
+/**
+ * Konversi UTM (WGS84) zona dan belahan mana pun ke lat/lng, deret
+ * transversal Mercator standar. Zona 1-60; belahan 'selatan' memakai false
+ * northing 10.000.000 m, belahan 'utara' tidak.
+ */
+export function utmKeLatLng(
+  easting: number,
+  northing: number,
+  zona: number,
+  belahan: 'utara' | 'selatan',
+): { lat: number; lng: number } {
   const a = 6378137
   const f = 1 / 298.257223563
   const k0 = 0.9996
   const e2 = f * (2 - f)
   const ep2 = e2 / (1 - e2)
   const x = easting - 500000
-  const y = northing - 10000000 // belahan selatan
+  const y = belahan === 'selatan' ? northing - 10000000 : northing
   const m = y / k0
   const mu = m / (a * (1 - e2 / 4 - (3 * e2 ** 2) / 64 - (5 * e2 ** 3) / 256))
   const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2))
@@ -107,8 +116,13 @@ export function utm48sKeLatLng(easting: number, northing: number): { lat: number
       cosFp)
   return {
     lat: (latRad * 180) / Math.PI,
-    lng: 105 + (lngRad * 180) / Math.PI, // meridian tengah zona 48
+    lng: zona * 6 - 183 + (lngRad * 180) / Math.PI, // meridian tengah zona
   }
+}
+
+/** Konversi UTM zona 48S (WGS84) ke lat/lng; zona bawaan wilayah Cianjur. */
+export function utm48sKeLatLng(easting: number, northing: number): { lat: number; lng: number } {
+  return utmKeLatLng(easting, northing, 48, 'selatan')
 }
 
 function parseUtm(teks: string): TafsirKoordinat | null {
