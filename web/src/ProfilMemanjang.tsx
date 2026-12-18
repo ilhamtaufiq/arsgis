@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
-import { ArrowLeftRight, Download, MousePointerClick } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowLeftRight, Download, Image as ImageIcon, MousePointerClick } from 'lucide-react'
 import type { ModelEditor } from './editorModel'
 import { fmtLaporan, type BagianLaporan } from './laporanPdf'
 import { profilCsv, type ProfilJalur, type SegmenProfil, type TitikProfil } from './profilJalur'
+import { buatSvgProfilGambar, unduhPngProfilGambar } from './profilGambar'
 import type { JenisNode } from './simulasi'
 import './profil-memanjang.css'
 
@@ -142,6 +143,12 @@ export function PanelProfilMemanjang({
     judul: 'Profil memanjang',
     status: statusLaporan,
     baris: barisLaporan,
+    profilTerpilih: profilOk
+      ? {
+          nodeIds: profilOk.titik.map((t) => t.nodeId),
+          linkIds: profilOk.segmen.map((seg) => seg.linkId),
+        }
+      : undefined,
     tabel: profilOk
       ? [
           {
@@ -272,6 +279,8 @@ function IsiProfil({
   onFokus: (pilihan: PilihanProfil) => void
   namaBerkas: string
 }) {
+  const [galatGambar, setGalatGambar] = useState<string | null>(null)
+  const [menyimpanGambar, setMenyimpanGambar] = useState(false)
   if (!awal || !akhir || !profil) {
     return (
       <p className="sim-page-muted">
@@ -305,6 +314,26 @@ function IsiProfil({
 
   const sebagianTanpaTekanan =
     keadaanHasil === 'segar' && profil.titik.some((t) => t.tekananM === null)
+  const simpanSebagaiGambar = async () => {
+    setGalatGambar(null)
+    setMenyimpanGambar(true)
+    try {
+      const dibuatPadaLabel = new Intl.DateTimeFormat('id-ID', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(new Date())
+      const svg = buatSvgProfilGambar(profil, { keadaan: keadaanHasil, dibuatPadaLabel })
+      await unduhPngProfilGambar(svg, `${namaBerkas}-profil-${awal}-${akhir}.png`)
+    } catch (e) {
+      setGalatGambar(
+        e instanceof Error
+          ? `Gambar profil gagal disimpan: ${e.message}`
+          : 'Gambar profil gagal disimpan.',
+      )
+    } finally {
+      setMenyimpanGambar(false)
+    }
+  }
 
   return (
     <>
@@ -374,7 +403,16 @@ function IsiProfil({
         >
           <Download size={15} aria-hidden="true" /> Ekspor CSV profil
         </button>
+        <button type="button" disabled={menyimpanGambar} onClick={() => void simpanSebagaiGambar()}>
+          <ImageIcon size={15} aria-hidden="true" />{' '}
+          {menyimpanGambar ? 'Menyimpan gambar...' : 'Simpan sebagai gambar'}
+        </button>
       </div>
+      {galatGambar && (
+        <p className="sim-page-peringatan" role="alert">
+          {galatGambar}
+        </p>
+      )}
     </>
   )
 }

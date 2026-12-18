@@ -232,3 +232,206 @@ export function profilCsv(profil: Extract<ProfilJalur, { keadaan: 'ok' }>): stri
   })
   return baris.join('\n') + '\n'
 }
+
+/** Batas jumlah profil jalur utama yang dimuat pada lampiran laporan PDF. */
+export const MAKS_PROFIL_UTAMA = 20
+
+export type AlasanProfilUtama = 'daun' | 'terjauh' | 'tekananTerendah'
+
+export type ProfilUtama = {
+  sumberId: string
+  ujungId: string
+  alasan: AlasanProfilUtama
+  profil: Extract<ProfilJalur, { keadaan: 'ok' }>
+}
+
+export type ProfilUtamaTerpotong = {
+  sumberId: string
+  ujungId: string
+  panjangTotalM: number
+}
+
+export type DaftarProfilUtama = {
+  /** Jenis sumber yang dipakai; null bila tidak ada reservoir maupun tangki. */
+  sumberJenis: 'reservoir' | 'tank' | null
+  sumberIds: string[]
+  /** Profil yang dimuat, terpanjang dulu, paling banyak `batas`. */
+  profil: ProfilUtama[]
+  /** Profil yang tidak dimuat karena batas, urutan sama (terpanjang dulu). */
+  terpotong: ProfilUtamaTerpotong[]
+  /** Jumlah seluruh profil jalur utama sebelum batas diterapkan. */
+  total: number
+  /**
+   * True bila jaringan tidak punya junction daun (berderajat 1) selain
+   * sumber, sehingga ujung dipilih sebagai junction terjauh dari sumber
+   * dan junction bertekanan terendah (bila ada tekanan segar).
+   */
+  tanpaDaun: boolean
+  /** Junction daun yang tidak terhubung ke sumber mana pun. */
+  ujungTidakTerhubung: string[]
+}
+
+function kunciJalur(p: ProfilUtama): string {
+  return [
+    p.profil.titik.map((t) => t.nodeId).join('>'),
+    p.profil.segmen.map((s) => s.linkId).join('>'),
+  ].join('|')
+}
+
+function urutTerpanjang(a: ProfilUtama, b: ProfilUtama): number {
+  return (
+    b.profil.panjangTotalM - a.profil.panjangTotalM ||
+    a.sumberId.localeCompare(b.sumberId) ||
+    a.ujungId.localeCompare(b.ujungId)
+  )
+}
+
+/**
+ * Daftar profil memanjang jalur utama untuk lampiran laporan PDF, dibuat
+ * otomatis tanpa pengguna memilih jalur satu-satu di panel.
+ *
+ * Definisi jalur utama:
+ * - Sumber adalah node reservoir; bila tidak ada reservoir, node tangki
+ *   menjadi sumber; bila tidak ada keduanya, daftar kosong dengan
+ *   sumberJenis null (pemanggil menyatakan alasannya di laporan).
+ * - Ujung adalah junction berderajat 1 (daun) selain sumber. Tiap ujung
+ *   dipasangkan ke sumber terdekat menurut panjang jalur topologi
+ *   (buatProfilJalur, Dijkstra berbobot panjang link); seri dipilih
+ *   sumber dengan id terkecil supaya hasilnya tetap. Jalur yang identik
+ *   (urutan node dan link sama) didedupe.
+ * - Bila tidak ada daun (jaringan melingkar), ujung dipilih per sumber
+ *   sebagai junction terjauh dari sumber itu, ditambah satu profil ke
+ *   junction bertekanan terendah dari sumber terdekatnya bila
+ *   `tekananPerNode` diberikan. Kirim tekanan hanya untuk hasil simulasi
+ *   segar; hasil basi/belum dijalankan kirim null supaya tekanan lama
+ *   tidak ikut memilih ujung dan garis head tidak dikarang.
+ * - Urutan hasil terpanjang dulu (seri: id sumber lalu id ujung), dan
+ *   paling banyak `batas` profil dimuat; sisanya dilaporkan pada
+ *   `terpotong`, tidak dibuang diam-diam.
+ */
+export function daftarProfilUtama(
+  model: ModelEditor,
+  tekananPerNode: ReadonlyMap<string, number | null> | null,
+  batas: number = MAKS_PROFIL_UTAMA,
+): DaftarProfilUtama {
+  const reservoir = model.nodes.filter((n) => n.jenis === 'reservoir').map((n) => n.id)
+  const tangki = model.nodes.filter((n) => n.jenis === 'tank').map((n) => n.id)
+  const sumberJenis = reservoir.length > 0 ? 'reservoir' : tangki.length > 0 ? 'tank' : null
+  const sumberIds = (sumberJenis === 'reservoir' ? reservoir : tangki).sort((a, b) =>
+    a.localeCompare(b),
+  )
+  const kosong: DaftarProfilUtama = {
+    sumberJenis,
+    sumberIds,
+    profil: [],
+    terpotong: [],
+    total: 0,
+    tanpaDaun: false,
+    ujungTidakTerhubung: [],
+  }
+  if (sumberJenis === null) return kosong
+
+  const nodePerId = new Map(model.nodes.map((n) => [n.id, n]))
+  const derajat = new Map<string, number>()
+  for (const link of model.links) {
+    if (!nodePerId.has(link.dari) || !nodePerId.has(link.ke) || link.dari === link.ke) continue
+    derajat.set(link.dari, (derajat.get(link.dari) ?? 0) + 1)
+    derajat.set(link.ke, (derajat.get(link.ke) ?? 0) + 1)
+  }
+  const daun = model.nodes
+    .filter((n) => n.jenis === 'junction' && derajat.get(n.id) === 1)
+    .map((n) => n.id)
+    .sort((a, b) => a.localeCompare(b))
+
+  // Profil dari sumber terdekat ke satu ujung; null bila tidak terhubung.
+  const dariSumberTerdekat = (
+    ujungId: string,
+    alasan: AlasanProfilUtama,
+  ): ProfilUtama | null => {
+    let terbaik: ProfilUtama | null = null
+    for (const sumberId of sumberIds) {
+      if (sumberId === ujungId) continue
+      const profil = buatProfilJalur(model, sumberId, ujungId, tekananPerNode)
+      if (profil.keadaan !== 'ok') continue
+      if (
+        !terbaik ||
+        profil.panjangTotalM < terbaik.profil.panjangTotalM ||
+        (profil.panjangTotalM === terbaik.profil.panjangTotalM &&
+          sumberId.localeCompare(terbaik.sumberId) < 0)
+      ) {
+        terbaik = { sumberId, ujungId, alasan, profil }
+      }
+    }
+    return terbaik
+  }
+
+  const semua: ProfilUtama[] = []
+  const ujungTidakTerhubung: string[] = []
+  const tanpaDaun = daun.length === 0
+  if (!tanpaDaun) {
+    for (const ujungId of daun) {
+      const p = dariSumberTerdekat(ujungId, 'daun')
+      if (p) semua.push(p)
+      else ujungTidakTerhubung.push(ujungId)
+    }
+  } else {
+    // Jaringan melingkar: junction terjauh dari tiap sumber.
+    const junctionIds = model.nodes
+      .filter((n) => n.jenis === 'junction')
+      .map((n) => n.id)
+      .sort((a, b) => a.localeCompare(b))
+    for (const sumberId of sumberIds) {
+      let terjauh: ProfilUtama | null = null
+      for (const ujungId of junctionIds) {
+        const profil = buatProfilJalur(model, sumberId, ujungId, tekananPerNode)
+        if (profil.keadaan !== 'ok') continue
+        if (
+          !terjauh ||
+          profil.panjangTotalM > terjauh.profil.panjangTotalM ||
+          (profil.panjangTotalM === terjauh.profil.panjangTotalM &&
+            ujungId.localeCompare(terjauh.ujungId) < 0)
+        ) {
+          terjauh = { sumberId, ujungId, alasan: 'terjauh', profil }
+        }
+      }
+      if (terjauh) semua.push(terjauh)
+    }
+    // Junction bertekanan terendah, hanya bila tekanan segar diberikan.
+    if (tekananPerNode) {
+      let terendah: { id: string; tekananM: number } | null = null
+      for (const id of junctionIds) {
+        const v = tekananPerNode.get(id)
+        if (v === null || v === undefined || !Number.isFinite(v)) continue
+        if (!terendah || v < terendah.tekananM) terendah = { id, tekananM: v }
+      }
+      if (terendah) {
+        const p = dariSumberTerdekat(terendah.id, 'tekananTerendah')
+        if (p) semua.push(p)
+      }
+    }
+  }
+
+  // Dedupe jalur identik, lalu urutkan terpanjang dulu dan terapkan batas.
+  const terlihat = new Set<string>()
+  const unik = semua.filter((p) => {
+    const kunci = kunciJalur(p)
+    if (terlihat.has(kunci)) return false
+    terlihat.add(kunci)
+    return true
+  })
+  unik.sort(urutTerpanjang)
+  const batasAman = Math.max(0, Math.floor(batas))
+  return {
+    sumberJenis,
+    sumberIds,
+    profil: unik.slice(0, batasAman),
+    terpotong: unik.slice(batasAman).map((p) => ({
+      sumberId: p.sumberId,
+      ujungId: p.ujungId,
+      panjangTotalM: p.profil.panjangTotalM,
+    })),
+    total: unik.length,
+    tanpaDaun,
+    ujungTidakTerhubung,
+  }
+}

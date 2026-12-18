@@ -18,6 +18,11 @@ import {
   type RingkasanUji,
 } from './rekomendasi'
 import { LEGENDA_KECEPATAN, type HasilNode, type HasilPipa } from './simulasi'
+import {
+  daftarProfilUtama,
+  MAKS_PROFIL_UTAMA,
+  type ProfilUtama,
+} from './profilJalur'
 
 /**
  * Penyusun data laporan PDF halaman simulasi (/simulasi).
@@ -43,6 +48,26 @@ export type TabelLaporan = {
   baris: string[][]
 }
 
+/** Data grafik vektor satu profil memanjang pada lampiran laporan. */
+export type GrafikProfilLaporan = {
+  titik: {
+    nodeId: string
+    jarakKumulatifM: number
+    elevasiM: number
+    headM: number | null
+  }[]
+  panjangTotalM: number
+}
+
+/** Satu profil jalur utama pada lampiran, dengan grafik dan tabelnya. */
+export type ProfilUtamaLaporan = {
+  judul: string
+  baris: string[]
+  /** Null bila profil ini sama dengan profil terpilih panel (tidak diduplikat). */
+  grafik: GrafikProfilLaporan | null
+  tabel: TabelLaporan[]
+}
+
 export type BagianLaporan = {
   id: string
   judul: string
@@ -56,6 +81,13 @@ export type BagianLaporan = {
   teksMono?: string
   /** True bila skema jaringan digambar pada bagian ini. */
   skema?: boolean
+  /** Profil jalur utama lampiran, digambar berurutan sesudah baris bagian. */
+  profilUtama?: ProfilUtamaLaporan[]
+  /**
+   * Urutan node dan link profil yang sedang dipilih di panel, diserahkan
+   * panel profil supaya lampiran tidak menduplikat profil yang sama.
+   */
+  profilTerpilih?: { nodeIds: string[]; linkIds: string[] }
 }
 
 export type SkemaLaporan = {
@@ -490,6 +522,204 @@ function bagianRekomendasi(m: MasukanLaporan): BagianLaporan {
   return { id: 'rekomendasi', judul: 'Rekomendasi', baris, tabel }
 }
 
+const LABEL_SEGMEN_LAPORAN: Record<string, string> = { pipa: 'Pipa', pompa: 'Pompa', katup: 'Katup' }
+
+function labelTitikProfil(t: { nodeId: string; nama?: string }): string {
+  return t.nama ? `${t.nodeId} (${t.nama})` : t.nodeId
+}
+
+/**
+ * Lampiran semua profil memanjang jalur utama, dibuat otomatis saat
+ * laporan disusun dari model dan hasil saat ini, tanpa pengguna memilih
+ * jalur satu-satu di panel. Definisi jalur utama ada di daftarProfilUtama
+ * (profilJalur.ts): sumber reservoir (atau tangki bila tidak ada
+ * reservoir), ujung junction daun terpasang ke sumber terdekat, fallback
+ * terjauh/tekanan terendah untuk jaringan melingkar tanpa daun, urutan
+ * terpanjang dulu, batas MAKS_PROFIL_UTAMA dengan keterangan jujur bila
+ * ada yang tidak dimuat. Profil terpilih panel tetap dimuat pada bagian
+ * Profil memanjang sebelumnya; bila sama persis dengan salah satu profil
+ * lampiran, grafik dan tabelnya tidak diduplikat di sini.
+ */
+function bagianLampiranProfilUtama(
+  m: MasukanLaporan,
+  profilTerpilih: BagianLaporan['profilTerpilih'],
+): BagianLaporan {
+  const hasilSegar = m.hasil && !m.hasilBasi ? m.hasil : null
+  const tekananPerNode = hasilSegar
+    ? new Map([...hasilSegar.nodes.values()].map((n) => [n.id, n.tekananM]))
+    : null
+  const daftar = daftarProfilUtama(m.model, tekananPerNode, MAKS_PROFIL_UTAMA)
+
+  const baris: string[] = [
+    'Lampiran ini dibuat otomatis saat laporan diekspor: semua profil memanjang jalur utama digenerate dari model saat ini, tanpa perlu memilih jalur satu-satu di panel Profil memanjang.',
+    'Definisi jalur utama: sumber adalah node reservoir, atau node tangki bila tidak ada reservoir; ujung adalah junction berderajat 1 (daun) selain sumber, dipasangkan ke sumber terdekat menurut panjang jalur topologi. Urutan profil terpanjang dulu.',
+  ]
+  let status: string | undefined
+  let peringatan: string | undefined
+  if (!m.hasil) {
+    baris.push(
+      'Keadaan hasil simulasi: belum dijalankan, jadi semua profil lampiran hanya menampilkan elevasi tanpa head hidrolik dan tekanan sisa.',
+    )
+  } else if (m.hasilBasi) {
+    peringatan =
+      'HASIL BASI — model berubah setelah simulasi terakhir. Profil lampiran di bawah hanya menampilkan elevasi; head hidrolik dan tekanan sisa hasil lama tidak dimuat. Jalankan ulang simulasi untuk profil dengan head terbaru.'
+  } else {
+    baris.push(
+      'Keadaan hasil simulasi: segar, jadi grafik dan tabel profil lampiran memuat elevasi, head hidrolik, dan tekanan sisa hasil simulasi terakhir.',
+    )
+  }
+
+  if (daftar.sumberJenis === null) {
+    status =
+      'Tidak ada sumber untuk profil otomatis: model tidak punya node reservoir maupun tangki, jadi lampiran profil jalur utama tidak dibuat. Profil yang sedang dipilih di panel tetap dimuat pada bagian Profil memanjang di atas.'
+    return {
+      id: 'lampiran-profil-utama',
+      judul: 'Lampiran: semua profil memanjang jalur utama',
+      status,
+      peringatan,
+      baris,
+      tabel: [],
+      profilUtama: [],
+    }
+  }
+
+  baris.push(
+    `Sumber profil: ${daftar.sumberJenis === 'reservoir' ? 'reservoir' : 'tangki (model tidak punya reservoir)'} ${daftar.sumberIds.join(', ')}.`,
+  )
+  if (daftar.tanpaDaun) {
+    baris.push(
+      `Jaringan ini tidak punya node ujung (junction berderajat 1), jadi profil lampiran dipilih sebagai junction terjauh dari tiap sumber${hasilSegar ? ' dan junction bertekanan sisa terendah' : ''}.`,
+    )
+  }
+  if (daftar.total === 0) {
+    status = daftar.tanpaDaun
+      ? 'Belum ada profil lampiran: tidak ada junction yang terhubung ke sumber pada model ini.'
+      : 'Belum ada profil lampiran: tidak ada junction ujung yang terhubung ke sumber pada model ini.'
+  } else {
+    baris.push(
+      `Lampiran memuat ${daftar.profil.length} dari ${daftar.total} profil jalur utama (batas maksimum ${MAKS_PROFIL_UTAMA} profil, dipilih yang terpanjang).`,
+    )
+  }
+  if (daftar.terpotong.length > 0) {
+    baris.push(
+      `Batas ${MAKS_PROFIL_UTAMA} profil tercapai: ${daftar.terpotong.length} profil jalur utama tidak dimuat pada lampiran ini, yaitu ${daftar.terpotong
+        .map((t) => `Profil ${t.sumberId} -> ${t.ujungId} (${fmtLaporan(t.panjangTotalM, 0)} m)`)
+        .join('; ')}. Profil tersebut tetap dapat dilihat satu-satu lewat panel Profil memanjang.`,
+    )
+  }
+  if (daftar.ujungTidakTerhubung.length > 0) {
+    baris.push(
+      `Junction ujung berikut tidak terhubung ke sumber mana pun, jadi tidak dibuatkan profil: ${daftar.ujungTidakTerhubung.join(', ')}.`,
+    )
+  }
+
+  const samaDenganTerpilih = (p: ProfilUtama): boolean =>
+    profilTerpilih !== undefined &&
+    profilTerpilih.nodeIds.length === p.profil.titik.length &&
+    profilTerpilih.nodeIds.every((id, i) => id === p.profil.titik[i].nodeId) &&
+    profilTerpilih.linkIds.length === p.profil.segmen.length &&
+    profilTerpilih.linkIds.every((id, i) => id === p.profil.segmen[i].linkId)
+
+  if (daftar.profil.length > 0) {
+    baris.push(
+      `Daftar profil lampiran: ${daftar.profil
+        .map(
+          (p, i) =>
+            `${i + 1}. Profil ${p.sumberId} -> ${p.ujungId} (${fmtLaporan(p.profil.panjangTotalM, 0)} m)${
+              samaDenganTerpilih(p) ? ' - sama dengan profil terpilih di atas' : ''
+            }`,
+        )
+        .join('; ')}.`,
+    )
+  }
+
+  const profilUtama: ProfilUtamaLaporan[] = daftar.profil.map((p) => {
+    const profil = p.profil
+    const judul = `Profil ${labelTitikProfil(profil.titik[0])} -> ${labelTitikProfil(profil.titik[profil.titik.length - 1])}`
+    if (samaDenganTerpilih(p)) {
+      return {
+        judul,
+        baris: [
+          'Profil ini sama persis dengan profil terpilih pada bagian Profil memanjang di atas, jadi grafik dan tabelnya tidak diduplikat pada lampiran ini.',
+        ],
+        grafik: null,
+        tabel: [],
+      }
+    }
+    const barisProfil: string[] = []
+    if (p.alasan === 'terjauh') {
+      barisProfil.push('Ujung profil ini adalah junction terjauh dari sumbernya (jaringan tanpa node ujung).')
+    } else if (p.alasan === 'tekananTerendah') {
+      barisProfil.push(
+        'Ujung profil ini adalah junction bertekanan sisa terendah pada hasil simulasi segar (jaringan tanpa node ujung).',
+      )
+    }
+    barisProfil.push(
+      `Panjang total jalur: ${fmtLaporan(profil.panjangTotalM, 0)} m (${profil.titik.length} node, ${profil.segmen.length} segmen).`,
+      `Titik tertinggi: ${labelTitikProfil(profil.titikTertinggi)} dengan elevasi ${fmtLaporan(profil.titikTertinggi.elevasiM, 1)} m.`,
+      profil.tekananTerendah
+        ? `Tekanan sisa terendah pada jalur: ${labelTitikProfil(profil.tekananTerendah)} dengan ${fmtLaporan(profil.tekananTerendah.tekananM, 1)} m.`
+        : hasilSegar
+          ? 'Tekanan sisa terendah pada jalur: belum ada junction pada jalur ini dengan tekanan sisa pada hasil simulasi segar.'
+          : 'Tekanan sisa terendah pada jalur: belum ada data tekanan sisa (profil hanya elevasi).',
+    )
+    if (hasilSegar && profil.titik.some((t) => t.tekananM === null)) {
+      barisProfil.push(
+        'Sebagian node pada jalur ini tidak punya tekanan pada hasil simulasi, jadi garis head grafik terputus di node tersebut dan head hidroliknya kosong pada tabel titik.',
+      )
+    }
+    return {
+      judul,
+      baris: barisProfil,
+      grafik: {
+        titik: profil.titik.map((t) => ({
+          nodeId: t.nodeId,
+          jarakKumulatifM: t.jarakKumulatifM,
+          elevasiM: t.elevasiM,
+          headM: t.headM,
+        })),
+        panjangTotalM: profil.panjangTotalM,
+      },
+      tabel: [
+        {
+          judul: `Titik ${judul}`,
+          kolom: ['Node', 'Jenis', 'Jarak kumulatif (m)', 'Elevasi (m)', 'Tekanan sisa (m)', 'Head hidrolik (m)'],
+          baris: profil.titik.map((t) => [
+            labelTitikProfil(t),
+            LABEL_NODE[t.jenis],
+            fmtLaporan(t.jarakKumulatifM, 0),
+            fmtLaporan(t.elevasiM, 1),
+            fmtLaporan(t.tekananM, 1),
+            fmtLaporan(t.headM, 1),
+          ]),
+        },
+        {
+          judul: `Segmen ${judul}`,
+          kolom: ['Link', 'Jenis', 'Dari -> ke', 'Panjang (m)', 'Diameter (mm)'],
+          baris: profil.segmen.map((seg) => [
+            seg.nama ? `${seg.linkId} (${seg.nama})` : seg.linkId,
+            LABEL_SEGMEN_LAPORAN[seg.jenis],
+            `${seg.dari} -> ${seg.ke}`,
+            fmtLaporan(seg.panjangM, 0),
+            fmtLaporan(seg.diameterMm, 0),
+          ]),
+        },
+      ],
+    }
+  })
+
+  return {
+    id: 'lampiran-profil-utama',
+    judul: 'Lampiran: semua profil memanjang jalur utama',
+    status,
+    peringatan,
+    baris,
+    tabel: [],
+    profilUtama,
+  }
+}
+
+
 export function bangunLaporanSimulasi(m: MasukanLaporan): LaporanSimulasi {
   const bagianPanelAnak = BAGIAN_PANEL_ANAK.map(({ id, judul }) => {
     const ditemukan = m.bagianPanel.find((b) => b.id === id)
@@ -503,6 +733,16 @@ export function bangunLaporanSimulasi(m: MasukanLaporan): LaporanSimulasi {
       }
     )
   })
+
+  // Lampiran semua profil jalur utama tepat sesudah bagian Profil
+  // memanjang (profil terpilih panel), sebelum bagian panel berikutnya.
+  const profilTerpilih = bagianPanelAnak.find((b) => b.id === 'profil')?.profilTerpilih
+  const indeksProfil = bagianPanelAnak.findIndex((b) => b.id === 'profil')
+  const bagianPanelDenganLampiran = [
+    ...bagianPanelAnak.slice(0, indeksProfil + 1),
+    bagianLampiranProfilUtama(m, profilTerpilih),
+    ...bagianPanelAnak.slice(indeksProfil + 1),
+  ]
 
   const hasilSegar = m.hasil && !m.hasilBasi ? m.hasil : null
   const skema: SkemaLaporan | null =
@@ -539,13 +779,14 @@ export function bangunLaporanSimulasi(m: MasukanLaporan): LaporanSimulasi {
       bagianUmpanBalik(m),
       bagianPropertiModel(m),
       bagianCatatan(m),
-      ...bagianPanelAnak,
+      ...bagianPanelDenganLampiran,
       bagianHasil(m),
       bagianRekomendasi(m),
     ],
     skema,
     catatan: [
       'Laporan ini mencerminkan data panel kanan halaman simulasi saat tombol Laporan PDF diklik, mengikuti urutan bagian panel.',
+      `Lampiran profil jalur utama digenerate otomatis dari model saat laporan dibuat (sumber reservoir atau tangki, ujung junction daun, terpanjang dulu, batas ${MAKS_PROFIL_UTAMA} profil dengan keterangan bila ada yang tidak dimuat); jalur adalah jalur topologi terpendek menurut panjang link, bukan arah aliran hasil simulasi.`,
       'Simulasi dasar bersifat steady-state dengan satuan LPS dan headloss Hazen-Williams, sesuai model dan asumsi saat laporan dibuat.',
       'Hasil simulasi bukan jaminan kondisi lapangan, kecukupan jam puncak, atau pengembangan mendatang; elevasi dari DEM dan demand model dapat berbeda dari keadaan sebenarnya.',
       'Rekomendasi hanya yang variannya benar-benar dijalankan ulang di EPANET dan terbukti memperbaiki tanpa temuan kritis baru; estimasi biaya memakai harga satuan asumsi contoh atau pengaturan pengguna, bukan harga resmi/HSPK.',
