@@ -5,6 +5,7 @@ import 'leaflet/dist/leaflet.css'
 import {
   ArrowLeft,
   Building2,
+  ChevronDown,
   CircleDot,
   Download,
   Fan,
@@ -125,6 +126,7 @@ import {
   type RingkasanUji,
   type Temuan,
 } from './rekomendasi'
+import { alihTemuanTerbuka, perluUjiOtomatis, temuanTerbukaValid } from './temuanOpsi'
 import {
   BELUM_TERMASUK_UMUM,
   DIAMETER_HARGA_MM,
@@ -3376,6 +3378,18 @@ function PanelRekomendasi({
 }) {
   const r = analisis.ringkasan
   const [ambangBuka, setAmbangBuka] = useState(false)
+  // Opsi perbaikan hanya muncul sesudah card temuannya diklik; satu card
+  // mengembang pada satu waktu, diidentifikasi kunci temuan. Temuan yang
+  // hilang dari daftar (simulasi ulang, ambang berubah, terselesaikan)
+  // menutup pengembangannya bersih.
+  const [temuanTerbuka, setTemuanTerbuka] = useState<string | null>(null)
+  const kunciTerbuka = temuanTerbukaValid(
+    temuanTerbuka,
+    analisis.temuan.map((t) => t.kunci),
+  )
+  useEffect(() => {
+    if (temuanTerbuka !== kunciTerbuka) setTemuanTerbuka(kunciTerbuka)
+  }, [temuanTerbuka, kunciTerbuka])
   const ubahAmbang = (kunci: keyof AmbangRekomendasi) => (v: number | null) => {
     if (v !== null && Number.isFinite(v)) onAmbang({ ...ambang, [kunci]: v })
   }
@@ -3518,8 +3532,19 @@ function PanelRekomendasi({
           <h3>Temuan ({analisis.temuan.length})</h3>
           <ul className="sim-page-temuan">
             {analisis.temuan.map((t) => {
-              // Tombol Terapkan di baris temuan hanya sesudah uji skenario
-              // dan hanya bila ada varian terbukti yang menangani temuan ini.
+              // Opsi perbaikan baru muncul sesudah card temuan diklik. Bila
+              // uji skenario belum pernah jalan, klik itu memulai uji secara
+              // otomatis di latar; tombol Terapkan di dalam pengembangan
+              // hanya tampil sesudah uji selesai dan hanya bila ada varian
+              // terbukti yang menangani temuan ini.
+              const terbuka = kunciTerbuka === t.kunci
+              const ujiBermasalah =
+                ringkasan !== null &&
+                (ringkasan.dibatalkan ||
+                  (ringkasan.diterima === 0 &&
+                    ringkasan.gagalTeknis > 0 &&
+                    ringkasan.ditolak === 0))
+              const idOpsi = `sim-temuan-opsi-${t.kunci.replace(/[^a-zA-Z0-9_-]/g, '-')}`
               const pilihanRek = rekomendasi
                 ? rekomendasiUntukTemuan(t, rekomendasi.daftar)
                 : null
@@ -3530,45 +3555,113 @@ function PanelRekomendasi({
                     ? 'kecepatan'
                     : 'tekanan'
               return (
-                <li key={t.kunci}>
+                <li key={t.kunci} className={terbuka ? 'terbuka' : undefined}>
                   <button
                     type="button"
                     className="sim-page-temuan-fokus"
-                    onClick={() => onFokusTemuan(t)}
+                    aria-expanded={terbuka}
+                    aria-controls={idOpsi}
+                    onClick={() => {
+                      onFokusTemuan(t)
+                      const berikut = alihTemuanTerbuka(kunciTerbuka, t.kunci)
+                      setTemuanTerbuka(berikut)
+                      if (perluUjiOtomatis(berikut, rekomendasi !== null, ujiProgres !== null)) {
+                        onUji()
+                      }
+                    }}
                   >
                     <span className={`sim-page-lencana ${t.keparahan}`}>{LABEL_KEPARAHAN[t.keparahan]}</span>
-                    <span>
+                    <span className="sim-page-temuan-isi">
                       <strong>
                         {t.elemenId}
                         {t.nama ? ` · ${t.nama}` : ''}
                       </strong>{' '}
                       {fmt(t.nilai, 2)} {t.satuan} (ambang {fmt(t.ambang, 2)} {t.satuan})
                       <small>{t.penjelasan}</small>
+                      <small className="sim-page-temuan-petunjuk">Opsi perbaikan</small>
                     </span>
+                    <ChevronDown
+                      size={16}
+                      aria-hidden="true"
+                      className={`sim-page-temuan-chevron${terbuka ? ' terbuka' : ''}`}
+                    />
                   </button>
-                  {rekomendasi &&
-                    (pilihanRek ? (
-                      <div className="sim-page-temuan-terapkan-bungkus">
-                        <button
-                          type="button"
-                          className="sim-page-temuan-terapkan"
-                          aria-label={`Terapkan rekomendasi untuk temuan ${t.elemenId}: ${pilihanRek.rekomendasi.varian.tindakan.join('; ')}`}
-                          onClick={() => onTerapkan(pilihanRek.rekomendasi)}
-                        >
-                          Terapkan: {pilihanRek.rekomendasi.varian.tindakan.join('; ')}
-                        </button>
-                        <small className="sim-page-temuan-prediksi">
-                          Prediksi:{' '}
-                          {pilihanRek.nilaiPrediksi === null
-                            ? 'temuan ini hilang'
-                            : `${labelNilai} ${fmt(t.nilai, 2)} ${t.satuan} → ${fmt(pilihanRek.nilaiPrediksi, 2)} ${t.satuan}`}
-                        </small>
-                      </div>
-                    ) : (
-                      <p className="sim-page-temuan-belum">
-                        Belum ada rekomendasi terbukti untuk temuan ini.
-                      </p>
-                    ))}
+                  {terbuka && (
+                    <div
+                      id={idOpsi}
+                      role="region"
+                      aria-label={`Opsi perbaikan temuan ${t.elemenId}`}
+                      className="sim-page-temuan-opsi"
+                    >
+                      {ujiProgres && !rekomendasi ? (
+                        <div className="sim-page-temuan-uji-progres" aria-live="polite">
+                          <p className="sim-page-temuan-uji-teks">
+                            Menguji varian perbaikan di EPANET… {ujiProgres.selesai}/
+                            {ujiProgres.total}: {ujiProgres.judul}. Opsi Terapkan muncul di sini
+                            begitu uji selesai dan ada varian yang terbukti.
+                          </p>
+                          <button
+                            type="button"
+                            className="sim-page-temuan-uji"
+                            onClick={onBatalUji}
+                          >
+                            Batalkan uji
+                          </button>
+                        </div>
+                      ) : !rekomendasi ? (
+                        <>
+                          <p className="sim-page-temuan-uji-teks">
+                            Uji skenario perbaikan belum menghasilkan rekomendasi untuk temuan
+                            ini.
+                          </p>
+                          <button
+                            type="button"
+                            className="sim-page-temuan-uji"
+                            onClick={onUji}
+                          >
+                            <FlaskConical size={15} aria-hidden="true" /> Coba uji lagi
+                          </button>
+                        </>
+                      ) : pilihanRek ? (
+                        <div className="sim-page-temuan-terapkan-bungkus">
+                          <button
+                            type="button"
+                            className="sim-page-temuan-terapkan"
+                            aria-label={`Terapkan rekomendasi untuk temuan ${t.elemenId}: ${pilihanRek.rekomendasi.varian.tindakan.join('; ')}`}
+                            onClick={() => onTerapkan(pilihanRek.rekomendasi)}
+                          >
+                            Terapkan: {pilihanRek.rekomendasi.varian.tindakan.join('; ')}
+                          </button>
+                          <small className="sim-page-temuan-prediksi">
+                            Prediksi:{' '}
+                            {pilihanRek.nilaiPrediksi === null
+                              ? 'temuan ini hilang'
+                              : `${labelNilai} ${fmt(t.nilai, 2)} ${t.satuan} → ${fmt(pilihanRek.nilaiPrediksi, 2)} ${t.satuan}`}
+                          </small>
+                        </div>
+                      ) : ujiBermasalah ? (
+                        <>
+                          <p className="sim-page-temuan-uji-teks">
+                            {ringkasan?.dibatalkan
+                              ? 'Uji skenario dibatalkan sebelum semua varian selesai, jadi belum ada rekomendasi terbukti untuk temuan ini.'
+                              : 'Varian perbaikan gagal diuji di EPANET, jadi belum ada rekomendasi terbukti untuk temuan ini.'}
+                          </p>
+                          <button
+                            type="button"
+                            className="sim-page-temuan-uji"
+                            disabled={ujiProgres !== null}
+                            onClick={onUji}
+                          >
+                            <FlaskConical size={15} aria-hidden="true" /> Coba uji lagi
+                          </button>
+                        </>
+                      ) : (
+                        <p className="sim-page-temuan-belum">
+                          Belum ada rekomendasi terbukti untuk temuan ini.
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </li>
               )
             })}
