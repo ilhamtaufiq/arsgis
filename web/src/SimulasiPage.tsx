@@ -121,6 +121,23 @@ import {
   type RingkasanUji,
   type Temuan,
 } from './rekomendasi'
+import {
+  BELUM_TERMASUK_UMUM,
+  DIAMETER_HARGA_MM,
+  HARGA_SATUAN_ASUMSI,
+  LABEL_URUTAN,
+  biayaPerKenaikanTekanan,
+  estimasiBiayaVarian,
+  formatRupiah,
+  formatRupiahRingkas,
+  kenaikanTekananTerendahM,
+  muatHargaSatuan,
+  simpanHargaSatuan,
+  urutkanRekomendasi,
+  type EstimasiBiaya,
+  type HargaSatuan,
+  type UrutanRekomendasi,
+} from './estimasiBiaya'
 import { buatProfilJalur } from './profilJalur'
 import {
   PanelProfilMemanjang,
@@ -2182,6 +2199,7 @@ export function SimulasiPage() {
 
           {hasil && !hasilBasi && analisis && (
             <PanelRekomendasi
+              model={model}
               analisis={analisis}
               ambang={ambang}
               onAmbang={setAmbang}
@@ -2497,6 +2515,7 @@ function BannerTerapkan({
 }
 
 function PanelRekomendasi({
+  model,
   analisis,
   ambang,
   onAmbang,
@@ -2507,6 +2526,8 @@ function PanelRekomendasi({
   onFokusTemuan,
   onTerapkan,
 }: {
+  /** Model awal uji; estimasi biaya diturunkan dari selisihnya dengan model varian. */
+  model: ModelEditor
   analisis: AnalisisRekomendasi
   ambang: AmbangRekomendasi
   onAmbang: (a: AmbangRekomendasi) => void
@@ -2522,6 +2543,27 @@ function PanelRekomendasi({
   const ubahAmbang = (kunci: keyof AmbangRekomendasi) => (v: number | null) => {
     if (v !== null && Number.isFinite(v)) onAmbang({ ...ambang, [kunci]: v })
   }
+  // Harga satuan hanya mengubah estimasi tampilan, bukan sidik hasil uji:
+  // mengubah harga tidak membatalkan rekomendasi yang sudah terbukti.
+  const [harga, setHarga] = useState<HargaSatuan>(() => muatHargaSatuan())
+  const [urutan, setUrutan] = useState<UrutanRekomendasi>('skor')
+  const ubahHarga = (berikut: HargaSatuan) => {
+    setHarga(berikut)
+    simpanHargaSatuan(berikut)
+  }
+  const hargaValid = (v: number | null) => v === null || (Number.isFinite(v) && v >= 0)
+  const daftarTerurut = urutkanRekomendasi(
+    (rekomendasi?.daftar ?? []).map((rek) => ({
+      rek,
+      perbaikanSkor: rek.penilaian.perbaikanSkor,
+      estimasi: estimasiBiayaVarian(model, rek.varian.model, harga),
+      kenaikanTekananM: kenaikanTekananTerendahM(
+        r.tekananMinM,
+        rek.analisis.ringkasan.tekananMinM,
+      ),
+    })),
+    urutan,
+  )
   const manual = langkahManual(analisis)
   const ringkasan = rekomendasi?.ringkasan ?? null
   const gagalSemua = ringkasan !== null && ringkasan.diterima === 0
@@ -2564,6 +2606,70 @@ function PanelRekomendasi({
           Tekanan negatif selalu kritis; tekanan di atas ambang maksimum + 40 m kritis; kecepatan dan
           headloss di atas dua kali ambang kritis.
         </p>
+      </details>
+
+      <details>
+        <summary>Harga satuan estimasi biaya (asumsi contoh)</summary>
+        <p className="sim-page-harga-peringatan">
+          Nilai awal di bawah ini ASUMSI contoh untuk membandingkan varian, bukan harga resmi, bukan
+          HSPK, dan bukan harga pasar terverifikasi. Sesuaikan dengan HSPK atau kontrak setempat
+          sebelum dipakai mengambil keputusan. Harga tersimpan lokal di browser ini saja; mengubahnya
+          tidak membatalkan hasil uji skenario, estimasi tiap kartu dihitung ulang dari tindakan
+          variannya. Kosongkan satu harga bila belum diketahui: komponen itu ditandai belum termasuk,
+          bukan dianggap nol.
+        </p>
+        <div className="sim-page-ambang">
+          {DIAMETER_HARGA_MM.map((d) => (
+            <Angka
+              key={d}
+              label={`Pipa ${d} mm (Rp/m terpasang)`}
+              nilai={harga.pipaPerMeter[d] ?? null}
+              langkah={1000}
+              onUbah={(v) => {
+                if (hargaValid(v)) {
+                  ubahHarga({ ...harga, pipaPerMeter: { ...harga.pipaPerMeter, [d]: v } })
+                }
+              }}
+            />
+          ))}
+          <Angka
+            label="Sisip PRV (Rp/unit terpasang)"
+            nilai={harga.prvPerUnit}
+            langkah={500000}
+            onUbah={(v) => {
+              if (hargaValid(v)) ubahHarga({ ...harga, prvPerUnit: v })
+            }}
+          />
+          <Angka
+            label="Naik head reservoir (Rp/m kenaikan per reservoir)"
+            nilai={harga.headReservoirPerMeter}
+            langkah={500000}
+            onUbah={(v) => {
+              if (hargaValid(v)) ubahHarga({ ...harga, headReservoirPerMeter: v })
+            }}
+          />
+          <Angka
+            label="Pompa baru (Rp/unit terpasang)"
+            nilai={harga.pompaPerUnit}
+            langkah={500000}
+            onUbah={(v) => {
+              if (hargaValid(v)) ubahHarga({ ...harga, pompaPerUnit: v })
+            }}
+          />
+        </div>
+        <p className="sim-page-muted">
+          Harga pipa per meter terpasang mencakup material pipa, galian, pemasangan, dan urugan
+          sederhana, dihitung pada diameter baru sepanjang pipa yang diubah. Harga PRV per unit
+          mencakup katup, fitting, dan chamber sederhana. Harga head reservoir per meter kenaikan
+          per reservoir diasumsikan linear; biaya nyata menara atau struktur biasanya tidak linear.
+          Harga pompa per unit mencakup unit dan pemasangan dasar. Belum termasuk pada semua
+          estimasi: {BELUM_TERMASUK_UMUM.join('; ')}.
+        </p>
+        <div className="sim-page-rekomendasi-aksi">
+          <button type="button" onClick={() => ubahHarga(HARGA_SATUAN_ASUMSI)}>
+            Kembalikan ke asumsi contoh
+          </button>
+        </div>
       </details>
 
       {analisis.temuan.length === 0 ? (
@@ -2672,31 +2778,53 @@ function PanelRekomendasi({
               )}
 
               {rekomendasi.daftar.length > 0 && (
-                <ul className="sim-page-rekomendasi">
-                  {rekomendasi.daftar.map((rek) => {
-                    const sesudah = rek.analisis.ringkasan
-                    return (
-                      <li key={rek.varian.id}>
-                        <strong>{rek.varian.judul}</strong>
-                        <ul>
-                          {rek.varian.tindakan.map((t) => (
-                            <li key={t}>{t}</li>
-                          ))}
-                        </ul>
-                        <p className="sim-page-muted">
-                          Skor pelanggaran membaik {fmt(rek.penilaian.perbaikanSkor, 0)} poin. Temuan {r.total} → {sesudah.total} (kritis {r.kritis} → {sesudah.kritis}),
-                          tekanan terendah {fmt(r.tekananMinM, 1)} m → {fmt(sesudah.tekananMinM, 1)} m,
-                          tekanan tertinggi {fmt(r.tekananMaksM, 1)} m → {fmt(sesudah.tekananMaksM, 1)} m,
-                          kecepatan tertinggi {fmt(r.kecepatanMaksMps)} → {fmt(sesudah.kecepatanMaksMps)}{' '}
-                          m/detik.
-                        </p>
-                        <button type="button" onClick={() => onTerapkan(rek)}>
-                          Terapkan ke model
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
+                <>
+                  <label className="sim-page-field">
+                    Urutan rekomendasi teruji
+                    <select
+                      value={urutan}
+                      onChange={(e) => setUrutan(e.target.value as UrutanRekomendasi)}
+                    >
+                      {(Object.keys(LABEL_URUTAN) as UrutanRekomendasi[]).map((k) => (
+                        <option key={k} value={k}>
+                          {LABEL_URUTAN[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {urutan !== 'skor' && (
+                    <p className="sim-page-muted">
+                      Estimasi yang belum lengkap ditaruh paling akhir pada urutan biaya supaya total
+                      sebagian tidak tampak paling murah.
+                    </p>
+                  )}
+                  <ul className="sim-page-rekomendasi">
+                    {daftarTerurut.map(({ rek, estimasi, kenaikanTekananM }) => {
+                      const sesudah = rek.analisis.ringkasan
+                      return (
+                        <li key={rek.varian.id}>
+                          <strong>{rek.varian.judul}</strong>
+                          <ul>
+                            {rek.varian.tindakan.map((t) => (
+                              <li key={t}>{t}</li>
+                            ))}
+                          </ul>
+                          <p className="sim-page-muted">
+                            Skor pelanggaran membaik {fmt(rek.penilaian.perbaikanSkor, 0)} poin. Temuan {r.total} → {sesudah.total} (kritis {r.kritis} → {sesudah.kritis}),
+                            tekanan terendah {fmt(r.tekananMinM, 1)} m → {fmt(sesudah.tekananMinM, 1)} m,
+                            tekanan tertinggi {fmt(r.tekananMaksM, 1)} m → {fmt(sesudah.tekananMaksM, 1)} m,
+                            kecepatan tertinggi {fmt(r.kecepatanMaksMps)} → {fmt(sesudah.kecepatanMaksMps)}{' '}
+                            m/detik.
+                          </p>
+                          <EstimasiBiayaKartu estimasi={estimasi} kenaikanTekananM={kenaikanTekananM} />
+                          <button type="button" onClick={() => onTerapkan(rek)}>
+                            Terapkan ke model
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </>
               )}
 
               {rincianGagal.length > 0 && (
@@ -2716,6 +2844,14 @@ function PanelRekomendasi({
                             <li key={t}>{t}</li>
                           ))}
                         </ul>
+                        <EstimasiBiayaKartu
+                          estimasi={estimasiBiayaVarian(model, h.varian.model, harga)}
+                          kenaikanTekananM={
+                            h.analisis
+                              ? kenaikanTekananTerendahM(r.tekananMinM, h.analisis.ringkasan.tekananMinM)
+                              : undefined
+                          }
+                        />
                         {h.keadaan === 'gagalTeknis' ? (
                           <p className="sim-page-muted">
                             EPANET gagal menjalankan varian ini, jadi hasilnya belum terbukti maupun tertolak.
@@ -2757,6 +2893,89 @@ function PanelRekomendasi({
         </>
       )}
     </section>
+  )
+}
+
+/**
+ * Estimasi biaya satu varian pada kartunya. Nilai ringkas tampil di muka,
+ * nilai penuh di title dan rincian. kenaikanTekananM undefined berarti
+ * varian gagal teknis sehingga kenaikan tidak diketahui; null berarti
+ * tekanan terendah awal/varian tidak ada.
+ */
+function EstimasiBiayaKartu({
+  estimasi,
+  kenaikanTekananM,
+}: {
+  estimasi: EstimasiBiaya
+  kenaikanTekananM: number | null | undefined
+}) {
+  const perKenaikan =
+    kenaikanTekananM === undefined ? null : biayaPerKenaikanTekanan(estimasi, kenaikanTekananM)
+  return (
+    <div className="sim-page-estimasi">
+      <dl className="sim-page-stat">
+        <div>
+          <dt>Estimasi biaya{estimasi.lengkap ? '' : ' (belum lengkap)'}</dt>
+          <dd title={formatRupiah(estimasi.total)}>
+            {estimasi.baris.length > 0 ? formatRupiahRingkas(estimasi.total) : 'Tidak terhitung'}
+          </dd>
+        </div>
+        <div>
+          <dt>Kenaikan tekanan terendah</dt>
+          <dd>
+            {kenaikanTekananM === undefined
+              ? 'Tidak diketahui'
+              : kenaikanTekananM === null
+                ? '–'
+                : `${kenaikanTekananM > 0 ? '+' : ''}${fmt(kenaikanTekananM, 1)} m`}
+          </dd>
+        </div>
+        <div>
+          <dt>Biaya per 1 m kenaikan</dt>
+          <dd title={perKenaikan === null ? undefined : formatRupiah(perKenaikan)}>
+            {perKenaikan === null ? '–' : formatRupiahRingkas(perKenaikan)}
+          </dd>
+        </div>
+      </dl>
+      {kenaikanTekananM !== undefined && kenaikanTekananM !== null && kenaikanTekananM <= 0.01 && (
+        <p className="sim-page-muted">
+          Tekanan terendah tidak naik pada varian ini, jadi biaya per kenaikan tidak dihitung.
+        </p>
+      )}
+      {estimasi.belumTermasuk.length > 0 && (
+        <p className="sim-page-estimasi-belum">
+          Belum termasuk dalam total di atas: {estimasi.belumTermasuk.join('; ')}.
+        </p>
+      )}
+      <details>
+        <summary>Rincian estimasi</summary>
+        {estimasi.baris.length > 0 ? (
+          <ul>
+            {estimasi.baris.map((b) => (
+              <li key={b.label}>
+                {b.label}: {b.rincian} ={' '}
+                {b.subtotal === null ? 'belum terharga' : formatRupiah(b.subtotal)}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="sim-page-muted">
+            Tidak ada tindakan varian yang bisa dihitung dari harga satuan saat ini.
+          </p>
+        )}
+        <p className="sim-page-muted">
+          Total terhitung {formatRupiah(estimasi.total)}
+          {estimasi.lengkap ? '' : ' (sebagian; lihat yang belum termasuk di atas)'} berdasarkan harga
+          satuan asumsi contoh/pengaturan pengguna di panel Harga satuan, bukan harga resmi/HSPK.
+          Belum termasuk: {BELUM_TERMASUK_UMUM.join('; ')}.
+        </p>
+        {estimasi.catatan.map((c) => (
+          <p key={c} className="sim-page-muted">
+            {c}
+          </p>
+        ))}
+      </details>
+    </div>
   )
 }
 
