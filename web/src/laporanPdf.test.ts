@@ -92,7 +92,9 @@ describe('bangunLaporanSimulasi', () => {
       'umpan-balik',
       'properti-model',
       'catatan-pemuatan',
-      ...BAGIAN_PANEL_ANAK.map((b) => b.id),
+      'profil',
+      'lampiran-profil-utama',
+      ...BAGIAN_PANEL_ANAK.slice(1).map((b) => b.id),
       'hasil',
       'rekomendasi',
     ])
@@ -240,5 +242,112 @@ describe('buatPdfLaporan', () => {
 
   it('membersihkan karakter di luar WinAnsi', () => {
     expect(bersihkanTeksPdf('32 mm → 40 mm…')).toBe('32 mm -> 40 mm...')
+  })
+})
+
+
+describe('lampiran semua profil jalur utama', () => {
+  const lampiran = (masukan: MasukanLaporan) =>
+    bangunLaporanSimulasi(masukan).bagian.find((b) => b.id === 'lampiran-profil-utama')
+
+  it('hasil segar: profil sumber ke ujung masuk dengan grafik head dan tabel', () => {
+    const bagian = lampiran(masukanDasar())
+    expect(bagian?.judul).toContain('semua profil memanjang jalur utama')
+    expect(bagian?.baris.join(' ')).toContain('memuat 1 dari 1 profil jalur utama')
+    expect(bagian?.baris.join(' ')).toContain('Daftar profil lampiran: 1. Profil R1 -> J2')
+    expect(bagian?.profilUtama).toHaveLength(1)
+    const profil = bagian?.profilUtama?.[0]
+    expect(profil?.judul).toBe('Profil R1 -> J2')
+    expect(profil?.baris.join(' ')).toContain('Panjang total jalur: 2000 m')
+    expect(profil?.baris.join(' ')).toContain('Tekanan sisa terendah pada jalur: J1')
+    expect(profil?.grafik?.titik.map((t) => t.nodeId)).toEqual(['R1', 'J1', 'J2'])
+    expect(profil?.grafik?.titik.some((t) => t.headM !== null)).toBe(true)
+    expect(profil?.tabel.map((t) => t.judul)).toEqual(['Titik Profil R1 -> J2', 'Segmen Profil R1 -> J2'])
+    expect(profil?.tabel[1].baris[0]).toContain('R1 -> J1')
+  })
+
+  it('profil terpilih panel yang sama tidak diduplikat di lampiran', () => {
+    const bagian = lampiran(
+      masukanDasar({
+        bagianPanel: [
+          {
+            id: 'profil',
+            judul: 'Profil memanjang',
+            baris: [],
+            tabel: [],
+            profilTerpilih: { nodeIds: ['R1', 'J1', 'J2'], linkIds: ['P1', 'P2'] },
+          },
+        ],
+      }),
+    )
+    expect(bagian?.baris.join(' ')).toContain('sama dengan profil terpilih di atas')
+    expect(bagian?.profilUtama?.[0].grafik).toBeNull()
+    expect(bagian?.profilUtama?.[0].tabel).toEqual([])
+    expect(bagian?.profilUtama?.[0].baris.join(' ')).toContain('tidak diduplikat')
+  })
+
+  it('hasil basi berlabel HASIL BASI dan profil hanya elevasi', () => {
+    const bagian = lampiran(masukanDasar({ hasilBasi: true, analisis: null }))
+    expect(bagian?.peringatan).toContain('HASIL BASI')
+    expect(bagian?.profilUtama?.[0].grafik?.titik.every((t) => t.headM === null)).toBe(true)
+    expect(bagian?.profilUtama?.[0].baris.join(' ')).toContain('hanya elevasi')
+    expect(bagian?.profilUtama?.[0].tabel[0].baris[1][4]).toBe('–')
+  })
+
+  it('belum simulasi: profil hanya elevasi dengan keterangan eksplisit', () => {
+    const bagian = lampiran(masukanDasar({ hasil: null, analisis: null }))
+    expect(bagian?.baris.join(' ')).toContain('belum dijalankan')
+    expect(bagian?.profilUtama?.[0].grafik?.titik.every((t) => t.headM === null)).toBe(true)
+  })
+
+  it('tanpa reservoir dan tangki dinyatakan tidak ada sumber', () => {
+    const tanpaSumber: ModelEditor = {
+      nodes: [node('J1', 'junction'), node('J2', 'junction')],
+      links: [pipa('P1', 'J1', 'J2')],
+    }
+    const bagian = lampiran(
+      masukanDasar({ model: tanpaSumber, hasil: null, analisis: null }),
+    )
+    expect(bagian?.status).toContain('Tidak ada sumber untuk profil otomatis')
+    expect(bagian?.profilUtama).toEqual([])
+  })
+
+  it('jaringan melingkar dinyatakan memakai ujung terjauh/tekanan terendah', () => {
+    const melingkar: ModelEditor = {
+      nodes: [
+        node('R1', 'reservoir'),
+        node('J1', 'junction'),
+        node('J2', 'junction'),
+        node('J3', 'junction'),
+      ],
+      links: [pipa('P1', 'R1', 'J1'), pipa('P2', 'J1', 'J2'), pipa('P3', 'J2', 'J3'), pipa('P4', 'J3', 'R1')],
+    }
+    const bagian = lampiran(masukanDasar({ model: melingkar }))
+    expect(bagian?.baris.join(' ')).toContain('tidak punya node ujung')
+    expect(bagian?.profilUtama?.length).toBeGreaterThan(0)
+  })
+
+  it('melebihi batas 20 dinyatakan jujur beserta daftar ujung yang tidak dimuat', () => {
+    const nodes: NodeEditor[] = [node('R1', 'reservoir'), node('J0', 'junction')]
+    const links: LinkEditor[] = [pipa('P0', 'R1', 'J0', { panjangManualM: 10 })]
+    for (let i = 1; i <= 25; i++) {
+      nodes.push(node(`L${i}`, 'junction'))
+      links.push(pipa(`PL${i}`, 'J0', `L${i}`, { panjangManualM: i * 10 }))
+    }
+    const bagian = lampiran(
+      masukanDasar({ model: { nodes, links }, hasil: null, analisis: null }),
+    )
+    expect(bagian?.profilUtama).toHaveLength(20)
+    const teks = bagian?.baris.join(' ') ?? ''
+    expect(teks).toContain('memuat 20 dari 25 profil')
+    expect(teks).toContain('5 profil jalur utama tidak dimuat')
+    expect(teks).toContain('Profil R1 -> L1')
+  })
+
+  it('byte PDF valid dengan lampiran grafik profil', () => {
+    const doc = buatPdfLaporan(bangunLaporanSimulasi(masukanDasar()))
+    const bytes = new Uint8Array(doc.output('arraybuffer'))
+    expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-')
+    expect(doc.getNumberOfPages()).toBeGreaterThan(1)
   })
 })

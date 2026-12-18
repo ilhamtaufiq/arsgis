@@ -1,5 +1,11 @@
 import { jsPDF } from 'jspdf'
-import type { BagianLaporan, LaporanSimulasi, TabelLaporan } from './laporanPdf'
+import type {
+  BagianLaporan,
+  GrafikProfilLaporan,
+  LaporanSimulasi,
+  ProfilUtamaLaporan,
+  TabelLaporan,
+} from './laporanPdf'
 import { LEGENDA_KECEPATAN, warnaKecepatan, warnaTekanan } from './simulasi'
 
 /**
@@ -245,6 +251,161 @@ class Penyusun {
     })
   }
 
+  /**
+   * Grafik vektor profil memanjang lampiran: elevasi dan head hidrolik
+   * terhadap jarak kumulatif, sumbu berlabel nilai min/maks, legenda
+   * garis, dan titik node ditandai. Garis head hanya untuk titik yang
+   * punya head; tanpa hasil segar grafik hanya elevasi.
+   */
+  grafikProfil(grafik: GrafikProfilLaporan) {
+    const { titik, panjangTotalM } = grafik
+    const adaHead = titik.some((t) => t.headM !== null)
+    const tinggiKotak = 64
+    this.pastikanRuang(tinggiKotak + 8)
+    const x0 = MARGIN
+    const y0 = this.y
+    this.doc.setFillColor(...LATAR)
+    this.doc.setDrawColor(...GARIS)
+    this.doc.setLineWidth(0.25)
+    this.doc.roundedRect(x0, y0, LEBAR_ISI, tinggiKotak, 1.5, 1.5, 'FD')
+
+    const plot = { kiri: x0 + 16, kanan: x0 + LEBAR_ISI - 6, atas: y0 + 13, bawah: y0 + tinggiKotak - 11 }
+    const nilaiY = titik.flatMap((t) => (t.headM === null ? [t.elevasiM] : [t.elevasiM, t.headM]))
+    const yMinMentah = Math.min(...nilaiY)
+    const yMaksMentah = Math.max(...nilaiY)
+    const bantalan = Math.max(Math.max(yMaksMentah - yMinMentah, 1) * 0.12, 1)
+    const yMin = yMinMentah - bantalan
+    const yMaks = yMaksMentah + bantalan
+    const px = (jarakM: number) =>
+      plot.kiri + (panjangTotalM > 0 ? jarakM / panjangTotalM : 0) * (plot.kanan - plot.kiri)
+    const py = (nilaiM: number) =>
+      plot.atas + (1 - (nilaiM - yMin) / (yMaks - yMin)) * (plot.bawah - plot.atas)
+    const fmtNilai = (v: number, desimal = 0) => v.toFixed(desimal).replace('.', ',')
+
+    // Judul sumbu dan legenda di dalam kotak grafik.
+    this.doc.setFont('helvetica', 'bold')
+    this.doc.setFontSize(7.5)
+    this.doc.setTextColor(...REDUP)
+    this.doc.text('Elevasi / head (m)', plot.kiri, y0 + 6)
+    let lx = plot.kiri + 34
+    const legenda: { label: string; warna: [number, number, number]; putus: boolean }[] = [
+      { label: 'Elevasi node', warna: INK, putus: false },
+    ]
+    if (adaHead) {
+      legenda.push(
+        { label: 'Head hidrolik', warna: AKSEN, putus: true },
+        { label: 'Tekanan sisa', warna: [223, 94, 58], putus: false },
+      )
+    }
+    this.doc.setFont('helvetica', 'normal')
+    for (const item of legenda) {
+      this.doc.setDrawColor(...item.warna)
+      this.doc.setLineWidth(item.label === 'Tekanan sisa' ? 2.2 : 0.7)
+      if (item.putus) this.doc.setLineDashPattern([2.2, 1.4], 0)
+      this.doc.line(lx, y0 + 5, lx + 9, y0 + 5)
+      this.doc.setLineDashPattern([], 0)
+      this.doc.setTextColor(...INK)
+      const label = bersihkanTeksPdf(item.label)
+      this.doc.text(label, lx + 11, y0 + 6)
+      lx += 11 + this.doc.getTextWidth(label) + 7
+    }
+
+    // Kisi dan label nilai sumbu tegak (min sampai maks) dan mendatar.
+    this.doc.setFontSize(7)
+    this.doc.setTextColor(...REDUP)
+    for (let i = 0; i <= 4; i++) {
+      const v = yMin + ((yMaks - yMin) * i) / 4
+      this.doc.setDrawColor(...GARIS)
+      this.doc.setLineWidth(0.2)
+      this.doc.line(plot.kiri, py(v), plot.kanan, py(v))
+      const label = fmtNilai(v)
+      this.doc.text(label, plot.kiri - 1.5 - this.doc.getTextWidth(label), py(v) + 1)
+    }
+    for (let i = 0; i <= 4; i++) {
+      const v = (panjangTotalM * i) / 4
+      const label = `${fmtNilai(v)} m`
+      const tx = Math.min(Math.max(px(v) - this.doc.getTextWidth(label) / 2, plot.kiri), plot.kanan - this.doc.getTextWidth(label))
+      this.doc.text(label, tx, plot.bawah + 5)
+    }
+    const judulX = 'Jarak kumulatif'
+    this.doc.setFont('helvetica', 'bold')
+    this.doc.setFontSize(7.5)
+    this.doc.text(judulX, plot.kanan - this.doc.getTextWidth(judulX), plot.bawah + 9.5)
+    this.doc.setFont('helvetica', 'normal')
+
+    // Tekanan sisa: jarak tegak elevasi ke head di tiap node.
+    for (const t of titik) {
+      if (t.headM === null) continue
+      this.doc.setDrawColor(223, 94, 58)
+      this.doc.setLineWidth(1.4)
+      this.doc.line(px(t.jarakKumulatifM), py(t.elevasiM), px(t.jarakKumulatifM), py(t.headM))
+    }
+    // Garis elevasi dan head (terputus di titik tanpa head).
+    const gambarGaris = (
+      ambil: (t: GrafikProfilLaporan['titik'][number]) => number | null,
+      warna: [number, number, number],
+      putus: boolean,
+    ) => {
+      this.doc.setDrawColor(...warna)
+      this.doc.setLineWidth(0.65)
+      if (putus) this.doc.setLineDashPattern([2.4, 1.5], 0)
+      let sebelum: { x: number; y: number } | null = null
+      for (const t of titik) {
+        const v = ambil(t)
+        if (v === null) {
+          sebelum = null
+          continue
+        }
+        const kini = { x: px(t.jarakKumulatifM), y: py(v) }
+        if (sebelum) this.doc.line(sebelum.x, sebelum.y, kini.x, kini.y)
+        sebelum = kini
+      }
+      this.doc.setLineDashPattern([], 0)
+    }
+    gambarGaris((t) => t.elevasiM, INK, false)
+    if (adaHead) gambarGaris((t) => t.headM, AKSEN, true)
+
+    // Titik node ditandai; label node bila jumlahnya terbaca.
+    const tampilLabel = titik.length <= 24
+    titik.forEach((t, i) => {
+      if (t.headM !== null) {
+        this.doc.setFillColor(...AKSEN)
+        this.doc.circle(px(t.jarakKumulatifM), py(t.headM), 0.9, 'F')
+      }
+      this.doc.setFillColor(...LATAR)
+      this.doc.setDrawColor(...INK)
+      this.doc.setLineWidth(0.45)
+      this.doc.circle(px(t.jarakKumulatifM), py(t.elevasiM), 1.25, 'FD')
+      if (tampilLabel || i === 0 || i === titik.length - 1) {
+        this.doc.setFont('helvetica', 'bold')
+        this.doc.setFontSize(6.5)
+        this.doc.setTextColor(...INK)
+        const label = bersihkanTeksPdf(t.nodeId)
+        const tx = Math.min(
+          Math.max(px(t.jarakKumulatifM) - this.doc.getTextWidth(label) / 2, plot.kiri),
+          plot.kanan - this.doc.getTextWidth(label),
+        )
+        const ty = py(t.elevasiM) - (i % 2 === 0 ? 2.6 : 5.2)
+        // Latar di belakang label supaya terbaca menimpa garis tekanan.
+        this.doc.setFillColor(...LATAR)
+        this.doc.rect(tx - 0.6, ty - 2.4, this.doc.getTextWidth(label) + 1.2, 3, 'F')
+        this.doc.setTextColor(...INK)
+        this.doc.text(label, tx, ty)
+      }
+    })
+    this.y = y0 + tinggiKotak + 3
+  }
+
+  profilUtamaLampiran(profil: ProfilUtamaLaporan) {
+    this.pastikanRuang(14)
+    this.teks(profil.judul, { ukuran: 11, tebal: true, jarakSesudah: 1.5 })
+    for (const baris of profil.baris) this.teks(baris)
+    if (profil.grafik) this.grafikProfil(profil.grafik)
+    for (const tabel of profil.tabel) this.tabel(tabel)
+    this.y += 2
+  }
+
+
   bagian(bagian: BagianLaporan, nomor: number) {
     this.pastikanRuang(16)
     this.teks(`${nomor}. ${bagian.judul}`, { ukuran: 13, tebal: true, warna: AKSEN, jarakSesudah: 1 })
@@ -254,6 +415,7 @@ class Penyusun {
     for (const baris of bagian.baris) this.teks(baris)
     if (bagian.skema) this.skema()
     for (const tabel of bagian.tabel) this.tabel(tabel)
+    for (const profil of bagian.profilUtama ?? []) this.profilUtamaLampiran(profil)
     if (bagian.teksMono) {
       this.teks('Lampiran laporan EPANET (.rpt)', { ukuran: 10, tebal: true, jarakSesudah: 1.5 })
       this.doc.setFont('courier', 'normal')

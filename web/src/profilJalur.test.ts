@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LinkEditor, ModelEditor, NodeEditor } from './editorModel'
-import { buatProfilJalur, profilCsv } from './profilJalur'
+import { buatProfilJalur, daftarProfilUtama, MAKS_PROFIL_UTAMA, profilCsv } from './profilJalur'
 
 function node(id: string, elevasiM: number, ubah: Partial<NodeEditor> = {}): NodeEditor {
   return {
@@ -202,5 +202,177 @@ describe('profilCsv', () => {
     if (profil.keadaan !== 'ok') throw new Error('profil harus ok')
     const baris = profilCsv(profil).trimEnd().split('\n')
     expect(baris[1]).toBe('J1;junction;0,000;700,000;;;P2;pipa;100,000;150,000')
+  })
+})
+
+
+describe('daftarProfilUtama', () => {
+  it('pohon bercabang menghasilkan profil per daun, terpanjang dulu', () => {
+    const model: ModelEditor = {
+      nodes: [
+        node('R1', 0, { jenis: 'reservoir', demandLps: 0, headM: 720 }),
+        node('J1', 700),
+        node('J2', 705),
+        node('J3', 710),
+        node('J4', 695),
+      ],
+      links: [
+        pipa('P1', 'R1', 'J1', 100),
+        pipa('P2', 'J1', 'J2', 300),
+        pipa('P3', 'J1', 'J3', 150),
+        pipa('P4', 'J2', 'J4', 100),
+      ],
+    }
+    // Daun: J3 (250 m) dan J4 (500 m); J2 berderajat 2 bukan ujung.
+    const daftar = daftarProfilUtama(model, TEKANAN)
+    expect(daftar.sumberJenis).toBe('reservoir')
+    expect(daftar.tanpaDaun).toBe(false)
+    expect(daftar.total).toBe(2)
+    expect(daftar.profil.map((p) => [p.sumberId, p.ujungId, p.profil.panjangTotalM])).toEqual([
+      ['R1', 'J4', 500],
+      ['R1', 'J3', 250],
+    ])
+    expect(daftar.terpotong).toEqual([])
+  })
+
+  it('banyak sumber memilih sumber terdekat menurut panjang jalur', () => {
+    const model: ModelEditor = {
+      nodes: [
+        node('R1', 0, { jenis: 'reservoir', demandLps: 0, headM: 720 }),
+        node('R2', 0, { jenis: 'reservoir', demandLps: 0, headM: 730 }),
+        node('J1', 700),
+        node('J2', 705),
+      ],
+      links: [pipa('P1', 'R1', 'J1', 100), pipa('P2', 'J1', 'J2', 100), pipa('P3', 'R2', 'J1', 1000)],
+    }
+    const daftar = daftarProfilUtama(model, null)
+    expect(daftar.profil).toHaveLength(1)
+    expect(daftar.profil[0].sumberId).toBe('R1')
+    expect(daftar.profil[0].profil.panjangTotalM).toBe(200)
+  })
+
+  it('tangki menjadi sumber hanya bila tidak ada reservoir', () => {
+    const tangkiSaja: ModelEditor = {
+      nodes: [
+        node('T1', 710, { jenis: 'tank', demandLps: 0, tank: { levelAwalM: 2, levelMinM: 0, levelMaksM: 3, diameterM: 5 } }),
+        node('J1', 700),
+      ],
+      links: [pipa('P1', 'T1', 'J1', 120)],
+    }
+    const daftarTangki = daftarProfilUtama(tangkiSaja, null)
+    expect(daftarTangki.sumberJenis).toBe('tank')
+    expect(daftarTangki.profil.map((p) => [p.sumberId, p.ujungId])).toEqual([['T1', 'J1']])
+
+    const denganReservoir: ModelEditor = {
+      nodes: [
+        ...tangkiSaja.nodes,
+        node('R1', 0, { jenis: 'reservoir', demandLps: 0, headM: 720 }),
+      ],
+      links: [...tangkiSaja.links, pipa('P2', 'R1', 'J1', 900)],
+    }
+    const daftarReservoir = daftarProfilUtama(denganReservoir, null)
+    expect(daftarReservoir.sumberJenis).toBe('reservoir')
+    expect(daftarReservoir.sumberIds).toEqual(['R1'])
+    expect(daftarReservoir.profil[0].sumberId).toBe('R1')
+  })
+
+  it('tanpa reservoir dan tangki menghasilkan daftar kosong beralasan', () => {
+    const model: ModelEditor = {
+      nodes: [node('J1', 700), node('J2', 705)],
+      links: [pipa('P1', 'J1', 'J2', 100)],
+    }
+    const daftar = daftarProfilUtama(model, null)
+    expect(daftar.sumberJenis).toBeNull()
+    expect(daftar.profil).toEqual([])
+    expect(daftar.total).toBe(0)
+  })
+
+  it('jaringan melingkar tanpa daun memakai terjauh dan tekanan terendah', () => {
+    const model: ModelEditor = {
+      nodes: [
+        node('R1', 0, { jenis: 'reservoir', demandLps: 0, headM: 720 }),
+        node('J1', 700),
+        node('J2', 705),
+        node('J3', 710),
+      ],
+      links: [
+        pipa('P1', 'R1', 'J1', 100),
+        pipa('P2', 'J1', 'J2', 100),
+        pipa('P3', 'J2', 'J3', 100),
+        pipa('P4', 'J3', 'R1', 100),
+      ],
+    }
+    const tekanan = new Map<string, number | null>([
+      ['J1', 1],
+      ['J2', 20],
+      ['J3', 15],
+    ])
+    const daftar = daftarProfilUtama(model, tekanan)
+    expect(daftar.tanpaDaun).toBe(true)
+    expect(daftar.profil.map((p) => [p.ujungId, p.alasan])).toEqual([
+      ['J2', 'terjauh'],
+      ['J1', 'tekananTerendah'],
+    ])
+    // Tanpa tekanan segar hanya profil terjauh, tekanan lama tidak dipakai.
+    const tanpaTekanan = daftarProfilUtama(model, null)
+    expect(tanpaTekanan.profil.map((p) => [p.ujungId, p.alasan])).toEqual([['J2', 'terjauh']])
+    expect(tanpaTekanan.profil[0].profil.titik.every((t) => t.headM === null)).toBe(true)
+  })
+
+  it('fallback melingkar yang sama didedupe menjadi satu profil', () => {
+    const model: ModelEditor = {
+      nodes: [
+        node('R1', 0, { jenis: 'reservoir', demandLps: 0, headM: 720 }),
+        node('J1', 700),
+        node('J2', 705),
+        node('J3', 710),
+      ],
+      links: [
+        pipa('P1', 'R1', 'J1', 100),
+        pipa('P2', 'J1', 'J2', 100),
+        pipa('P3', 'J2', 'J3', 100),
+        pipa('P4', 'J3', 'R1', 100),
+      ],
+    }
+    // Terjauh J2 sekaligus tekanan terendah J2: satu profil saja.
+    const tekanan = new Map<string, number | null>([
+      ['J1', 20],
+      ['J2', 1],
+      ['J3', 15],
+    ])
+    const daftar = daftarProfilUtama(model, tekanan)
+    expect(daftar.total).toBe(1)
+    expect(daftar.profil[0].ujungId).toBe('J2')
+  })
+
+  it('batas 20 profil terpanjang dan sisanya dilaporkan terpotong', () => {
+    const nodes: NodeEditor[] = [
+      node('R1', 0, { jenis: 'reservoir', demandLps: 0, headM: 720 }),
+      node('J0', 700),
+    ]
+    const links: LinkEditor[] = [pipa('P0', 'R1', 'J0', 10)]
+    for (let i = 1; i <= 25; i++) {
+      nodes.push(node(`L${i}`, 690))
+      links.push(pipa(`PL${i}`, 'J0', `L${i}`, i * 10))
+    }
+    const daftar = daftarProfilUtama({ nodes, links }, null)
+    expect(MAKS_PROFIL_UTAMA).toBe(20)
+    expect(daftar.total).toBe(25)
+    expect(daftar.profil).toHaveLength(20)
+    expect(daftar.profil[0].ujungId).toBe('L25')
+    expect(daftar.terpotong.map((t) => t.ujungId)).toEqual(['L5', 'L4', 'L3', 'L2', 'L1'])
+    // Batas khusus juga dihormati.
+    const daftarTiga = daftarProfilUtama({ nodes, links }, null, 3)
+    expect(daftarTiga.profil.map((p) => p.ujungId)).toEqual(['L25', 'L24', 'L23'])
+    expect(daftarTiga.terpotong).toHaveLength(22)
+  })
+
+  it('daun yang tidak terhubung ke sumber dilaporkan, bukan dikarang', () => {
+    const model = modelUji()
+    model.nodes.push(node('J8', 680))
+    model.links.push(pipa('P9', 'J8', 'J9', 50))
+    const daftar = daftarProfilUtama(model, null)
+    expect(daftar.ujungTidakTerhubung.sort()).toEqual(['J8', 'J9'])
+    expect(daftar.profil.map((p) => p.ujungId)).toEqual(['J4'])
   })
 })
