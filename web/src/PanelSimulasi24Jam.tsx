@@ -32,6 +32,9 @@ import './simulasi24.css'
 
 type Props = {
   model: ModelEditor
+  /** Pola demand per jam; dimiliki SimulasiPage supaya panel kualitas air memakai pola yang sama. */
+  pola: (number | null)[]
+  onPola: (pola: (number | null)[]) => void
   hasil: HasilDeretWaktu | null
   /** Hasil ada tetapi model sudah berubah sejak dijalankan. */
   hasilBasi: boolean
@@ -52,7 +55,7 @@ function fmt(n: number | null | undefined, desimal = 2): string {
   return n.toFixed(desimal).replace('.', ',')
 }
 
-function GrafikDeret({
+export function GrafikDeret({
   judul,
   satuan,
   jamList,
@@ -132,6 +135,8 @@ function GrafikDeret({
 
 export function PanelSimulasi24Jam({
   model,
+  pola,
+  onPola,
   hasil,
   hasilBasi,
   modeAktif,
@@ -142,7 +147,6 @@ export function PanelSimulasi24Jam({
   onKeluarMode,
   onTampilkanMode,
 }: Props) {
-  const [pola, setPola] = useState<(number | null)[]>([...POLA_DESA_PAGI_SORE])
   const [durasi, setDurasi] = useState<number | null>(DURASI_DEFAULT_JAM)
   const [langkah, setLangkah] = useState<number>(LANGKAH_DEFAULT_JAM)
   const [modeKontrol, setModeKontrol] = useState<ModeKontrol>('tanpa')
@@ -292,8 +296,8 @@ export function PanelSimulasi24Jam({
               aria-label={`Pengali demand pukul ${String(jam).padStart(2, '0')}.00`}
               value={v === null ? '' : v}
               onChange={(e) =>
-                setPola((sebelum) =>
-                  sebelum.map((lama, i) => (i === jam ? (e.target.value === '' ? null : Number(e.target.value)) : lama)),
+                onPola(
+                  pola.map((lama, i) => (i === jam ? (e.target.value === '' ? null : Number(e.target.value)) : lama)),
                 )
               }
             />
@@ -301,7 +305,7 @@ export function PanelSimulasi24Jam({
         ))}
       </div>
       <div className="sim-page-aksi">
-        <button type="button" onClick={() => setPola([...POLA_DESA_PAGI_SORE])}>
+        <button type="button" onClick={() => onPola([...POLA_DESA_PAGI_SORE])}>
           <RotateCcw size={15} aria-hidden="true" /> Kembalikan preset desa pagi–sore
         </button>
       </div>

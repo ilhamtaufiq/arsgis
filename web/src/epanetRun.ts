@@ -1,5 +1,6 @@
 import type { HasilNode, HasilPipa } from './simulasi'
 import type { HasilDeretWaktu, TitikLink, TitikNode } from './simulasi24Jam'
+import type { HasilKualitas } from './kualitasAir'
 
 /**
  * Menjalankan simulasi EPANET di browser dengan paket `epanet-js`
@@ -187,6 +188,92 @@ export async function jalankanEpanet24Jam(
       laporan = ''
     }
     return { jamList, nodes, links, laporan }
+  } catch (e) {
+    try {
+      model.close()
+    } catch {
+      // Model mungkin belum terbuka; abaikan.
+    }
+    throw e instanceof Error ? e : new Error(String(e))
+  }
+}
+
+/** Batas pengaman jumlah langkah solver pada satu simulasi kualitas. */
+const MAKS_LANGKAH_KUALITAS = 20000
+
+/**
+ * Jalankan simulasi kualitas air (umur air atau sisa klorin) dari teks
+ * .inp extended period yang memuat [OPTIONS] QUALITY, misalnya hasil
+ * buatInpKualitas. Hidrolik diselesaikan dan disimpan lebih dulu lewat
+ * solveH; tanpa itu openQ ditolak solver (error 104, terbukti pada tes
+ * kualitasAir.test.ts). Hasil kualitas per node dibaca per langkah
+ * lewat openQ/initQ/runQ/nextQ dan NodeProperty.Quality, termasuk
+ * langkah peristiwa hidrolik di antara jam utuh.
+ *
+ * Id yang tidak ada di model menghasilkan nilai null pada semua titik,
+ * bukan error.
+ */
+export async function jalankanEpanetKualitas(
+  inp: string,
+  nodeIds: string[],
+): Promise<HasilKualitas> {
+  const { Project, Workspace, NodeProperty, InitHydOption } = await import('epanet-js')
+  const ws = new Workspace()
+  await ws.loadModule()
+  const model = new Project(ws)
+  try {
+    ws.writeFile('model.inp', inp)
+    model.open('model.inp', 'report.rpt', 'out.bin')
+    model.solveH()
+
+    const indeksNode = new Map<string, number | null>()
+    for (const id of nodeIds) {
+      try {
+        indeksNode.set(id, model.getNodeIndex(id))
+      } catch {
+        indeksNode.set(id, null)
+      }
+    }
+
+    const jamList: number[] = []
+    const nodes = new Map<string, (number | null)[]>(nodeIds.map((id) => [id, []]))
+
+    model.openQ()
+    try {
+      model.initQ(InitHydOption.NoSave)
+      let langkah = 0
+      for (;;) {
+        const detik = model.runQ()
+        jamList.push(detik / 3600)
+        for (const id of nodeIds) {
+          const idx = indeksNode.get(id)
+          nodes
+            .get(id)
+            ?.push(idx === null || idx === undefined ? null : model.getNodeValue(idx, NodeProperty.Quality))
+        }
+        langkah++
+        if (langkah > MAKS_LANGKAH_KUALITAS) {
+          throw new Error(
+            `Simulasi kualitas berhenti setelah ${MAKS_LANGKAH_KUALITAS} langkah solver; persingkat durasi atau perbesar langkah hidrolik.`,
+          )
+        }
+        if (model.nextQ() <= 0) break
+      }
+    } finally {
+      try {
+        model.closeQ()
+      } catch {
+        // Kualitas mungkin belum terbuka; abaikan.
+      }
+    }
+    model.close()
+    let laporan = ''
+    try {
+      laporan = ws.readFile('report.rpt', 'utf8')
+    } catch {
+      laporan = ''
+    }
+    return { jamList, nodes, laporan }
   } catch (e) {
     try {
       model.close()
