@@ -25,9 +25,14 @@ import {
   type StatusPelanggan,
 } from './pelangganApi'
 import { formatPersen } from '../format'
+import { Combobox } from '../components/Combobox'
 import { fieldBerubah, kePayload, LABEL_FIELD, validasiFormPelanggan, type FormPelanggan } from './pelangganLogika'
 
 const nf = new Intl.NumberFormat('id-ID')
+
+const KELAS_SELECT =
+  'h-11 rounded-lg border border-[#ddd6cb] bg-white px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-[#b8431f]/40 disabled:cursor-not-allowed disabled:bg-[#fbfaf8] disabled:text-[#5b6470]'
+const KELAS_TOMBOL_UTAMA = 'h-11 bg-[#b8431f] px-4 text-white hover:bg-[#9c3818]'
 
 function persen(x: number | null): string {
   return formatPersen(x)
@@ -47,68 +52,80 @@ export function PelangganPage() {
   const bolehBaca = canReadPelanggan(user)
   const bolehKelola = canSeeCustomerData(user)
   const desa = useQuery({ queryKey: ['pelanggan-desa'], queryFn: daftarDesa })
-  const [pilihDesa, setPilihDesa] = useState<number | null>(null)
-  const desaId = pilihDesa ?? desa.data?.[0]?.id ?? null
+  // 'semua' = tanpa filter desa (API daftar pelanggan mendukung desa_id kosong).
+  // Default: Semua desa untuk yang boleh membaca pelanggan; desa pertama untuk yang hanya melihat cakupan.
+  const [pilihDesa, setPilihDesa] = useState<number | 'semua' | null>(null)
+  const pilihan = pilihDesa ?? (bolehBaca ? 'semua' : (desa.data?.[0]?.id ?? null))
+  const desaId = typeof pilihan === 'number' ? pilihan : null
 
   if (me.isPending) return null
 
   return (
-    <div className="min-h-screen bg-background p-4 text-foreground md:p-6">
-      <div className="mx-auto flex max-w-6xl flex-col gap-4">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <a href="/peta" className="text-sm underline">Kembali ke peta</a>
-            <h1 className="text-xl font-semibold">Pelanggan dan cakupan layanan</h1>
-            {user && <p className="text-sm text-muted-foreground">Masuk sebagai {user.username} ({ROLE_LABEL[user.role]})</p>}
-          </div>
-          <div className="flex items-center gap-2">
-            <Label htmlFor="pilih-desa">Desa</Label>
-            <select
-              id="pilih-desa"
-              className="rounded-md border bg-background px-2 py-1 text-sm"
-              value={desaId ?? ''}
-              onChange={(e) => setPilihDesa(Number(e.target.value))}
-            >
-              {(desa.data ?? []).map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.nama} ({d.kecamatan})
-                </option>
-              ))}
-            </select>
-          </div>
-        </header>
+    <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 p-4 text-foreground md:p-6">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <a href="/peta" className="text-sm underline">Kembali ke peta</a>
+          <h1 className="text-xl font-semibold">Pelanggan dan cakupan layanan</h1>
+          {user && <p className="text-sm text-muted-foreground">Masuk sebagai {user.username} ({ROLE_LABEL[user.role]})</p>}
+        </div>
+        <div className="w-full sm:w-72 [&_.combo-box_input]:h-11 [&_.combo-box_input]:rounded-lg [&_.combo-box_input]:border-[#ddd6cb]">
+          <Combobox
+            id="pilih-desa"
+            label="Desa"
+            placeholder="Cari nama desa…"
+            emptyText="Tidak ada desa yang cocok."
+            options={[
+              { value: 'semua', label: 'Semua desa' },
+              ...(desa.data ?? []).map((d) => ({ value: String(d.id), label: d.nama, hint: d.kecamatan })),
+            ]}
+            value={pilihan === null ? '' : String(pilihan)}
+            onChange={(v) => setPilihDesa(v === '' || v === 'semua' ? 'semua' : Number(v))}
+          />
+        </div>
+      </header>
 
-        {desaId === null ? (
-          <p className="text-sm text-muted-foreground">{desa.isPending ? 'Memuat desa…' : 'Belum ada desa.'}</p>
-        ) : (
-          <Tabs defaultValue={bolehBaca ? 'pelanggan' : 'cakupan'}>
-            <TabsList>
-              {bolehBaca && <TabsTrigger value="pelanggan">Pelanggan</TabsTrigger>}
-              <TabsTrigger value="cakupan">Cakupan per dusun</TabsTrigger>
-            </TabsList>
-            {bolehBaca && (
-              <TabsContent value="pelanggan">
-                <DaftarPelanggan desaId={desaId} bolehKelola={bolehKelola} />
-              </TabsContent>
-            )}
-            <TabsContent value="cakupan">
-              <CakupanPanel desaId={desaId} bolehKelola={bolehKelola} />
+      {desa.isPending ? (
+        <p className="text-sm text-muted-foreground">Memuat desa…</p>
+      ) : (desa.data ?? []).length === 0 ? (
+        <p className="text-sm text-muted-foreground">Belum ada desa.</p>
+      ) : (
+        <Tabs defaultValue={bolehBaca ? 'pelanggan' : 'cakupan'}>
+          <TabsList>
+            {bolehBaca && <TabsTrigger value="pelanggan">Pelanggan</TabsTrigger>}
+            <TabsTrigger value="cakupan">Cakupan per dusun</TabsTrigger>
+          </TabsList>
+          {bolehBaca && (
+            <TabsContent value="pelanggan">
+              <DaftarPelanggan key={String(pilihan)} desaId={desaId} bolehKelola={bolehKelola} />
             </TabsContent>
-          </Tabs>
-        )}
-      </div>
+          )}
+          <TabsContent value="cakupan">
+            {desaId === null ? (
+              <p className="rounded-lg border border-[#ddd6cb] bg-white p-4 text-sm text-muted-foreground">
+                Pilih satu desa untuk melihat cakupan per dusun.
+              </p>
+            ) : (
+              <CakupanPanel desaId={desaId} bolehKelola={bolehKelola} />
+            )}
+          </TabsContent>
+        </Tabs>
+      )}
     </div>
   )
 }
 
 /* ---------- Daftar pelanggan ---------- */
 
-function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number; bolehKelola: boolean }) {
+function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number | null; bolehKelola: boolean }) {
   const [cari, setCari] = useState('')
   const [dusunId, setDusunId] = useState<number | null>(null)
   const [status, setStatus] = useState<StatusPelanggan | ''>('')
   const [editing, setEditing] = useState<Pelanggan | 'baru' | null>(null)
-  const dusun = useQuery({ queryKey: ['dusun', desaId], queryFn: () => daftarDusun(desaId) })
+  const dusun = useQuery({
+    queryKey: ['dusun', desaId],
+    queryFn: () => daftarDusun(desaId as number),
+    enabled: desaId !== null,
+  })
   const daftar = useQuery({
     queryKey: ['pelanggan', desaId, cari, dusunId, status],
     queryFn: () => daftarPelanggan({ q: cari.trim(), desaId, dusunId, status }),
@@ -118,15 +135,23 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number; bolehKelola:
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end gap-2">
         <div className="flex flex-col gap-1">
-          <Label htmlFor="cari-pelanggan">Cari nama atau nomor meter</Label>
-          <Input id="cari-pelanggan" value={cari} onChange={(e) => setCari(e.target.value)} className="w-64" />
+          <Label htmlFor="cari-pelanggan">Cari pelanggan</Label>
+          <Input
+            id="cari-pelanggan"
+            value={cari}
+            onChange={(e) => setCari(e.target.value)}
+            placeholder="Cari nama atau nomor meter"
+            className="h-11 w-72 max-w-full rounded-lg border-[#ddd6cb] bg-white"
+          />
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="filter-dusun">Dusun</Label>
           <select
             id="filter-dusun"
-            className="rounded-md border bg-background px-2 py-2 text-sm"
+            className={KELAS_SELECT}
             value={dusunId ?? ''}
+            disabled={desaId === null}
+            title={desaId === null ? 'Pilih satu desa untuk memfilter dusun' : undefined}
             onChange={(e) => setDusunId(e.target.value ? Number(e.target.value) : null)}
           >
             <option value="">Semua dusun</option>
@@ -141,7 +166,7 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number; bolehKelola:
           <Label htmlFor="filter-status">Status</Label>
           <select
             id="filter-status"
-            className="rounded-md border bg-background px-2 py-2 text-sm"
+            className={KELAS_SELECT}
             value={status}
             onChange={(e) => setStatus(e.target.value as StatusPelanggan | '')}
           >
@@ -151,11 +176,17 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number; bolehKelola:
           </select>
         </div>
         {bolehKelola && (
-          <Button type="button" onClick={() => setEditing('baru')}>
+          <Button type="button" className={KELAS_TOMBOL_UTAMA} onClick={() => setEditing('baru')}>
             Tambah pelanggan
           </Button>
         )}
       </div>
+      {daftar.data && (
+        <p aria-live="polite" className="text-sm text-muted-foreground">
+          Menampilkan {nf.format(daftar.data.length)} pelanggan
+          {daftar.data.length >= 200 ? ' pertama. Persempit pencarian untuk melihat sisanya.' : '.'}
+        </p>
+      )}
 
       {editing !== null && (
         <FormPelanggan
@@ -171,6 +202,7 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number; bolehKelola:
           {(daftar.error as Error).message}
         </p>
       )}
+      <div className="rounded-lg border border-[#ddd6cb] bg-white [&_[data-slot=table-container]]:max-h-[70vh] [&_[data-slot=table-container]]:overflow-auto [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-[#fbfaf8]">
       <Table>
         <TableHeader>
           <TableRow>
@@ -191,7 +223,15 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number; bolehKelola:
               <TableCell>{labelGolongan(p.golongan_tarif)}</TableCell>
               <TableCell className="font-mono text-xs">{p.kode_aset_sr}</TableCell>
               <TableCell>{p.dusun_nama ?? 'Belum di dusun'}</TableCell>
-              <TableCell>{p.status === 'aktif' ? 'Aktif' : 'Putus'}</TableCell>
+              <TableCell>
+                <span
+                  className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+                    p.status === 'aktif' ? 'bg-[#dcfce7] text-[#166534]' : 'bg-[#fee2e2] text-[#991b1b]'
+                  }`}
+                >
+                  {p.status === 'aktif' ? 'Aktif' : 'Putus'}
+                </span>
+              </TableCell>
               {bolehKelola && (
                 <TableCell>
                   <Button type="button" variant="outline" size="sm" onClick={() => setEditing(p)}>
@@ -203,13 +243,43 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number; bolehKelola:
           ))}
           {daftar.data?.length === 0 && (
             <TableRow>
-              <TableCell colSpan={bolehKelola ? 7 : 6} className="text-center text-muted-foreground">
-                Tidak ada pelanggan yang cocok.
+              <TableCell colSpan={bolehKelola ? 7 : 6}>
+                <div className="flex flex-col items-center gap-3 py-8 text-center">
+                  {cari.trim() !== '' || dusunId !== null || status !== '' ? (
+                    <>
+                      <p className="text-sm text-muted-foreground">Tidak ada hasil pencarian.</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11 rounded-lg border-[#ddd6cb] bg-white"
+                        onClick={() => {
+                          setCari('')
+                          setDusunId(null)
+                          setStatus('')
+                        }}
+                      >
+                        Hapus pencarian
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-sm text-muted-foreground">
+                        {desaId === null ? 'Belum ada pelanggan.' : 'Belum ada pelanggan di desa ini.'}
+                      </p>
+                      {bolehKelola && (
+                        <Button type="button" className={KELAS_TOMBOL_UTAMA} onClick={() => setEditing('baru')}>
+                          Tambah pelanggan
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </div>
               </TableCell>
             </TableRow>
           )}
         </TableBody>
       </Table>
+      </div>
     </section>
   )
 }
@@ -219,7 +289,7 @@ function FormPelanggan({
   awal,
   onSelesai,
 }: {
-  desaId: number
+  desaId: number | null
   awal: Pelanggan | null
   onSelesai: () => void
 }) {
@@ -263,7 +333,7 @@ function FormPelanggan({
   }
 
   return (
-    <div className="grid gap-4 rounded-lg border p-4 md:grid-cols-2">
+    <div className="grid gap-4 rounded-lg border border-[#ddd6cb] bg-white p-4 md:grid-cols-2">
       <form onSubmit={kirim} className="flex flex-col gap-3" aria-label={awal ? 'Ubah pelanggan' : 'Tambah pelanggan'}>
         <h2 className="font-semibold">{awal ? `Ubah ${awal.nama}` : 'Pelanggan baru'}</h2>
         <div className="flex flex-col gap-1">
@@ -283,7 +353,7 @@ function FormPelanggan({
             <Label htmlFor="pl-golongan">Golongan tarif</Label>
             <select
               id="pl-golongan"
-              className="rounded-md border bg-background px-2 py-2 text-sm"
+              className={KELAS_SELECT}
               value={form.golongan}
               onChange={(e) => setForm({ ...form, golongan: e.target.value })}
             >
@@ -298,7 +368,7 @@ function FormPelanggan({
             <Label htmlFor="pl-status">Status</Label>
             <select
               id="pl-status"
-              className="rounded-md border bg-background px-2 py-2 text-sm"
+              className={KELAS_SELECT}
               value={form.status}
               onChange={(e) => setForm({ ...form, status: e.target.value as StatusPelanggan })}
             >
@@ -313,7 +383,7 @@ function FormPelanggan({
           <select
             id="pl-sr"
             aria-label="Titik SR"
-            className="rounded-md border bg-background px-2 py-2 text-sm"
+            className={KELAS_SELECT}
             value={form.srId ?? ''}
             onChange={(e) => setForm({ ...form, srId: e.target.value ? Number(e.target.value) : null })}
           >
@@ -332,7 +402,7 @@ function FormPelanggan({
           </p>
         )}
         <div className="flex gap-2">
-          <Button type="submit" disabled={simpan.isPending}>
+          <Button type="submit" className={KELAS_TOMBOL_UTAMA} disabled={simpan.isPending}>
             {simpan.isPending ? 'Menyimpan…' : 'Simpan'}
           </Button>
           <Button type="button" variant="outline" onClick={onSelesai}>
@@ -347,7 +417,7 @@ function FormPelanggan({
         {riwayat.isPending && awal !== null && <p className="text-sm text-muted-foreground">Memuat riwayat…</p>}
         <ol className="flex flex-col gap-2 text-sm">
           {(riwayat.data ?? []).map((r, i) => (
-            <li key={i} className="rounded border p-2">
+            <li key={i} className="rounded-lg border border-[#ddd6cb] bg-[#fbfaf8] p-2">
               <div className="font-medium">
                 {r.aksi === 'tambah' ? 'Ditambahkan' : 'Diubah'} oleh {r.diubah_oleh}
               </div>
@@ -383,6 +453,7 @@ function CakupanPanel({ desaId, bolehKelola }: { desaId: number; bolehKelola: bo
           {(cakupan.error as Error).message}
         </p>
       )}
+      <div className="rounded-lg border border-[#ddd6cb] bg-white [&_[data-slot=table-container]]:max-h-[70vh] [&_[data-slot=table-container]]:overflow-auto [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-[#fbfaf8]">
       <Table>
         <TableHeader>
           <TableRow>
@@ -424,6 +495,7 @@ function CakupanPanel({ desaId, bolehKelola }: { desaId: number; bolehKelola: bo
           )}
         </TableBody>
       </Table>
+      </div>
 
       {bolehKelola && <DusunEditor desaId={desaId} daftar={dusun.data ?? []} />}
       {bolehKelola && <PasangSr desaId={desaId} daftarDusun={dusun.data ?? []} />}
@@ -483,12 +555,12 @@ function DusunEditor({ desaId, daftar }: { desaId: number; daftar: Dusun[] }) {
   }
 
   return (
-    <form onSubmit={kirim} className="flex flex-wrap items-end gap-3 rounded-lg border p-4" aria-label="Data dusun">
+    <form onSubmit={kirim} className="flex flex-wrap items-end gap-3 rounded-lg border border-[#ddd6cb] bg-white p-4" aria-label="Data dusun">
       <div className="flex flex-col gap-1">
         <Label htmlFor="dusun-pilih">Dusun</Label>
         <select
           id="dusun-pilih"
-          className="rounded-md border bg-background px-2 py-2 text-sm"
+          className={KELAS_SELECT}
           value={pilih === 'baru' ? 'baru' : String(pilih)}
           onChange={(e) => pilihDusun(e.target.value)}
         >
@@ -502,17 +574,17 @@ function DusunEditor({ desaId, daftar }: { desaId: number; daftar: Dusun[] }) {
       </div>
       <div className="flex flex-col gap-1">
         <Label htmlFor="dusun-nama">Nama dusun</Label>
-        <Input id="dusun-nama" value={nama} onChange={(e) => setNama(e.target.value)} className="w-48" />
+        <Input id="dusun-nama" value={nama} onChange={(e) => setNama(e.target.value)} className="h-11 w-48 rounded-lg border-[#ddd6cb] bg-white" />
       </div>
       <div className="flex flex-col gap-1">
         <Label htmlFor="dusun-rumah">Jumlah rumah</Label>
-        <Input id="dusun-rumah" type="number" min={0} value={rumah} onChange={(e) => setRumah(e.target.value)} className="w-32" />
+        <Input id="dusun-rumah" type="number" min={0} value={rumah} onChange={(e) => setRumah(e.target.value)} className="h-11 w-32 rounded-lg border-[#ddd6cb] bg-white" />
       </div>
       <div className="flex flex-col gap-1">
         <Label htmlFor="dusun-jiwa">Jumlah jiwa</Label>
-        <Input id="dusun-jiwa" type="number" min={0} value={jiwa} onChange={(e) => setJiwa(e.target.value)} className="w-32" />
+        <Input id="dusun-jiwa" type="number" min={0} value={jiwa} onChange={(e) => setJiwa(e.target.value)} className="h-11 w-32 rounded-lg border-[#ddd6cb] bg-white" />
       </div>
-      <Button type="submit" disabled={simpan.isPending}>
+      <Button type="submit" className={KELAS_TOMBOL_UTAMA} disabled={simpan.isPending}>
         {terpilih ? 'Simpan perubahan' : 'Tambah dusun'}
       </Button>
       {galat && (
@@ -541,7 +613,8 @@ function PasangSr({ desaId, daftarDusun }: { desaId: number; daftarDusun: Dusun[
   return (
     <section className="flex flex-col gap-2">
       <h2 className="font-semibold">Pasang titik SR ke dusun</h2>
-      <Input placeholder="Cari kode atau nama SR" value={cari} onChange={(e) => setCari(e.target.value)} className="w-64" />
+      <Input placeholder="Cari kode atau nama SR" value={cari} onChange={(e) => setCari(e.target.value)} className="h-11 w-64 max-w-full rounded-lg border-[#ddd6cb] bg-white" />
+      <div className="rounded-lg border border-[#ddd6cb] bg-white [&_[data-slot=table-container]]:max-h-[70vh] [&_[data-slot=table-container]]:overflow-auto [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-[#fbfaf8]">
       <Table>
         <TableHeader>
           <TableRow>
@@ -556,7 +629,7 @@ function PasangSr({ desaId, daftarDusun }: { desaId: number; daftarDusun: Dusun[
               <TableCell>
                 <select
                   aria-label={`Dusun untuk ${s.kode_aset}`}
-                  className="rounded-md border bg-background px-2 py-1 text-sm"
+                  className={KELAS_SELECT}
                   value={s.dusun_id ?? ''}
                   onChange={(e) =>
                     pasang.mutate({ featureId: s.id, dusunId: e.target.value ? Number(e.target.value) : null })
@@ -574,6 +647,7 @@ function PasangSr({ desaId, daftarDusun }: { desaId: number; daftarDusun: Dusun[
           ))}
         </TableBody>
       </Table>
+      </div>
     </section>
   )
 }

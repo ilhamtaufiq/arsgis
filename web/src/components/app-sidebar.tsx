@@ -37,7 +37,7 @@ export function AppSidebar() {
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader>
+      <SidebarHeader className="border-b border-sidebar-border">
         <div className="px-2 py-1.5">
           <p className="text-base font-semibold tracking-tight">arsgis</p>
           <p className="text-xs text-muted-foreground">WebGIS perpipaan <abbr title="Sistem Penyediaan Air Minum">SPAM</abbr></p>
@@ -48,7 +48,7 @@ export function AppSidebar() {
           <SidebarGroupLabel>Menu</SidebarGroupLabel>
           <SidebarGroupContent>
             {me.isPending ? null : menu.length === 0 ? (
-              <Tautan href="/masuk" className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground hover:underline">
+              <Tautan href="/masuk" className="flex min-h-11 items-center gap-2 rounded-[6px] px-2 py-1.5 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
                 <LogIn className="size-4" aria-hidden="true" />
                 <span>Masuk untuk membuka menu</span>
               </Tautan>
@@ -59,6 +59,7 @@ export function AppSidebar() {
                   return (
                     <SidebarMenuItem key={item.id}>
                       <SidebarMenuButton
+                        className="min-h-11 rounded-[6px]"
                         asChild
                         isActive={aktif === item.id}
                         tooltip={item.keterangan ? `${item.judul} — ${item.keterangan}` : item.judul}

@@ -1,25 +1,26 @@
-/* Landing arsgis: editorial, garis pemisah, satu aksen oranye bakar yang sama
-   dengan aplikasi peta (#b8431f) dan skala cakupan SPM. Tanpa gradasi/dekorasi. */
+/* Landing arsgis: editorial, garis pemisah, satu aksen oranye bakar dari token bersama.
+   Tanpa gradasi/dekorasi. */
 .landing {
   min-height: 100svh;
-  background: #fbfaf8;
-  color: #1f2937;
-  font-family: Inter, system-ui, sans-serif;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: "Inter Variable", Inter, system-ui, sans-serif;
 }
 .landing a:focus-visible,
 .landing button:focus-visible {
-  outline: 3px solid #b8431f;
+  outline: 3px solid var(--primary);
   outline-offset: 2px;
 }
 
 .landing-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
   padding: 0.75rem 1.25rem;
-  border-bottom: 2px solid #1f2937;
-  background: #fff;
+  border-bottom: 2px solid var(--foreground);
+  background: var(--card);
 }
 .landing-wordmark {
   display: flex;
@@ -36,10 +37,11 @@
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #6b7280;
+  color: var(--muted-foreground);
 }
 .landing-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
   font-size: 0.875rem;
@@ -54,7 +56,7 @@
   font-weight: 600;
 }
 .landing-nav > a:hover {
-  color: #b8431f;
+  color: var(--primary);
   text-decoration: underline;
   text-underline-offset: 4px;
 }
@@ -106,40 +108,49 @@
   font-size: 0.9375rem;
   font-weight: 700;
   text-decoration: none;
-  border: 2px solid #1f2937;
+  border: 2px solid var(--foreground);
+  border-radius: 6px;
 }
 .landing-tombol-utama {
-  background: #b8431f;
-  border-color: #b8431f;
-  color: #fff;
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
 }
 .landing-tombol-utama:hover {
   background: #9c3a1b;
   border-color: #9c3a1b;
 }
 .landing-tombol {
-  background: #fff;
-  color: #1f2937;
+  background: var(--card);
+  color: var(--foreground);
 }
 .landing-tombol:hover {
-  background: #1f2937;
-  color: #fff;
+  background: var(--foreground);
+  color: var(--card);
 }
 .landing-catatan {
+  margin: 1rem 0 0;
   font-size: 0.8125rem;
-  color: #6b7280;
+  color: var(--muted-foreground);
 }
 
 .landing-peta {
   margin: 0;
-  border: 1px solid #d6d3cd;
-  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
   padding: 1rem;
 }
 .landing-peta svg {
   display: block;
   width: 100%;
   height: auto;
+}
+.landing-peta svg path {
+  transition: fill 0.15s ease;
+}
+.landing-peta svg path:hover {
+  fill: #e0cdb2;
 }
 .landing-peta-status {
   display: grid;
@@ -151,41 +162,21 @@
   line-height: 1.6;
 }
 .landing-peta figcaption {
-  border-top: 1px solid #e7e5e0;
+  border-top: 1px solid var(--border);
   margin-top: 0.75rem;
   padding-top: 0.75rem;
-}
-.landing-legenda {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem 1.25rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.8125rem;
-  font-variant-numeric: tabular-nums;
-}
-.landing-legenda li {
-  display: flex;
-  align-items: center;
-  gap: 0.4375rem;
-}
-.landing-swatch {
-  width: 1rem;
-  height: 1rem;
-  border: 1px solid #9ca3af;
 }
 .landing-peta figcaption p {
   margin: 0.625rem 0 0;
   font-size: 0.8125rem;
   line-height: 1.55;
-  color: #6b7280;
+  color: var(--muted-foreground);
 }
 
 
 .landing-isi {
   padding: 2.5rem 0 3.5rem;
-  border-top: 2px solid #1f2937;
+  border-top: 2px solid var(--foreground);
 }
 .landing-isi h2 {
   margin: 0 0 0.5rem;
@@ -193,7 +184,7 @@
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #6b7280;
+  color: var(--muted-foreground);
 }
 .landing-kemampuan {
   margin: 0;
@@ -204,7 +195,7 @@
   display: grid;
   gap: 1rem;
   padding: 1.375rem 0;
-  border-bottom: 1px solid #e7e5e0;
+  border-bottom: 1px solid var(--border);
 }
 @media (min-width: 900px) {
   .landing-kemampuan li {
@@ -240,8 +231,8 @@
   justify-content: space-between;
   gap: 0.75rem 2rem;
   padding: 1.5rem 1.25rem;
-  border-top: 2px solid #1f2937;
-  background: #fff;
+  border-top: 2px solid var(--foreground);
+  background: var(--card);
   font-size: 0.8125rem;
   color: #4b5563;
 }
@@ -259,7 +250,7 @@
   text-decoration: none;
 }
 .landing-footer nav a:hover {
-  color: #b8431f;
+  color: var(--primary);
   text-decoration: underline;
   text-underline-offset: 4px;
 }
@@ -267,5 +258,19 @@
 @media (max-width: 640px) {
   .landing-wordmark span {
     display: none;
+  }
+}
+
+/* Auth di nav landing: tombol siku kecil, sama seperti aplikasi. */
+.landing-nav .auth button {
+  border-radius: 6px;
+  min-height: 44px;
+}
+.landing-nav .auth-who {
+  padding-left: 0.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-peta svg path {
+    transition: none;
   }
 }

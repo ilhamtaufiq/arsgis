@@ -4,7 +4,7 @@
 .combo-box { position: relative; }
 .combo-box input {
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   box-sizing: border-box;
   padding: 0 36px 0 12px;
   border: 1px solid #d1d5db;
@@ -13,7 +13,7 @@
   font: inherit;
   color: #1f2937;
 }
-.combo-box input:focus-visible { outline: 2px solid #DF5E3A; outline-offset: 1px; }
+.combo-box input:focus-visible { outline: 2px solid #b8431f; outline-offset: 1px; }
 .combo-box input:disabled { background: #f3f4f6; color: #6b7280; }
 .combo-hapus {
   position: absolute;

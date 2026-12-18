@@ -47,6 +47,16 @@
   flex-wrap: wrap;
 }
 
+/* Toolbar atas tergrup visual: berkas | jalankan | hasil. */
+.sim-page-grup {
+  align-items: center;
+  padding: 4px;
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
+  background: var(--map-surface);
+}
+.sim-page-grup button { background: var(--map-bg); }
+
 .sim-page-menu button,
 .sim-page-aksi button {
   display: inline-flex;
@@ -71,7 +81,11 @@
 .sim-page-menu button:disabled,
 .sim-page-aksi button:disabled,
 .sim-page-jalan:disabled {
-  opacity: 0.55;
+  opacity: 1;
+  background: #ece7df;
+  border-color: var(--map-border);
+  color: var(--map-text-muted);
+  box-shadow: none;
   cursor: not-allowed;
 }
 
@@ -81,9 +95,9 @@
   gap: 6px;
   min-height: 44px;
   padding: 0 18px;
-  border: 0;
+  border: 1px solid var(--map-accent-strong);
   border-radius: var(--map-radius-md);
-  background: var(--map-accent);
+  background: var(--map-accent-strong);
   color: var(--map-on-accent);
   font: inherit;
   font-weight: 700;
@@ -91,7 +105,8 @@
 }
 
 .sim-page-jalan:hover:not(:disabled) {
-  background: var(--map-accent-strong);
+  background: #9c3818;
+  border-color: #9c3818;
 }
 
 .sim-page-file {
@@ -134,9 +149,11 @@
   background: transparent;
   color: var(--map-text-muted);
   font: inherit;
-  font-size: var(--map-text-xs);
+  font-size: 11px;
+  line-height: 14px;
   cursor: pointer;
 }
+.sim-page-alat button span { font-size: 11px; }
 
 .sim-page-alat button:hover:not(:disabled) {
   background: var(--map-surface);
@@ -151,7 +168,9 @@
 }
 
 .sim-page-alat button:disabled {
-  opacity: 0.45;
+  opacity: 1;
+  color: var(--map-text-muted);
+  background: #ece7df;
   cursor: not-allowed;
 }
 
@@ -181,12 +200,27 @@
   gap: 6px;
   max-width: min(440px, calc(100% - 32px));
   padding: 16px;
-  border-radius: var(--map-radius-lg);
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
   background: var(--map-float);
   box-shadow: var(--map-shadow-float);
+  color: var(--map-text);
   text-align: center;
-  pointer-events: none;
+  justify-items: center;
 }
+.sim-page-kosong-cta {
+  min-height: 44px;
+  padding: 0 18px;
+  /* Outline saja: Jalankan tetap satu-satunya tombol oranye penuh di halaman ini. */
+  border: 1px solid var(--map-accent-strong);
+  border-radius: var(--map-radius-md);
+  background: var(--map-bg);
+  color: var(--map-accent-strong);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.sim-page-kosong-cta:hover { background: var(--map-accent-soft); }
 
 .sim-page-kosong span {
   color: var(--map-text-muted);
@@ -317,8 +351,10 @@
 }
 
 .sim-page-deteksi-elevasi:disabled {
-  opacity: 0.55;
-  cursor: default;
+  opacity: 1;
+  background: #ece7df;
+  color: var(--map-text-muted);
+  cursor: not-allowed;
 }
 
 .sim-page-centang {
@@ -334,6 +370,8 @@
   height: 18px;
   flex: none;
 }
+.sim-page input[type='checkbox'],
+.sim-page input[type='radio'] { accent-color: #b8431f; }
 
 .sim-page-hapus {
   display: inline-flex;
@@ -572,6 +610,8 @@
     padding-bottom: 2px;
   }
 
+  .sim-page-grup-hasil { order: 4; }
+
   .sim-page-menu button {
     flex: 0 0 auto;
   }
@@ -623,11 +663,12 @@
   }
 
   .sim-page-alat button {
-    min-width: 48px;
+    min-width: 56px;
   }
 
   .sim-page-alat button span {
-    display: none;
+    display: block;
+    font-size: 11px;
   }
 }
 
@@ -716,7 +757,7 @@
   align-items: center;
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--map-accent);
+  border: 1px solid var(--map-accent-strong);
   border-radius: var(--map-radius-md);
   background: var(--map-bg);
   color: var(--map-accent-strong);
@@ -748,7 +789,7 @@
   padding: 4px;
   background: var(--map-float);
   border: 1px solid var(--map-border);
-  border-radius: var(--map-radius-lg);
+  border-radius: var(--map-radius-md);
   box-shadow: var(--map-shadow-float);
   -webkit-backdrop-filter: blur(var(--map-float-blur));
   backdrop-filter: blur(var(--map-float-blur));

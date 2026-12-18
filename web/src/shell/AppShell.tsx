@@ -28,9 +28,9 @@ export function AppShell({ title, penuhLayar = false, aksi, children }: Props) {
   return (
     <SidebarProvider className={cn(penuhLayar && 'h-svh overflow-hidden')}>
       <AppSidebar />
-      <div className={cn('flex min-w-0 flex-1 flex-col bg-background', penuhLayar ? 'h-svh overflow-hidden' : 'min-h-svh')}>
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4">
-          <SidebarTrigger className="-ml-1" aria-label="Buka atau tutup menu navigasi" />
+      <div className={cn('flex min-w-0 flex-1 flex-col bg-background text-foreground', penuhLayar ? 'h-svh overflow-hidden' : 'min-h-svh')}>
+        <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-1">
+          <SidebarTrigger className="-ml-1 size-11 rounded-[6px]" aria-label="Buka atau tutup menu navigasi" />
           <Separator orientation="vertical" className="mr-2 h-4" />
           <p className="truncate text-sm font-medium">{title}</p>
           <div className="ml-auto flex items-center gap-2">

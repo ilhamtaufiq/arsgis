@@ -38,25 +38,40 @@ export function GangguanPanel({ networkId, bisaCatat }: Props) {
     queryKey: ['om', 'gangguan', networkId, status],
     queryFn: () => daftarGangguan({ networkId, status: status || undefined }),
   })
+  // Semua laporan unit ini untuk hitungan badge tab status (kunci sama dengan badge tab di OmPage).
+  const semua = useQuery({
+    queryKey: ['om', 'gangguan', networkId, ''],
+    queryFn: () => daftarGangguan({ networkId }),
+  })
+  const hitungStatus = (st: StatusGangguan | '') =>
+    semua.data ? semua.data.filter((g) => st === '' || g.status === st).length : undefined
+  const kosong = daftar.data !== undefined && daftar.data.length === 0
 
   return (
     <div className="om-dua-kolom">
       <section className="om-kolom" aria-label="Daftar laporan">
         <div className="om-toolbar">
-          <label className="om-field om-inline">
-            Status
-            <select value={status} onChange={(e) => setStatus(e.target.value as StatusGangguan | '')}>
-              <option value="">Semua</option>
-              {(Object.keys(LABEL_STATUS_GANGGUAN) as StatusGangguan[]).map((s) => (
-                <option key={s} value={s}>
-                  {LABEL_STATUS_GANGGUAN[s]}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="om-status-tab" role="group" aria-label="Filter status laporan">
+            {(['', ...(Object.keys(LABEL_STATUS_GANGGUAN) as StatusGangguan[])] as (StatusGangguan | '')[]).map((st) => (
+              <button
+                key={st || 'semua'}
+                type="button"
+                aria-pressed={status === st}
+                onClick={() => setStatus(st)}
+              >
+                {st === '' ? 'Semua' : LABEL_STATUS_GANGGUAN[st]}
+                {hitungStatus(st) !== undefined && <span className="om-tab-badge">{hitungStatus(st)}</span>}
+              </button>
+            ))}
+          </div>
           {bisaCatat && (
-            <button type="button" onClick={() => setFormBuka((v) => !v)} aria-expanded={formBuka}>
-              {formBuka ? 'Tutup formulir' : 'Laporan baru'}
+            <button
+              type="button"
+              className={formBuka ? undefined : 'om-btn-utama'}
+              onClick={() => setFormBuka((v) => !v)}
+              aria-expanded={formBuka}
+            >
+              {formBuka ? 'Tutup formulir' : 'Buat laporan'}
             </button>
           )}
         </div>
@@ -73,7 +88,20 @@ export function GangguanPanel({ networkId, bisaCatat }: Props) {
 
         {daftar.isPending && <p className="om-muted">Memuat laporan…</p>}
         {daftar.isError && <p role="alert" className="om-error">{(daftar.error as Error).message}</p>}
-        {daftar.data && daftar.data.length === 0 && <p className="om-muted">Belum ada laporan.</p>}
+        {kosong && (
+          <div className="om-kosong">
+            <p className="om-muted">
+              {status === ''
+                ? 'Belum ada laporan gangguan di unit ini.'
+                : `Tidak ada laporan berstatus ${LABEL_STATUS_GANGGUAN[status].toLowerCase()} di unit ini.`}
+            </p>
+            {bisaCatat && !formBuka && (
+              <button type="button" className="om-btn-utama" onClick={() => setFormBuka(true)}>
+                Buat laporan
+              </button>
+            )}
+          </div>
+        )}
         <ul className="om-list">
           {daftar.data?.map((g) => (
             <li key={g.id}>
@@ -87,8 +115,9 @@ export function GangguanPanel({ networkId, bisaCatat }: Props) {
                   {LABEL_JENIS_GANGGUAN[g.jenis]}
                   {g.feature_id !== null && ` · aset #${g.feature_id}`}
                 </span>
-                <span className="om-muted">
-                  {formatTanggal(g.dilaporkan_pada.slice(0, 10))} · {LABEL_STATUS_GANGGUAN[g.status]}
+                <span className="om-item-meta">
+                  <span className="om-muted">{formatTanggal(g.dilaporkan_pada.slice(0, 10))}</span>
+                  <span className={`om-badge om-badge-${g.status}`}>{LABEL_STATUS_GANGGUAN[g.status]}</span>
                 </span>
               </button>
             </li>
@@ -97,7 +126,9 @@ export function GangguanPanel({ networkId, bisaCatat }: Props) {
       </section>
 
       <section className="om-kolom" aria-label="Detail laporan">
-        {terpilih === null && <p className="om-muted">Pilih laporan untuk melihat detailnya.</p>}
+        {terpilih === null && daftar.data !== undefined && daftar.data.length > 0 && (
+          <p className="om-muted">Pilih laporan untuk melihat detailnya.</p>
+        )}
         {terpilih !== null && <DetailLaporan id={terpilih} bisaCatat={bisaCatat} networkId={networkId} />}
       </section>
     </div>
@@ -200,7 +231,7 @@ function FormLaporan({ networkId, onSimpan }: { networkId: number; onSimpan: (g:
           ))}
         </ul>
       )}
-      <button type="submit" disabled={simpan.isPending}>
+      <button type="submit" className="om-btn-utama" disabled={simpan.isPending}>
         {simpan.isPending ? 'Menyimpan…' : 'Simpan laporan'}
       </button>
     </form>
@@ -258,7 +289,9 @@ function DetailLaporan({ id, bisaCatat, networkId }: { id: number; bisaCatat: bo
       <dl className="om-dl">
         <div>
           <dt>Status</dt>
-          <dd>{LABEL_STATUS_GANGGUAN[g.status]}</dd>
+          <dd>
+            <span className={`om-badge om-badge-${g.status}`}>{LABEL_STATUS_GANGGUAN[g.status]}</span>
+          </dd>
         </div>
         <div>
           <dt>Dilaporkan</dt>

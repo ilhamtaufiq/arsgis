@@ -11,27 +11,31 @@ import { projectPaths } from './landingMap'
 const KEMAMPUAN = [
   {
     judul: 'Peta jaringan per unit SPAM',
-    isi: 'Pipa transmisi dan distribusi, katup (valve), reservoir, intake, pompa, menara air, hidran umum, meter induk, dan sambungan rumah — berbagai jenis fitur jaringan di atas batas desa BPS dan basemap PMTiles yang di-host sendiri. Layer bisa disaring per jenis, titik yang berdekatan dikelompokkan, dan pencarian mencakup unit, desa, dan fitur.',
+    isi: 'Pipa transmisi dan distribusi, katup, reservoir, intake, pompa, menara air, hidran umum, meter induk, dan sambungan rumah — berbagai jenis fitur jaringan di atas batas desa BPS dan peta dasar yang dihosting sendiri. Lapisan peta bisa disaring per jenis, titik yang berdekatan dikelompokkan, dan pencarian mencakup unit, desa, dan fitur.',
   },
   {
-    judul: 'Data existing per unit dan desa',
-    isi: 'Tiap unit SPAM terhubung ke data existing Arumanis: desa dan kecamatan, POKMAS pengelola, sistem layanan, sumber dana, anggaran, dan tahun dibangun. Desa yang belum punya aset terpetakan ditandai supaya jelas mana yang perlu disurvei berikutnya.',
+    judul: 'Data per unit dan desa',
+    isi: 'Tiap unit terhubung ke data Arumanis: desa dan kecamatan, kelompok pengelola, sistem layanan, sumber dana, anggaran, dan tahun dibangun. Desa yang belum punya aset terpetakan ditandai supaya jelas mana yang perlu disurvei berikutnya.',
   },
   {
-    judul: 'Operasi dan pemeliharaan',
-    isi: 'Laporan gangguan bisa dibuat langsung dari panel aset di peta, lengkap dengan foto dan status. Ada jadwal jatuh tempo perawatan dan daftar prioritas rehabilitasi per unit.',
+    judul: 'Pelanggan dan pemeliharaan',
+    isi: 'Data pelanggan per desa serta catatan gangguan dan perawatan jaringan, tercatat per unit dan terhubung ke asetnya di peta.',
   },
   {
-    judul: 'Impor KML/KMZ dengan staging',
-    isi: 'Berkas hasil survei GPS masuk ke staging dulu: fitur diperiksa terhadap batas desa unit tujuan, berkas duplikat dikenali dari sidik jarinya, dan laporan impor bisa ditelusuri sebelum data disimpan.',
+    judul: 'Simulasi hidrolik EPANET',
+    isi: 'Model jaringan dari data peta yang ada bisa dijalankan untuk melihat tekanan dan aliran di tiap titik, lalu dibandingkan antarskenario sebelum keputusan diambil di lapangan.',
+  },
+  {
+    judul: 'Impor KML/KMZ dengan pemeriksaan awal',
+    isi: 'Berkas hasil survei masuk ke pemeriksaan awal dulu: fitur diperiksa terhadap batas desa unit tujuan, berkas duplikat dikenali dari sidik jarinya, dan laporan impor bisa ditelusuri sebelum data disimpan.',
   },
   {
     judul: 'Kelengkapan data per desa',
-    isi: 'Tabel seluruh desa di Kabupaten Cianjur yang bisa dicari, diurutkan, dan disaring per status: desa mana yang belum punya batas, POKMAS, atau sambungan rumah tercatat.',
+    isi: 'Tabel seluruh desa di Kabupaten Cianjur yang bisa dicari, diurutkan, dan disaring per status: desa mana yang belum punya batas, kelompok pengelola, atau sambungan rumah tercatat.',
   },
   {
-    judul: 'Sinkron baca-saja dari APIAMIS',
-    isi: 'Unit SPAM, POKMAS, dan daftar pekerjaan disinkron berkala dari APIAMIS lewat kunci API. APIAMIS tetap sumber kebenaran data; arsgis menyimpan geometri dan data operasional peta di PostgreSQL/PostGIS sendiri.',
+    judul: 'Terhubung ke data Arumanis',
+    isi: 'Unit, kelompok pengelola, dan daftar pekerjaan diperbarui berkala dari Arumanis. Data utama tetap dikelola di Arumanis; arsgis menyimpan peta jaringan dan catatan operasionalnya.',
   },
 ]
 
@@ -65,7 +69,7 @@ export function LandingPage() {
             <h1>Jaringan air minum Cianjur, dipetakan per unit SPAM.</h1>
             <p>
               arsgis adalah peta kerja Bidang Air Minum dan Sanitasi: jaringan pipa tiap unit SPAM, pelanggan per dusun, dan laporan gangguan dari lapangan — dalam satu aplikasi, terhubung
-              baca-saja ke data existing Arumanis.
+              ke data Arumanis.
             </p>
             <div className="landing-cta">
               <a href="/peta" className="landing-tombol-utama">
@@ -75,7 +79,11 @@ export function LandingPage() {
                 Buka dasbor
               </a>
             </div>
-            <p className="landing-catatan">Peta dan dasbor memerlukan akun. Peta di samping ini batas desa Cianjur yang sebenarnya.</p>
+            <p className="landing-catatan">
+              {me.data
+                ? `Anda sudah masuk sebagai ${me.data.username}. Peta di samping ini batas desa Cianjur yang sebenarnya.`
+                : 'Peta dan dasbor memerlukan akun. Peta di samping ini batas desa Cianjur yang sebenarnya.'}
+            </p>
           </div>
 
           <figure className="landing-peta">

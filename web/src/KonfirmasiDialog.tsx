@@ -10,7 +10,7 @@ type Props = {
   onKonfirmasi: () => void
 }
 
-/** Dialog konfirmasi modal untuk aksi yang mengubah data. Tombol "Kembali" mendapat fokus dan bisa ditutup dengan Escape. */
+/** Dialog konfirmasi modal untuk aksi yang mengubah data. Tombol "Batal" mendapat fokus dan bisa ditutup dengan Escape. */
 export function KonfirmasiDialog({ judul, pesan, labelAksi, nada, sibuk = false, onBatal, onKonfirmasi }: Props) {
   const idJudul = useId()
   const idPesan = useId()
@@ -20,7 +20,7 @@ export function KonfirmasiDialog({ judul, pesan, labelAksi, nada, sibuk = false,
         <h2 id={idJudul}>{judul}</h2>
         <p id={idPesan}>{pesan}</p>
         <div className="impor-aksi">
-          <button type="button" className="impor-btn" onClick={onBatal} disabled={sibuk} autoFocus>Kembali</button>
+          <button type="button" className="impor-btn" onClick={onBatal} disabled={sibuk} autoFocus>Batal</button>
           <button type="button" className={`impor-btn ${nada}`} onClick={onKonfirmasi} disabled={sibuk}>{labelAksi}</button>
         </div>
       </div>

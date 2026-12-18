@@ -104,7 +104,7 @@ export const useMapStore = create<MapState>((set) => ({
   bbox: null,
   selected: null,
   desaSelected: null,
-  cakupanOpen: true,
+  cakupanOpen: false,
   focus: null,
   panel: null,
   drawMode: null,

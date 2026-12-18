@@ -8,6 +8,6 @@
     outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
   }
   body {
-    font-family: Inter, system-ui, sans-serif;
+    font-family: "Inter Variable", Inter, system-ui, sans-serif;
   }
 }

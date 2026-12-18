@@ -48,35 +48,98 @@
 /* Panel edit di peta */
 .aset-jenis { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 
-/* Halaman impor */
-.impor { width: 100%; padding: 16px; box-sizing: border-box; display: flex; justify-content: center; }
-.impor-card { width: min(640px, 100%); background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; display: grid; gap: 14px; font-size: 14px; color: #1f2937; box-sizing: border-box; }
+/* Halaman impor: kartu bertumpuk satu kolom, token krem/tinta/aksi #b8431f/hairline #ddd6cb. */
+.impor {
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 16px;
+  box-sizing: border-box;
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+}
+@media (min-width: 768px) {
+  .impor { padding: 24px; }
+}
+.impor-h1 { margin: 0; font-size: 20px; }
+.impor-card {
+  width: 100%;
+  max-width: 880px;
+  background: #fff;
+  border: 1px solid #ddd6cb;
+  border-radius: 8px;
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+  font-size: 14px;
+  color: inherit;
+  box-sizing: border-box;
+  min-width: 0;
+}
+.impor-card-sekunder { background: #fbfaf8; }
 .impor-card h2.impor-judul { margin: 0; font-size: 18px; }
 .impor-card p { margin: 0; }
-.impor-field { display: grid; gap: 4px; }
-.impor-field label { font-weight: 600; }
-.impor-field select, .impor-field input[type="file"] { min-height: 40px; font: inherit; }
-.impor-report { display: grid; gap: 8px; padding: 12px; background: #f6f7f9; border-radius: 10px; }
+.impor-field { display: grid; gap: 4px; min-width: 0; }
+.impor-field label, .impor-field > span { font-weight: 600; }
+.impor-field select, .impor-field input[type="file"] {
+  height: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid #ddd6cb;
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+.impor-field select:focus-visible { outline: 2px solid color-mix(in srgb, #b8431f 55%, transparent); outline-offset: 1px; border-color: #b8431f; }
+/* Combobox di halaman impor seragam h-11 hairline (kelas dasarnya di combobox.css). */
+.impor .combo-box input { min-height: 44px; border-color: #ddd6cb; border-radius: 8px; }
+.impor .combo-list { border-color: #ddd6cb; border-radius: 8px; }
+.impor-dropzone {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 20px 16px;
+  border: 1.5px dashed #c9bfae;
+  border-radius: 8px;
+  background: #fbfaf8;
+}
+.impor-dropzone-aktif { border-color: #b8431f; background: #fdf3ee; }
+.impor-report { display: grid; gap: 8px; padding: 12px; background: #fbfaf8; border: 1px solid #ddd6cb; border-radius: 8px; }
 .impor-report ul { margin: 0; padding-left: 18px; }
-.impor-aksi { display: flex; gap: 8px; flex-wrap: wrap; }
+.impor-aksi { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .impor-card .panel-error { color: #b91c1c; }
-.impor-btn { min-height: 40px; padding: 0 14px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; font: inherit; cursor: pointer; }
-.impor-btn.primary { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
-.impor-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.impor-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #ddd6cb;
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+.impor-btn:hover:not(:disabled) { background: #fbfaf8; border-color: #c9bfae; }
+.impor-btn:focus-visible { outline: 2px solid color-mix(in srgb, #b8431f 55%, transparent); outline-offset: 1px; }
+.impor-btn.primary, .impor-btn.utama { background: #b8431f; border-color: #b8431f; color: #fff; font-weight: 600; }
+.impor-btn.primary:hover:not(:disabled), .impor-btn.utama:hover:not(:disabled) { background: #9c3818; border-color: #9c3818; }
+.impor-btn:disabled { background: #ece7dd; border-color: #ddd6cb; color: #5b6470; cursor: not-allowed; }
 
 /* Riwayat impor, aset terhapus, dan dialog konfirmasi */
 .impor-judul { margin: 0; font-size: 16px; }
-.impor-muted { color: #6b7280; font-size: 13px; }
+.impor-judul-kecil { font-size: 14px; color: #5b6470; }
+.impor-muted { color: #5b6470; font-size: 13px; }
 .impor-muted small { display: block; }
-.impor-peringatan { display: grid; gap: 8px; padding: 12px; background: #fff7ed; border: 1px solid #fdba74; border-radius: 10px; color: #7c2d12; }
+.impor-peringatan { display: grid; gap: 8px; padding: 12px; background: #fff7ed; border: 1px solid #fdba74; border-radius: 8px; color: #7c2d12; }
 .impor-peringatan p { margin: 0; }
-.impor-cek { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.impor-tabel-wrap { overflow-x: auto; max-width: 100%; }
-/* Ponsel: tabel digulir di dalam pembungkusnya, halaman tidak. Target sentuh 44 px. */
+.impor-cek { display: flex; align-items: center; gap: 8px; font-weight: 600; min-height: 44px; }
+.impor-tabel-wrap { overflow-x: auto; max-width: 100%; border: 1px solid #ddd6cb; border-radius: 8px; background: #fff; }
 @media (max-width: 767px) {
-  .impor { padding: 16px; }
   .impor-card { padding: 16px; min-width: 0; }
-  .impor-btn { min-height: 44px; }
   .aset-field input,
   .aset-field select { min-height: 44px; }
   .aset-bar { bottom: 12px; max-width: calc(100% - 24px); }
@@ -87,15 +150,15 @@
   .aset-jenis { grid-template-columns: minmax(0, 1fr); }
 }
 .impor-tabel { width: 100%; border-collapse: collapse; font-size: 13px; }
-.impor-tabel th, .impor-tabel td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
-.impor-tabel th { font-weight: 600; color: #374151; }
+.impor-tabel th, .impor-tabel td { text-align: left; padding: 8px; border-bottom: 1px solid #ddd6cb; vertical-align: top; }
+.impor-tabel th { font-weight: 600; background: #fbfaf8; }
 .impor-nama { max-width: 220px; overflow-wrap: anywhere; }
-.impor-redup { opacity: 0.5; }
+.impor-redup { opacity: 0.55; }
 .impor-btn.danger { background: #fff; border-color: #b91c1c; color: #b91c1c; }
 .impor-btn.bahaya { background: #b91c1c; border-color: #b91c1c; color: #fff; }
-.impor-btn.utama { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.impor-btn.bahaya:hover:not(:disabled) { background: #991b1b; border-color: #991b1b; }
 .impor-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: grid; place-items: center; padding: 16px; z-index: 1000; }
-.impor-dialog { width: min(420px, 100%); background: #fff; border-radius: 14px; padding: 18px; display: grid; gap: 12px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25); font-size: 14px; }
+.impor-dialog { width: min(420px, 100%); background: #fff; border: 1px solid #ddd6cb; border-radius: 8px; padding: 18px; display: grid; gap: 12px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25); font-size: 14px; }
 .impor-dialog h2 { margin: 0; font-size: 17px; }
 .impor-dialog p { margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

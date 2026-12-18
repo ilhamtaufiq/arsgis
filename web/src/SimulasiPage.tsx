@@ -132,7 +132,7 @@ const SNAP_PIKSEL = 16
 
 type Alat = 'pilih' | 'junction' | 'reservoir' | 'tank' | 'pipa' | 'pompa' | 'katup' | 'hapus'
 type Pilihan = { kind: 'node' | 'link'; id: string } | null
-type AsalModel = 'kosong' | 'impor' | 'imporPeta' | 'unit' | 'tersimpan'
+type AsalModel = 'kosong' | 'contoh' | 'impor' | 'imporPeta' | 'unit' | 'tersimpan'
 type Dialog = 'muatUnit' | 'tersimpan' | 'simpan' | 'aset' | null
 
 const ALAT: { id: Alat; label: string; ikon: typeof MousePointer2; petunjuk: string }[] = [
@@ -451,8 +451,11 @@ export function SimulasiPage() {
     desaReferensiRef.current = L.geoJSON(undefined, {
       pane: 'referensiDesa',
       interactive: false,
-      style: (feature) =>
-        gayaPoligonDesa((feature?.properties as DesaProps | undefined)?.cakupan_persen ?? null),
+      // Batas desa hanya garis (outline), tanpa isian choropleth, supaya model menonjol.
+      style: (feature) => ({
+        ...gayaPoligonDesa((feature?.properties as DesaProps | undefined)?.cakupan_persen ?? null),
+        fillOpacity: 0.03,
+      }),
     })
     asetReferensiRef.current = L.geoJSON(undefined, {
       pane: 'referensiAset',
@@ -830,6 +833,26 @@ export function SimulasiPage() {
     })
   }
 
+  /** Model contoh untuk empty state: reservoir + tiga junction, siap disimulasikan. */
+  function muatContoh() {
+    const [lat, lng] = PUSAT_AWAL_PETA
+    let contoh: ModelEditor = { nodes: [], links: [] }
+    const tambahNode = (jenis: JenisNode, dLat: number, dLng: number, ubahNode: Partial<NodeEditor>) => {
+      const node = { ...nodeBaru(contoh, jenis, lat + dLat, lng + dLng), ...ubahNode }
+      contoh = { ...contoh, nodes: [...contoh.nodes, node] }
+      return node.id
+    }
+    const reservoir = tambahNode('reservoir', -0.004, -0.004, { elevasiM: 25, headM: 45 })
+    const j1 = tambahNode('junction', -0.001, 0, { elevasiM: 20, demandLps: 0.5 })
+    const j2 = tambahNode('junction', 0.002, 0.004, { elevasiM: 18, demandLps: 0.4 })
+    const j3 = tambahNode('junction', -0.002, 0.006, { elevasiM: 19, demandLps: 0.3 })
+    for (const [dari, ke] of [[reservoir, j1], [j1, j2], [j1, j3]] as const) {
+      contoh = { ...contoh, links: [...contoh.links, linkBaru(contoh, 'pipa', dari, ke)] }
+    }
+    muatModel(contoh, 'Contoh jaringan sederhana', 'contoh')
+    setPesan('Model contoh dimuat. Tekan Simulasikan, atau ubah node dan pipa di peta.')
+  }
+
   async function pilihBerkas(file: File) {
     if (!file.name.toLowerCase().endsWith('.inp')) {
       setGalat('Berkas harus berekstensi .inp (model EPANET).')
@@ -1098,7 +1121,7 @@ export function SimulasiPage() {
             setKotor(true)
           }}
         />
-        <nav className="sim-page-menu" aria-label="Berkas model">
+        <nav className="sim-page-menu sim-page-grup" aria-label="Berkas model">
           <button type="button" onClick={modelBaru}>
             <FilePlus2 size={16} aria-hidden="true" /> Baru
           </button>
@@ -1119,17 +1142,6 @@ export function SimulasiPage() {
           >
             <FolderOpen size={16} aria-hidden="true" /> Tersimpan
           </button>
-          <button type="button" disabled={model.nodes.length === 0} onClick={() => unduh(`${namaBerkas}.inp`, inpAktif)}>
-            <Download size={16} aria-hidden="true" /> Export .inp
-          </button>
-          <button
-            type="button"
-            disabled={!bolehKelola || model.nodes.length === 0}
-            title={bolehKelola ? undefined : 'Butuh peran operator atau admin'}
-            onClick={() => setDialog('simpan')}
-          >
-            <Save size={16} aria-hidden="true" /> Simpan ke unit
-          </button>
           <button
             type="button"
             disabled={model.nodes.length === 0 || mengisiElevasi}
@@ -1137,14 +1149,6 @@ export function SimulasiPage() {
             onClick={isiElevasiKosong}
           >
             <Mountain size={16} aria-hidden="true" /> {mengisiElevasi ? 'Mengisi elevasi…' : 'Isi elevasi kosong'}
-          </button>
-          <button
-            type="button"
-            disabled={!bolehKelola || model.nodes.length === 0}
-            title={bolehKelola ? undefined : 'Butuh peran operator atau admin'}
-            onClick={() => setDialog('aset')}
-          >
-            <Building2 size={16} aria-hidden="true" /> Jadikan aset
           </button>
         </nav>
         <input
@@ -1179,6 +1183,27 @@ export function SimulasiPage() {
         >
           <Play size={16} aria-hidden="true" /> {berjalan ? 'Menjalankan…' : 'Simulasikan'}
         </button>
+        <div className="sim-page-menu sim-page-grup sim-page-grup-hasil" role="group" aria-label="Hasil model">
+          <button type="button" disabled={model.nodes.length === 0} onClick={() => unduh(`${namaBerkas}.inp`, inpAktif)}>
+            <Download size={16} aria-hidden="true" /> Export .inp
+          </button>
+          <button
+            type="button"
+            disabled={!bolehKelola || model.nodes.length === 0}
+            title={bolehKelola ? undefined : 'Butuh peran operator atau admin'}
+            onClick={() => setDialog('simpan')}
+          >
+            <Save size={16} aria-hidden="true" /> Simpan ke unit
+          </button>
+          <button
+            type="button"
+            disabled={!bolehKelola || model.nodes.length === 0}
+            title={bolehKelola ? undefined : 'Butuh peran operator atau admin'}
+            onClick={() => setDialog('aset')}
+          >
+            <Building2 size={16} aria-hidden="true" /> Jadikan aset
+          </button>
+        </div>
       </header>
 
       <div className="sim-page-utama">
@@ -1226,7 +1251,7 @@ export function SimulasiPage() {
               <button
                 type="button"
                 aria-pressed={lapisanReferensi.batasDesa}
-                title="Poligon batas desa dengan warna cakupan SPM, sama seperti di /peta"
+                title="Garis batas desa saja, tanpa isian warna cakupan"
                 onClick={() => ubahLapisanReferensi({ batasDesa: !lapisanReferensi.batasDesa })}
               >
                 Batas desa
@@ -1250,12 +1275,14 @@ export function SimulasiPage() {
           )}
           {model.nodes.length === 0 && (
             <div className="sim-page-kosong" role="status">
-              <strong>Model masih kosong.</strong>
+              <strong>Model masih kosong</strong>
               <span>
-                Taruh reservoir atau tangki dan beberapa junction dari toolbar kiri, hubungkan dengan pipa,
-                lalu tekan Simulasikan. Atau impor berkas .inp, peta KML/KMZ/GPX, atau muat jaringan unit
-                SPAM dari menu atas.
+                Taruh reservoir atau tangki dan junction dari rel alat kiri, hubungkan dengan pipa, lalu
+                tekan Simulasikan. Atau mulai dari model contoh.
               </span>
+              <button type="button" className="sim-page-kosong-cta" onClick={muatContoh}>
+                Muat contoh
+              </button>
             </div>
           )}
           <button
@@ -1332,7 +1359,7 @@ export function SimulasiPage() {
                 <div><dt>Node</dt><dd>{model.nodes.length}</dd></div>
                 <div><dt>Link</dt><dd>{model.links.length}</dd></div>
                 <div><dt>Demand total</dt><dd>{fmt(demandTotal, 3)} L/detik</dd></div>
-                <div><dt>Asal model</dt><dd>{{ kosong: 'Gambar sendiri', impor: 'Impor .inp', imporPeta: 'Impor peta KML/KMZ/GPX', unit: 'Jaringan unit SPAM', tersimpan: 'Simulasi tersimpan' }[asal]}</dd></div>
+                <div><dt>Asal model</dt><dd>{{ kosong: 'Gambar sendiri', contoh: 'Model contoh', impor: 'Impor .inp', imporPeta: 'Impor peta KML/KMZ/GPX', unit: 'Jaringan unit SPAM', tersimpan: 'Simulasi tersimpan' }[asal]}</dd></div>
               </dl>
               <label className="sim-page-field sim-page-centang">
                 <input
@@ -1360,7 +1387,8 @@ export function SimulasiPage() {
               {galat}
             </p>
           )}
-          {validasi.kesalahan.map((k) => (
+          {/* Keadaan kosong normal cukup empty state di peta; kesalahan validasi lain tetap merah. */}
+          {model.nodes.length > 0 && validasi.kesalahan.map((k) => (
             <p key={k} className="sim-page-galat" role="alert">
               {k}
             </p>

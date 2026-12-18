@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type DragEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { canSeeCustomerData, fetchMe, fetchNetworks } from './api'
 import { commitImport, uploadKml, type StagedImport } from './importApi'
@@ -40,11 +40,13 @@ export function ImporPage() {
   const [pesan, setPesan] = useState<string | null>(null)
   const [galat, setGalat] = useState<string | null>(null)
   const [sibuk, setSibuk] = useState(false)
+  const [seret, setSeret] = useState(false)
 
   if (me.isPending) return null
   if (!allowed) {
     return (
       <div className="impor">
+        <h1 className="impor-h1">Impor data</h1>
         <div className="impor-card">
           <h2 className="impor-judul">Unggah berkas</h2>
           <p role="alert" className="panel-error">Halaman ini hanya untuk editor dan admin.</p>
@@ -55,6 +57,22 @@ export function ImporPage() {
   }
 
   const units = (networks.data ?? []).filter((n) => n.unit_spam_id !== null)
+
+  function pilihBerkas(f: File | null) {
+    if (f && !/\.(kml|kmz)$/i.test(f.name)) {
+      setGalat('Berkas harus berformat KML (.kml) atau KMZ (.kmz).')
+      return
+    }
+    setGalat(null)
+    setFile(f)
+    setStaged(null)
+  }
+
+  function lepasBerkas(e: DragEvent) {
+    e.preventDefault()
+    setSeret(false)
+    pilihBerkas(e.dataTransfer.files?.[0] ?? null)
+  }
 
   async function unggah() {
     if (!file || networkId === null) return
@@ -93,13 +111,14 @@ export function ImporPage() {
 
   return (
     <div className="impor">
+      <h1 className="impor-h1">Impor data</h1>
       <div className="impor-card">
         <h2 className="impor-judul">Unggah berkas</h2>
         <p>Unggah berkas KML atau KMZ, periksa laporan, lalu simpan ke unit SPAM yang dipilih.</p>
 
         <Combobox
           id="impor-unit"
-          label="Unit SPAM tujuan"
+          label="Unit SPAM tujuan *"
           placeholder="Cari nama unit…"
           emptyText="Belum ada unit SPAM."
           options={units.map((n) => ({ value: String(n.id), label: n.nama }))}
@@ -121,24 +140,33 @@ export function ImporPage() {
           {pekerjaan.isError && <small className="impor-muted">Daftar paket belum bisa dimuat. Impor tetap bisa dilakukan tanpa paket.</small>}
         </div>
         <div className="impor-field">
-          <label htmlFor="impor-titik">Jenis titik</label>
+          <label htmlFor="impor-titik">Jenis titik *</label>
           <select id="impor-titik" value={titik} onChange={(e) => setTitik(e.target.value)}>
             {JENIS_TITIK.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
           </select>
         </div>
         <div className="impor-field">
-          <span id="impor-berkas-label">Berkas KML atau KMZ</span>
-          <div className="berkas-pilih">
-            <label className="impor-btn berkas-btn" htmlFor="impor-berkas">Pilih berkas</label>
-            <span aria-live="polite">{file ? file.name : 'Belum ada berkas dipilih'}</span>
-            <input
-              id="impor-berkas"
-              className="berkas-input"
-              type="file"
-              aria-labelledby="impor-berkas-label"
-              accept=".kml,.kmz,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz"
-              onChange={(e) => { setFile(e.target.files?.[0] ?? null); setStaged(null) }}
-            />
+          <span id="impor-berkas-label">Berkas KML atau KMZ *</span>
+          <div
+            className={`impor-dropzone${seret ? ' impor-dropzone-aktif' : ''}`}
+            onDragOver={(e) => { e.preventDefault(); setSeret(true) }}
+            onDragLeave={() => setSeret(false)}
+            onDrop={lepasBerkas}
+          >
+            <p className="impor-muted">Seret dan letakkan berkas di sini, atau</p>
+            <div className="berkas-pilih">
+              <label className="impor-btn berkas-btn" htmlFor="impor-berkas">Pilih berkas</label>
+              <span aria-live="polite">{file ? file.name : 'Belum ada berkas dipilih'}</span>
+              <input
+                id="impor-berkas"
+                className="berkas-input"
+                type="file"
+                aria-labelledby="impor-berkas-label"
+                accept=".kml,.kmz,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz"
+                onChange={(e) => pilihBerkas(e.target.files?.[0] ?? null)}
+              />
+            </div>
+            <p className="impor-muted">Format yang diterima: KML (.kml) atau KMZ (.kmz).</p>
           </div>
         </div>
         <div className="impor-aksi">

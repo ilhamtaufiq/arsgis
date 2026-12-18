@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import './feature-legend.css'
 import { FEATURE_META, ikonHtml } from './featureIcons'
 import type { FeatureType } from './types'
@@ -28,13 +29,18 @@ const URUTAN: FeatureType[] = [
 export function FeatureLegend({ hitung, srBoleh }: { hitung: Map<FeatureType, number>; srBoleh: boolean }) {
   const jenisAktif = useMapStore((s) => s.jenisAktif)
   const toggleJenis = useMapStore((s) => s.toggleJenis)
+  // Jenis berjumlah 0 di area tampil disembunyikan dulu supaya daftar ringkas;
+  // hitungan di kepala dan tiap baris tidak berubah, tombol di bawah membuka semuanya.
+  const [tampilSemua, setTampilSemua] = useState(false)
   const tampil = URUTAN.filter((t) => srBoleh || t !== 'sr')
   const aktif = tampil.filter((t) => jenisAktif.includes(t)).length
+  const adaKosong = tampil.some((t) => (hitung.get(t) ?? 0) === 0)
+  const baris = tampilSemua ? tampil : tampil.filter((t) => (hitung.get(t) ?? 0) > 0)
   return (
     <details className="feature-legend">
       <summary>Jenis fitur ({aktif}/{tampil.length})</summary>
       <ul>
-        {tampil.map((t) => (
+        {baris.map((t) => (
           <li key={t}>
             <label className="feature-legend-filter">
               <input
@@ -58,6 +64,16 @@ export function FeatureLegend({ hitung, srBoleh }: { hitung: Map<FeatureType, nu
           </li>
         ))}
       </ul>
+      {adaKosong && (
+        <button
+          type="button"
+          className="feature-legend-semua"
+          aria-expanded={tampilSemua}
+          onClick={() => setTampilSemua((v) => !v)}
+        >
+          {tampilSemua ? 'Sembunyikan jenis kosong' : 'Tampilkan semua jenis'}
+        </button>
+      )}
     </details>
   )
 }

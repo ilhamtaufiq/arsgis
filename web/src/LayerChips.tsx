@@ -7,7 +7,13 @@ function Chip({ layer }: { layer: CatalogLayer }) {
   const { on, toggle } = useLayerToggle(layer)
   const baru = isNew(layer, todayIso())
   return (
-    <button type="button" className="layer-chip" aria-pressed={on} onClick={toggle}>
+    <button
+      type="button"
+      className="layer-chip"
+      aria-pressed={on}
+      title={on ? `Matikan ${layer.nama}` : `Nyalakan ${layer.nama}`}
+      onClick={toggle}
+    >
       <MapIcon size={14} aria-hidden="true" />
       <span>{layer.nama}</span>
       {baru && (
