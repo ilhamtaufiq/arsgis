@@ -925,7 +925,7 @@
 /* Petunjuk bahwa card temuan bisa diklik untuk opsi perbaikan. */
 .sim-page-temuan small.sim-page-temuan-petunjuk {
   font-weight: 600;
-  color: var(--map-accent-strong);
+  color: var(--map-text-muted);
 }
 
 .sim-page-temuan-chevron {
