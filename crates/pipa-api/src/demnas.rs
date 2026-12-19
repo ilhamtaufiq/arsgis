@@ -533,7 +533,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/demnas/status", get(status_demnas))
         .route("/api/v1/elevasi", post(elevasi_batch))
         .route(
-            "/api/v1/demnas/hillshade/{z}/{x}/{y}.png",
+            "/api/v1/demnas/hillshade/{z}/{x}/{y}",
             get(hillshade_tile),
         )
 }
