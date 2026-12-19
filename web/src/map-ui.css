@@ -510,3 +510,32 @@
   .stage .unit-combo { min-width: 0; flex: 1; }
   .stage .banner-bbox { bottom: calc(var(--map-edge) + 56px); }
 }
+
+/* Hasil pencarian dua baris: nama di baris pertama, keterangan pembeda
+   (desa/kecamatan kampung, alamat lokasi) di baris kedua terbaca penuh,
+   tidak terpotong menjadi "Desa ..." di dropdown sempit. */
+.stage .island-results button { align-items: flex-start; }
+.stage .island-teks {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  text-align: left;
+}
+.stage .island-teks .island-name {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.stage .island-teks small {
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.stage .island-results { max-height: min(60dvh, 460px); }
