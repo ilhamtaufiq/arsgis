@@ -453,6 +453,28 @@ async fn batal_import(State(state): State<AppState>, Editor(user): Editor, Path(
     }
 }
 
+#[derive(Deserialize)]
+struct DaftarImporParams {
+    limit: Option<i64>,
+}
+
+/// Batas daftar riwayat impor: bawaan 100, paling sedikit 1, paling banyak 200.
+fn batas_daftar_impor(limit: Option<i64>) -> i64 {
+    limit.unwrap_or(100).clamp(1, 200)
+}
+
+/// Riwayat batch impor untuk editor dan admin, terbaru dulu.
+/// Bentuk barisnya sama dengan daftar admin, ditambah `created_at` ISO dan `pekerjaan_nama`
+/// yang dipakai tabel halaman Impor.
+async fn list_imports(
+    State(state): State<AppState>,
+    _: Editor,
+    Query(params): Query<DaftarImporParams>,
+) -> Result<Json<Value>, ApiError> {
+    let imports = state.store.list_imports(batas_daftar_impor(params.limit)).await?;
+    Ok(Json(json!({ "data": imports })))
+}
+
 /// Ringkasan jaringan. Sambungan rumah dan riwayat impor hanya untuk editor dan admin.
 async fn dashboard(
     State(state): State<AppState>,
@@ -931,7 +953,7 @@ fn router(state: AppState, web_dist: PathBuf, basemap_dir: PathBuf) -> Router {
         .route("/api/v1/features/terhapus", get(daftar_terhapus))
         .route(
             "/api/v1/imports",
-            post(upload_import).layer(DefaultBodyLimit::max(MAX_IMPORT_BYTES)),
+            get(list_imports).post(upload_import).layer(DefaultBodyLimit::max(MAX_IMPORT_BYTES)),
         )
         .route("/api/v1/networks/{id}/dashboard", get(dashboard))
         .route("/api/v1/admin/users", get(admin_list_users).post(admin_create_user))
@@ -1177,5 +1199,29 @@ async fn shutdown_signal() {
     tokio::select! {
         _ = ctrl_c => {},
         _ = terminate => {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batas_daftar_impor_dijaga_wajar() {
+        assert_eq!(batas_daftar_impor(None), 100);
+        assert_eq!(batas_daftar_impor(Some(25)), 25);
+        assert_eq!(batas_daftar_impor(Some(0)), 1);
+        assert_eq!(batas_daftar_impor(Some(-5)), 1);
+        assert_eq!(batas_daftar_impor(Some(10_000)), 200);
+    }
+
+    #[test]
+    fn riwayat_impor_hanya_untuk_editor_dan_admin() {
+        // Endpoint daftar memakai extractor Editor, yang mensyaratkan izin KelolaData.
+        assert!(Role::Editor.punya(Izin::KelolaData));
+        assert!(Role::Admin.punya(Izin::KelolaData));
+        for role in [Role::Viewer, Role::KepalaDesa, Role::Bendahara] {
+            assert!(!role.punya(Izin::KelolaData), "{role:?}");
+        }
     }
 }

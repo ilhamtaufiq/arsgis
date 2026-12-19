@@ -734,6 +734,10 @@ pub struct ImportAdminRow {
     pub dibuat_oleh: String,
     pub jumlah_fitur: Option<i64>,
     pub waktu: String,
+    /// Waktu batch dibuat dalam ISO 8601 UTC, dipakai halaman Impor untuk format lokal.
+    pub created_at: String,
+    /// Nama paket pekerjaan yang ditautkan saat unggah; None bila tidak ditautkan.
+    pub pekerjaan_nama: Option<String>,
 }
 
 impl Store {
@@ -781,9 +785,14 @@ impl Store {
     /// Semua batch impor, termasuk yang belum disimpan, terbaru di atas.
     pub async fn list_imports(&self, limit: i64) -> Result<Vec<ImportAdminRow>, StoreError> {
         let rows = sqlx::query(
-            "SELECT id, nama_file, status, network_id, dibuat_oleh, laporan->>'jumlah_fitur' AS jumlah_fitur, \
-                    to_char(created_at, 'YYYY-MM-DD HH24:MI') AS waktu \
-             FROM import_batches ORDER BY id DESC LIMIT $1",
+            "SELECT b.id, b.nama_file, b.status, b.network_id, b.dibuat_oleh, \
+                    b.laporan->>'jumlah_fitur' AS jumlah_fitur, \
+                    to_char(b.created_at, 'YYYY-MM-DD HH24:MI') AS waktu, \
+                    to_char(b.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
+                    p.nama_paket AS pekerjaan_nama \
+             FROM import_batches b \
+             LEFT JOIN ref_pekerjaan p ON p.id = b.pekerjaan_id \
+             ORDER BY b.id DESC LIMIT $1",
         )
         .bind(limit)
         .fetch_all(&self.pool)
@@ -798,6 +807,8 @@ impl Store {
                 dibuat_oleh: r.get("dibuat_oleh"),
                 jumlah_fitur: r.get::<Option<String>, _>("jumlah_fitur").and_then(|s| s.parse().ok()),
                 waktu: r.get("waktu"),
+                created_at: r.get("created_at"),
+                pekerjaan_nama: r.get("pekerjaan_nama"),
             })
             .collect())
     }
