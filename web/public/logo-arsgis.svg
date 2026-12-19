@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 80" role="img" aria-label="arsgis">
+  <rect width="340" height="80" fill="#fbfaf8"/>
+  <g transform="translate(8 8)">
+    <path d="M32 7c0 0-16 18.2-16 29a16 16 0 0 0 32 0C48 25.2 32 7 32 7Z" fill="none" stroke="#1c1917" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M23 41l9-9 9 6" fill="none" stroke="#b8431f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="23" cy="41" r="4" fill="#1c1917"/>
+    <circle cx="32" cy="32" r="4.5" fill="#b8431f"/>
+    <circle cx="41" cy="38" r="4" fill="#1c1917"/>
+  </g>
+  <text x="88" y="42" font-family="Inter, Arial, sans-serif" font-size="34" font-weight="800" letter-spacing="-1" fill="#1c1917">arsgis</text>
+  <text x="89" y="63" font-family="Inter, Arial, sans-serif" font-size="11" font-weight="600" letter-spacing="1.6" fill="#6b6259">WEBGIS PERPIPAAN SPAM</text>
+</svg>

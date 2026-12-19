@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /peta
+Disallow: /simulasi
+Disallow: /pelanggan
+Disallow: /impor
+Disallow: /om
+Disallow: /admin
+Disallow: /masuk
+Disallow: /desa/
+Disallow: /api/
+Disallow: /basemap/
+
+Sitemap: https://arsgis.cianjur.space/sitemap.xml
