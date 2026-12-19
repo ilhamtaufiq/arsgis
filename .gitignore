@@ -11,3 +11,7 @@ data/*.pmtiles
 
 # Dump crash Git Bash
 *.stackdump
+
+# PNG merek hasil generate dari SVG saat build
+web/public/apple-touch-icon.png
+web/public/og-arsgis.png

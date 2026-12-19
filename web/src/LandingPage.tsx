@@ -6,36 +6,33 @@ import { fetchMe } from './api'
 import { AuthPanel } from './Auth'
 import { fetchDesaGeo } from './cakupanApi'
 import { projectPaths } from './landingMap'
+import { keadaanSesi, menuLanding } from './landingMenu'
 
 // Kemampuan yang benar-benar ada di aplikasi, ditulis apa adanya.
 const KEMAMPUAN = [
   {
-    judul: 'Peta jaringan per unit SPAM',
-    isi: 'Pipa transmisi dan distribusi, katup, reservoir, intake, pompa, menara air, hidran umum, meter induk, dan sambungan rumah — berbagai jenis fitur jaringan di atas batas desa BPS dan peta dasar yang dihosting sendiri. Lapisan peta bisa disaring per jenis, titik yang berdekatan dikelompokkan, dan pencarian mencakup unit, desa, dan fitur.',
+    judul: 'Peta jaringan per unit',
+    isi: 'Pipa, katup, reservoir, pompa, meter induk, dan sambungan rumah tiap unit SPAM digambar di atas batas desa dan peta dasar. Lapisan bisa disaring per jenis aset, dan pencarian mencakup unit, desa, serta aset.',
   },
   {
-    judul: 'Data per unit dan desa',
-    isi: 'Tiap unit terhubung ke data Arumanis: desa dan kecamatan, kelompok pengelola, sistem layanan, sumber dana, anggaran, dan tahun dibangun. Desa yang belum punya aset terpetakan ditandai supaya jelas mana yang perlu disurvei berikutnya.',
+    judul: 'Data unit dan desa',
+    isi: 'Tiap unit memuat desa layanannya, kelompok pengelola, sumber dana, dan tahun dibangun. Desa yang belum punya aset terpetakan ditandai, jadi jelas mana yang perlu disurvei berikutnya.',
   },
   {
-    judul: 'Pelanggan dan pemeliharaan',
-    isi: 'Data pelanggan per desa serta catatan gangguan dan perawatan jaringan, tercatat per unit dan terhubung ke asetnya di peta.',
+    judul: 'Pelanggan, gangguan, dan perawatan',
+    isi: 'Pelanggan tercatat per desa. Gangguan dan perawatan jaringan dicatat per unit dan terhubung ke asetnya di peta, termasuk jadwal perawatan yang jatuh tempo.',
   },
   {
     judul: 'Simulasi hidrolik EPANET',
-    isi: 'Model jaringan dari data peta yang ada bisa dijalankan untuk melihat tekanan dan aliran di tiap titik, lalu dibandingkan antarskenario sebelum keputusan diambil di lapangan.',
+    isi: 'Jaringan yang sudah terpetakan bisa diuji tekanannya dan alirannya. Rekomendasi perbaikan dibuktikan dulu lewat simulasi ulang sebelum diterapkan, lengkap dengan profil memanjang jalur dan laporan PDF yang bisa diunduh.',
   },
   {
-    judul: 'Impor KML/KMZ dengan pemeriksaan awal',
-    isi: 'Berkas hasil survei masuk ke pemeriksaan awal dulu: fitur diperiksa terhadap batas desa unit tujuan, berkas duplikat dikenali dari sidik jarinya, dan laporan impor bisa ditelusuri sebelum data disimpan.',
+    judul: 'Impor hasil survei',
+    isi: 'Berkas KML, KMZ, dan GPX dari lapangan diperiksa dulu terhadap batas desa unit tujuan. Berkas yang sama tidak masuk dua kali, dan hasil impor bisa ditelusuri sebelum datanya disimpan.',
   },
   {
-    judul: 'Kelengkapan data per desa',
-    isi: 'Tabel seluruh desa di Kabupaten Cianjur yang bisa dicari, diurutkan, dan disaring per status: desa mana yang belum punya batas, kelompok pengelola, atau sambungan rumah tercatat.',
-  },
-  {
-    judul: 'Terhubung ke data Arumanis',
-    isi: 'Unit, kelompok pengelola, dan daftar pekerjaan diperbarui berkala dari Arumanis. Data utama tetap dikelola di Arumanis; arsgis menyimpan peta jaringan dan catatan operasionalnya.',
+    judul: 'Kelengkapan data desa',
+    isi: 'Seluruh desa di Kabupaten Cianjur bisa dicari dan disaring menurut kelengkapannya: batas wilayah, kelompok pengelola, dan sambungan rumah yang sudah tercatat.',
   },
 ]
 
@@ -43,6 +40,7 @@ const KEMAMPUAN = [
 export function LandingPage() {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
   const desa = useQuery({ queryKey: ['desa-geo'], queryFn: fetchDesaGeo, staleTime: 5 * 60_000 })
+  const menu = menuLanding(keadaanSesi(me.isPending, me.data != null))
 
   const peta = useMemo(() => {
     const features = desa.data?.features ?? []
@@ -53,13 +51,20 @@ export function LandingPage() {
     <div className="landing">
       <header className="landing-header">
         <a href="/" className="landing-wordmark">
-          arsgis
-          <span>WebGIS perpipaan SPAM · Kabupaten Cianjur</span>
+          <img src="/favicon.svg" alt="" width="40" height="40" className="landing-logo" />
+          <span className="landing-wordmark-teks">
+            arsgis
+            <span>WebGIS perpipaan SPAM · Kabupaten Cianjur</span>
+          </span>
         </a>
         <nav className="landing-nav" aria-label="Utama">
-          <a href="/dashboard">Dasbor</a>
-          <a href="/peta">Peta</a>
-          <AuthPanel user={me.data ?? null} inline />
+          {menu.tampilDasborPeta && (
+            <>
+              <a href="/dashboard">Dasbor</a>
+              <a href="/peta">Peta</a>
+            </>
+          )}
+          {(menu.tampilMasuk || menu.tampilAkun) && <AuthPanel user={me.data ?? null} inline />}
         </nav>
       </header>
 
@@ -68,21 +73,30 @@ export function LandingPage() {
           <div className="landing-hero-teks">
             <h1>Jaringan air minum Cianjur, dipetakan per unit SPAM.</h1>
             <p>
-              arsgis adalah peta kerja Bidang Air Minum dan Sanitasi: jaringan pipa tiap unit SPAM, pelanggan per dusun, dan laporan gangguan dari lapangan — dalam satu aplikasi, terhubung
-              ke data Arumanis.
+              arsgis dipakai untuk melihat pipa tiap unit, mencatat pelanggan dan gangguan, lalu menguji
+              tekanan jaringan sebelum perbaikan dikerjakan di lapangan.
             </p>
-            <div className="landing-cta">
-              <a href="/peta" className="landing-tombol-utama">
-                Buka peta jaringan
-              </a>
-              <a href="/dashboard" className="landing-tombol">
-                Buka dasbor
-              </a>
-            </div>
+            {menu.tampilDasborPeta && (
+              <div className="landing-cta">
+                <a href="/peta" className="landing-tombol-utama">
+                  Buka peta jaringan
+                </a>
+                <a href="/dashboard" className="landing-tombol">
+                  Buka dasbor
+                </a>
+              </div>
+            )}
+            {menu.tampilMasuk && (
+              <div className="landing-cta">
+                <a href="/masuk?next=%2Fpeta" className="landing-tombol-utama">
+                  Masuk untuk membuka peta
+                </a>
+              </div>
+            )}
             <p className="landing-catatan">
-              {me.data
+              {menu.tampilAkun && me.data
                 ? `Anda sudah masuk sebagai ${me.data.username}. Peta di samping ini batas desa Cianjur yang sebenarnya.`
-                : 'Peta dan dasbor memerlukan akun. Peta di samping ini batas desa Cianjur yang sebenarnya.'}
+                : 'Peta jaringan dan dasbor hanya untuk pengguna yang sudah masuk. Peta di samping ini batas desa Cianjur yang sebenarnya.'}
             </p>
           </div>
 
@@ -142,14 +156,29 @@ export function LandingPage() {
       </main>
 
       <footer className="landing-footer">
-        <div>
-          <strong>arsgis</strong> — Bidang Air Minum dan Sanitasi, Dinas Perumahan dan Kawasan Permukiman Kabupaten
-          Cianjur.
+        <div className="landing-footer-teks">
+          <p className="landing-footer-merek">
+            <img src="/favicon.svg" alt="" width="28" height="28" className="landing-logo" />
+            <strong>arsgis</strong>
+          </p>
+          <p>
+            Bagian dari arumanis, project kolektif dengan sumber terbuka. Bukan kanal resmi Pemerintah
+            Kabupaten Cianjur. Data yang ditampilkan mengacu pada instansi terkait di Pemerintah Kabupaten
+            Cianjur dan tidak bebas digunakan di luar kewenangan, izin, dan tujuan instansi tersebut.
+            Informasi publik dapat diminta melalui PPID Kabupaten Cianjur, dan dataset yang diterbitkan
+            untuk publik tersedia di Open Data Kabupaten Cianjur.
+          </p>
         </div>
         <nav aria-label="Tautan terkait">
           <a href="https://arumanis.cianjur.space">Arumanis</a>
-          <a href="/peta">Peta jaringan</a>
-          <a href="/dashboard">Dasbor</a>
+          <a href="https://ppid.cianjurkab.go.id/">PPID Kabupaten Cianjur</a>
+          <a href="https://opendata.cianjurkab.go.id/">Open Data Kabupaten Cianjur</a>
+          {menu.tampilDasborPeta && (
+            <>
+              <a href="/peta">Peta jaringan</a>
+              <a href="/dashboard">Dasbor</a>
+            </>
+          )}
         </nav>
       </footer>
     </div>
