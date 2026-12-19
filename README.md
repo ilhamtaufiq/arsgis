@@ -213,6 +213,10 @@ Volume yang perlu dijaga dan di-backup: `arsgis-db` (basis data, jadwalkan `pg_d
 - Akun hanya dibuat admin atau lewat perintah `create-user`; tidak ada registrasi publik.
 - Data SR dan pelanggan hanya untuk peran yang berhak, dan pemeriksaan itu dilakukan di backend, bukan hanya disembunyikan di frontend.
 
+## Kontribusi
+
+Baca [CONTRIBUTING.md](CONTRIBUTING.md) untuk alur branch, verifikasi lokal, dan cara membuka pull request. Judul dan isi PR dapat di-generate otomatis dari commit dan file yang berubah dengan `node scripts/git-pr.mjs --dry-run`; keterangan merge di-generate dengan `node scripts/git-merge.mjs <nomor-pr>`.
+
 ## Repo terkait
 
 | Repo | Peran | Produksi |
