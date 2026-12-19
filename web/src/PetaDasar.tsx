@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import { leafletLayer } from 'protomaps-leaflet'
 import {
@@ -10,6 +10,8 @@ import {
   simpanPilihanPetaDasar,
   type PilihanPetaDasar,
 } from './petaDasar'
+import { fetchMetadataCitra, labelInfoCitra, type InfoCitraEsri } from './citraEsri'
+import type { Bbox } from './types'
 import './peta-dasar.css'
 
 /**
@@ -64,7 +66,7 @@ export function usePilihanPetaDasar(): [PilihanPetaDasar, (p: PilihanPetaDasar) 
   return [pilihan, pilih]
 }
 
-/** Pemilih peta dasar bersama: Peta | Satelit Esri | Satelit Sentinel-2. */
+/** Pemilih peta dasar bersama: Peta | Satelit Esri. */
 export function PemilihPetaDasar({
   pilihan,
   onPilih,
@@ -85,6 +87,57 @@ export function PemilihPetaDasar({
           {opsi.label}
         </button>
       ))}
+    </div>
+  )
+}
+
+/**
+ * Label info citra Esri di titik tengah peta, hanya saat basemap Satelit
+ * Esri aktif. Metadata diambil dari identify World Imagery dengan
+ * debounce; peta yang digeser sedikit tidak memicu permintaan baru.
+ * Gagal/tidak ada metadata ditampilkan apa adanya, tanpa tanggal karangan.
+ * Atribusi Esri di kontrol atribusi peta tidak diubah.
+ */
+export function InfoCitraEsri({ aktif, bbox }: { aktif: boolean; bbox: Bbox | null }) {
+  const [info, setInfo] = useState<InfoCitraEsri | null | undefined>(undefined)
+  const terakhirRef = useRef<{ lat: number; lng: number; lebar: number } | null>(null)
+
+  useEffect(() => {
+    if (!aktif || !bbox) return
+    const lat = (bbox.south + bbox.north) / 2
+    const lng = (bbox.west + bbox.east) / 2
+    const lebar = Math.max(bbox.east - bbox.west, 1e-9)
+    const terakhir = terakhirRef.current
+    if (
+      terakhir &&
+      Math.abs(lat - terakhir.lat) < lebar * 0.1 &&
+      Math.abs(lng - terakhir.lng) < lebar * 0.1 &&
+      lebar / terakhir.lebar > 0.67 &&
+      lebar / terakhir.lebar < 1.5
+    ) {
+      return
+    }
+    const kontrol = new AbortController()
+    const jeda = setTimeout(() => {
+      terakhirRef.current = { lat, lng, lebar }
+      void fetchMetadataCitra(bbox, { signal: kontrol.signal })
+        .then((hasil) => {
+          if (!kontrol.signal.aborted) setInfo(hasil)
+        })
+        .catch(() => {
+          // Pembatalan saja yang sampai sini; kegagalan lain sudah null.
+        })
+    }, 800)
+    return () => {
+      clearTimeout(jeda)
+      kontrol.abort()
+    }
+  }, [aktif, bbox])
+
+  if (!aktif) return null
+  return (
+    <div className="info-citra-esri" role="status">
+      {info === undefined ? 'Citra Esri: memuat info tanggal…' : labelInfoCitra(info)}
     </div>
   )
 }

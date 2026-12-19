@@ -27,23 +27,24 @@ export function ToolButtons() {
         type="button"
         className="round berlabel"
         title="Cek titik layanan: klik titik di peta"
+        aria-label="Cek titik"
         aria-pressed={cekTitikAktif}
         onClick={() => setCekTitikAktif(!cekTitikAktif)}
       >
-        <MapPin size={18} aria-hidden="true" /> Cek titik
+        <MapPin size={18} aria-hidden="true" /> <span className="tool-label">Cek titik</span>
       </button>
-      <button type="button" className="round berlabel" title="Simulasi hidrolik EPANET" aria-pressed={panel === 'simulasi'} onClick={() => setPanel('simulasi')}>
-        <Gauge size={18} aria-hidden="true" /> Simulasi
+      <button type="button" className="round berlabel" title="Simulasi hidrolik EPANET" aria-label="Simulasi" aria-pressed={panel === 'simulasi'} onClick={() => setPanel('simulasi')}>
+        <Gauge size={18} aria-hidden="true" /> <span className="tool-label">Simulasi</span>
       </button>
-      <button type="button" className="round berlabel" title="Lapisan peta" aria-pressed={panel === 'layer'} onClick={() => setPanel('layer')}>
-        <Layers size={18} aria-hidden="true" /> Lapisan
+      <button type="button" className="round berlabel" title="Lapisan peta" aria-label="Lapisan" aria-pressed={panel === 'layer'} onClick={() => setPanel('layer')}>
+        <Layers size={18} aria-hidden="true" /> <span className="tool-label">Lapisan</span>
       </button>
-      <button type="button" className="round berlabel" title="Alat gambar" aria-pressed={panel === 'alat'} onClick={() => setPanel('alat')}>
-        <Pencil size={18} aria-hidden="true" /> Gambar
+      <button type="button" className="round berlabel" title="Alat gambar" aria-label="Gambar" aria-pressed={panel === 'alat'} onClick={() => setPanel('alat')}>
+        <Pencil size={18} aria-hidden="true" /> <span className="tool-label">Gambar</span>
       </button>
       {bolehEdit && (
-        <button type="button" className="round berlabel" title="Edit aset" aria-pressed={panel === 'edit'} onClick={() => setPanel('edit')}>
-          <FilePlus2 size={18} aria-hidden="true" /> Edit aset
+        <button type="button" className="round berlabel" title="Edit aset" aria-label="Edit aset" aria-pressed={panel === 'edit'} onClick={() => setPanel('edit')}>
+          <FilePlus2 size={18} aria-hidden="true" /> <span className="tool-label">Edit aset</span>
         </button>
       )}
     </>

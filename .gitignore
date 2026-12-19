@@ -6,6 +6,9 @@ web/dist/
 # Basemap PMTiles hasil ekstrak (lihat README)
 data/*.pmtiles
 
+# Tile DEMNAS BIG (diunduh dari Ina-Geoportal, dipasang sebagai volume)
+data/demnas/
+
 # Artefak build TypeScript
 *.tsbuildinfo
 

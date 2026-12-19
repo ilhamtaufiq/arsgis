@@ -24,21 +24,19 @@ export function FeaturesChart({ data }: { data: Item[] }) {
         {data.length === 0 ? (
           <StatusState tipe="kosong" judul="Belum ada fitur" deskripsi="Belum ada fitur jaringan yang terpetakan untuk ditampilkan." />
         ) : (
-          <ChartContainer config={config} className="h-72 w-full">
-            <BarChart data={data} margin={{ left: 0, right: 8, top: 20 }}>
-              <CartesianGrid vertical={false} />
+          <ChartContainer config={config} className="h-64 w-full">
+            <BarChart data={data} margin={{ left: 0, right: 8, top: 20 }} barCategoryGap="38%">
+              <CartesianGrid vertical={false} stroke="#e7dfd2" strokeDasharray="3 5" />
               <XAxis
                 dataKey="labelSumbu"
                 tickLine={false}
                 axisLine={false}
                 tickMargin={8}
                 interval={0}
-                angle={-30}
-                textAnchor="end"
-                height={64}
-                tick={{ fontSize: 12 }}
+                height={28}
+                tick={{ fontSize: 11, fill: '#5b6470' }}
               />
-              <YAxis tickLine={false} axisLine={false} width={40} tickFormatter={(v: number) => nf(v)} />
+              <YAxis tickLine={false} axisLine={false} width={40} tick={{ fontSize: 11, fill: '#5b6470' }} tickFormatter={(v: number) => nf(v)} />
               <ChartTooltip
                 cursor={false}
                 content={
@@ -49,7 +47,7 @@ export function FeaturesChart({ data }: { data: Item[] }) {
                   />
                 }
               />
-              <Bar dataKey="jumlah" fill="var(--color-jumlah)" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+              <Bar dataKey="jumlah" fill="var(--color-jumlah)" radius={[4, 4, 0, 0]} maxBarSize={38} isAnimationActive={false}>
                 {data.map((d) => (
                   <Cell key={d.label} fill={d.color} />
                 ))}

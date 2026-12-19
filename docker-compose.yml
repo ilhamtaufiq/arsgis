@@ -40,11 +40,15 @@ services:
       ARUMANIS_SYNC_MENIT: ${ARUMANIS_SYNC_MENIT:-60}
       RUST_LOG: ${RUST_LOG:-pipa_api=info,tower_http=info}
       FOTO_DIR: /data/foto
+      ARSGIS_DEMNAS_DIR: /data/demnas
     volumes:
       # Berkas basemap-cianjur.pmtiles ditaruh di sini (lihat README, bagian Deploy di Coolify).
       - arsgis-basemap:/data/basemap
       # Foto laporan gangguan. Volume ini wajib agar foto tidak hilang saat redeploy.
       - arsgis-foto:/data/foto
+      # Tile DEMNAS BIG (13 GeoTIFF Kabupaten Cianjur) baca-saja dari host.
+      # Di server produksi: DEMNAS_HOST_DIR=/srv/arsgis/demnas-cianjur/demnas-cianjur
+      - ${DEMNAS_HOST_DIR:-./data/demnas}:/data/demnas:ro
 
 volumes:
   arsgis-db:

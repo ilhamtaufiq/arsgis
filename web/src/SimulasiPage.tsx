@@ -44,7 +44,7 @@ import {
   type LapisanReferensi,
   type PilihanPetaDasar,
 } from './petaDasar'
-import { PemilihPetaDasar, buatLapisanPetaDasar, usePilihanPetaDasar } from './PetaDasar'
+import { InfoCitraEsri, PemilihPetaDasar, buatLapisanPetaDasar, usePilihanPetaDasar } from './PetaDasar'
 import { KotakCariLokasi, pasangPinLokasi, terbangKeLokasi } from './CariLokasi'
 import type { HasilLokasi } from './cariLokasi'
 import type { Bbox, Network } from './types'
@@ -2549,6 +2549,7 @@ export function SimulasiPage() {
               }}
             />
             <PemilihPetaDasar pilihan={pilihanPetaDasar} onPilih={pilihPetaDasar} />
+            <InfoCitraEsri aktif={pilihanPetaDasar === 'satelit-esri'} bbox={bboxReferensi} />
             <div className="sim-page-referensi" role="group" aria-label="Lapisan referensi">
               <button
                 type="button"

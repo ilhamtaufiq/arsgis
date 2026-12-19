@@ -107,20 +107,23 @@ export function DashboardPage() {
   const gagal = networks.isError || gagalSatuUnit || gagalSemuaUnit
   const kosong = !memuat && !gagal && sumber.length === 0
 
-  const chartData = fitur.map((f) => {
+  // Palet grafik selaras identitas krem/ink/oranye bakar, bukan warna fitur peta.
+  const PALET_GRAFIK = ['#b8431f', '#1f2937', '#c98a5e', '#7a8b6f', '#d9c7a7', '#8a5a44', '#5b6470', '#a9714b']
+  const chartData = fitur.map((f, i) => {
     const meta = FEATURE_META[f.feature_type as FeatureType]
     const label = meta?.label ?? f.feature_type
     return {
       label,
       labelSumbu: LABEL_SUMBU[f.feature_type] ?? label,
       jumlah: f.jumlah,
-      color: meta?.color ?? '#6b7280',
+      color: PALET_GRAFIK[i % PALET_GRAFIK.length],
     }
   })
+  const kmTerpanjang = Math.max(0, ...agregat.pipa.map((p) => p.km))
 
   return (
-    <main className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col gap-4 p-4 md:p-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <main className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col gap-5 p-4 md:p-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 rounded-[8px] border border-border bg-card px-4 py-4 md:px-6">
         <div className="grid gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Dasbor</h1>
           <p className="text-sm text-muted-foreground">
@@ -230,12 +233,20 @@ export function DashboardPage() {
               {agregat.pipa.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Belum ada pipa.</p>
               ) : (
-                <ul className="flex flex-wrap gap-x-10 gap-y-2 text-sm">
+                <ul className="grid gap-x-10 gap-y-4 text-sm md:grid-cols-2">
                   {agregat.pipa.map((p) => (
-                    <li key={p.fungsi} className="flex items-baseline gap-3">
-                      <span className="font-medium capitalize">{p.fungsi}</span>
-                      <span className="tabular-nums text-muted-foreground">
-                        {formatKm(p.km)} · {p.jumlah} ruas
+                    <li key={p.fungsi} className="grid gap-1.5">
+                      <span className="flex items-baseline justify-between gap-3">
+                        <span className="font-medium capitalize">{p.fungsi}</span>
+                        <span className="tabular-nums text-muted-foreground">
+                          {formatKm(p.km)} · {p.jumlah} ruas
+                        </span>
+                      </span>
+                      <span className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                        <span
+                          className="block h-full rounded-full bg-[#b8431f]"
+                          style={{ width: `${kmTerpanjang > 0 ? Math.max(2, (p.km / kmTerpanjang) * 100) : 0}%` }}
+                        />
                       </span>
                     </li>
                   ))}

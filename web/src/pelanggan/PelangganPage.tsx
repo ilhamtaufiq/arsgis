@@ -1,5 +1,5 @@
 import '../preflight.css'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { canReadPelanggan, canSeeCustomerData, fetchMe, ROLE_LABEL, type User } from '../api'
 import { toastGalat, toastSukses } from '../components/shared/toast'
@@ -26,7 +26,7 @@ import {
 } from './pelangganApi'
 import { formatPersen } from '../format'
 import { Combobox } from '../components/Combobox'
-import { fieldBerubah, kePayload, LABEL_FIELD, validasiFormPelanggan, type FormPelanggan } from './pelangganLogika'
+import { daftarKecamatan, desaDiKecamatan, fieldBerubah, kePayload, LABEL_FIELD, validasiFormPelanggan, type FormPelanggan } from './pelangganLogika'
 
 const nf = new Intl.NumberFormat('id-ID')
 
@@ -210,6 +210,7 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number | null; boleh
             <TableHead>Nomor meter</TableHead>
             <TableHead>Golongan</TableHead>
             <TableHead>Titik SR</TableHead>
+            <TableHead>Desa / Kecamatan</TableHead>
             <TableHead>Dusun</TableHead>
             <TableHead>Status</TableHead>
             {bolehKelola && <TableHead />}
@@ -222,7 +223,8 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number | null; boleh
               <TableCell>{p.nomor_meter ?? '–'}</TableCell>
               <TableCell>{labelGolongan(p.golongan_tarif)}</TableCell>
               <TableCell className="font-mono text-xs">{p.kode_aset_sr}</TableCell>
-              <TableCell>{p.dusun_nama ?? 'Belum di dusun'}</TableCell>
+              <TableCell>{p.desa_nama ? `${p.desa_nama} / ${p.kecamatan}` : 'Belum diisi'}</TableCell>
+              <TableCell>{p.dusun ?? p.dusun_nama ?? 'Belum diisi'}</TableCell>
               <TableCell>
                 <span
                   className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -301,7 +303,14 @@ function FormPelanggan({
     golongan: awal?.golongan_tarif ?? 'rumah_tangga',
     status: awal?.status ?? 'aktif',
     srId: awal?.sr_feature_id ?? null,
+    kecamatan: awal?.kecamatan ?? '',
+    desaId: awal?.desa_id ?? desaId,
+    dusun: awal?.dusun ?? '',
   })
+  // Pilihan desa yang sudah diubah manual tidak ditimpa isian awal dari titik SR.
+  const desaManual = useRef(awal?.desa_id != null)
+  const desaSemua = useQuery({ queryKey: ['pelanggan-desa'], queryFn: daftarDesa })
+  const kecamatanAwal = form.kecamatan || (desaSemua.data ?? []).find((d) => d.id === form.desaId)?.kecamatan || ''
   const [srCari, setSrCari] = useState('')
   const [galat, setGalat] = useState<string | null>(null)
   const sr = useQuery({ queryKey: ['sr-pilihan', desaId, srCari], queryFn: () => daftarSr({ desaId, q: srCari.trim() }) })
@@ -345,6 +354,55 @@ function FormPelanggan({
           <Input id="pl-alamat" value={form.alamat} onChange={(e) => setForm({ ...form, alamat: e.target.value })} />
         </div>
         <div className="flex flex-col gap-1">
+          <Label htmlFor="pl-kecamatan">Kecamatan</Label>
+          <select
+            id="pl-kecamatan"
+            className={KELAS_SELECT}
+            value={kecamatanAwal}
+            onChange={(e) => {
+              desaManual.current = true
+              setForm({ ...form, kecamatan: e.target.value, desaId: null })
+            }}
+          >
+            <option value="">Pilih kecamatan…</option>
+            {daftarKecamatan(desaSemua.data ?? []).map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="pl-desa">Desa</Label>
+          <select
+            id="pl-desa"
+            className={KELAS_SELECT}
+            value={form.desaId ?? ''}
+            disabled={!kecamatanAwal}
+            title={!kecamatanAwal ? 'Pilih kecamatan dahulu' : undefined}
+            onChange={(e) => {
+              desaManual.current = true
+              setForm({ ...form, kecamatan: kecamatanAwal, desaId: e.target.value ? Number(e.target.value) : null })
+            }}
+          >
+            <option value="">Pilih desa…</option>
+            {desaDiKecamatan(desaSemua.data ?? [], kecamatanAwal).map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.nama}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="pl-dusun">Dusun</Label>
+          <Input
+            id="pl-dusun"
+            value={form.dusun}
+            placeholder="Nama dusun (teks bebas)"
+            onChange={(e) => setForm({ ...form, dusun: e.target.value })}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
           <Label htmlFor="pl-meter">Nomor meter (opsional)</Label>
           <Input id="pl-meter" value={form.nomorMeter} onChange={(e) => setForm({ ...form, nomorMeter: e.target.value })} />
         </div>
@@ -385,7 +443,17 @@ function FormPelanggan({
             aria-label="Titik SR"
             className={KELAS_SELECT}
             value={form.srId ?? ''}
-            onChange={(e) => setForm({ ...form, srId: e.target.value ? Number(e.target.value) : null })}
+            onChange={(e) => {
+              const srId = e.target.value ? Number(e.target.value) : null
+              const terpilih = (sr.data ?? []).find((x) => x.id === srId)
+              // Isian awal desa dari jaringan titik SR, hanya bila belum diubah manual.
+              if (!desaManual.current && terpilih?.desa_id != null) {
+                const d = (desaSemua.data ?? []).find((x) => x.id === terpilih.desa_id)
+                setForm({ ...form, srId, desaId: terpilih.desa_id, kecamatan: d?.kecamatan ?? form.kecamatan })
+              } else {
+                setForm({ ...form, srId })
+              }
+            }}
           >
             <option value="">Pilih titik SR…</option>
             {(sr.data ?? []).map((s) => (

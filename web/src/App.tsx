@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AsetFormPanel, AsetModeBar } from './AsetEditor'
 import { canSeeCustomerData, fetchFeatures, fetchMe, fetchNetworks } from './api'
@@ -18,7 +18,9 @@ import { menuUntukUser } from './shell/menu'
 import { Tautan } from './shell/navigasi'
 import { Gauge, Home, LayoutDashboard, LocateFixed, Map as MapIcon, Settings, Upload, Users, Wrench } from 'lucide-react'
 import { bboxTerlaluLebar as bboxMelewatiBatas } from './petaDasar'
-import { PemilihPetaDasar, usePilihanPetaDasar } from './PetaDasar'
+import { InfoCitraEsri, PemilihPetaDasar, usePilihanPetaDasar } from './PetaDasar'
+import { LAPISAN_DATA_AWAL, LapisanData, type LapisanDataAktif } from './LapisanData'
+import { fetchArtesis } from './artesis'
 import type { Bbox, FeatureType } from './types'
 
 /** Ikon navigasi kiri peta per item menu; label teks tetap tampil di sampingnya. */
@@ -49,10 +51,24 @@ export function App() {
   const editor = useMapStore((s) => s.editor)
   const cekTitikAktif = useMapStore((s) => s.cekTitikAktif)
   const [pilihanPetaDasar, pilihPetaDasar] = usePilihanPetaDasar()
+  const [lapisanData, setLapisanData] = useState<LapisanDataAktif>(LAPISAN_DATA_AWAL)
 
   const networks = useQuery({ queryKey: ['networks'], queryFn: fetchNetworks })
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
   const desaGeo = useQuery({ queryKey: ['desa-geo'], queryFn: fetchDesaGeo, staleTime: 5 * 60_000 })
+  // GeoJSON ARTESIS hanya dimuat saat layernya dinyalakan.
+  const catGeo = useQuery({
+    queryKey: ['artesis-cat'],
+    queryFn: ({ signal }) => fetchArtesis('cat', signal),
+    enabled: lapisanData.cat,
+    staleTime: Infinity,
+  })
+  const konservasiGeo = useQuery({
+    queryKey: ['artesis-konservasi'],
+    queryFn: ({ signal }) => fetchArtesis('konservasi', signal),
+    enabled: lapisanData.konservasi,
+    staleTime: Infinity,
+  })
   const user = me.data ?? null
   const customerAllowed = canSeeCustomerData(user)
 
@@ -115,18 +131,22 @@ export function App() {
           showCakupan={cakupanOpen}
           focusDesaId={units.find((n) => n.id === networkId)?.desa_id ?? desaFokusId}
           pilihanPetaDasar={pilihanPetaDasar}
+          lapisanData={lapisanData}
+          catGeo={catGeo.data}
+          konservasiGeo={konservasiGeo.data}
           onBboxChange={handleBbox}
         />
 
         <div className="float-top">
           <div className="brand">
+            <img className="brand-logo" src="/favicon.svg" alt="" aria-hidden="true" />
             <strong>arsgis</strong>
             {units.length > 0 ? (
               <div className="unit-combo">
                 <Combobox
                   id="peta-unit"
                   label="Pilih unit SPAM"
-                  placeholder="Semua unit SPAM — ketik untuk mencari unit…"
+                  placeholder="Semua unit SPAM"
                   kosongLabel="Semua unit SPAM"
                   emptyText="Tidak ada unit yang cocok."
                   limit={12}
@@ -173,7 +193,12 @@ export function App() {
         )}
 
         <div className="peta-kontrol" role="group" aria-label="Kontrol peta">
+          <LapisanData
+            aktif={lapisanData}
+            onUbah={(id) => setLapisanData((sebelum) => ({ ...sebelum, [id]: !sebelum[id] }))}
+          />
           <PemilihPetaDasar pilihan={pilihanPetaDasar} onPilih={pilihPetaDasar} />
+          <InfoCitraEsri aktif={pilihanPetaDasar === 'satelit-esri'} bbox={bbox} />
           <button type="button" title="Ke lokasi saya" aria-label="Ke lokasi saya" onClick={() => mintaPeta('lokasi')}>
             <LocateFixed size={18} aria-hidden="true" />
           </button>
@@ -190,6 +215,9 @@ export function App() {
           {networks.isError && <div className="banner">Gagal menghubungi server data.</div>}
           {features.isError && <div className="banner">{(features.error as Error).message}</div>}
           {features.isFetching && <div className="status">Memuat fitur…</div>}
+          {(catGeo.isError || konservasiGeo.isError) && (
+            <div className="banner">Layer air tanah ARTESIS gagal dimuat.</div>
+          )}
         </div>
 
         <ToolPanel />

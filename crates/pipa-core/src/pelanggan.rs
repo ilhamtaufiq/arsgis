@@ -81,6 +81,12 @@ pub struct PelangganMasukan {
     #[serde(default)]
     pub status: Option<String>,
     pub sr_feature_id: i64,
+    /// Desa pelanggan (ref_desa), dipilih berjenjang kecamatan lalu desa di form.
+    #[serde(default)]
+    pub desa_id: Option<i64>,
+    /// Nama dusun teks bebas, sesudah pilihan desa.
+    #[serde(default)]
+    pub dusun: Option<String>,
 }
 
 /// Isian pelanggan yang sudah lolos validasi bentuk. Keberadaan SR diperiksa di database.
@@ -92,6 +98,8 @@ pub struct PelangganIsian {
     pub golongan_tarif: GolonganTarif,
     pub status: StatusPelanggan,
     pub sr_feature_id: i64,
+    pub desa_id: Option<i64>,
+    pub dusun: Option<String>,
 }
 
 fn teks_opsional(v: &Option<String>, maks: usize, label: &str) -> Result<Option<String>, String> {
@@ -143,6 +151,10 @@ pub fn validasi_pelanggan(m: &PelangganMasukan) -> Result<PelangganIsian, String
     if m.sr_feature_id <= 0 {
         return Err("titik SR wajib dipilih".into());
     }
+    if m.desa_id.is_some_and(|d| d <= 0) {
+        return Err("desa pelanggan tidak valid".into());
+    }
+    let dusun = teks_opsional(&m.dusun, 100, "dusun")?;
     Ok(PelangganIsian {
         nama: nama.to_string(),
         alamat,
@@ -150,6 +162,8 @@ pub fn validasi_pelanggan(m: &PelangganMasukan) -> Result<PelangganIsian, String
         golongan_tarif,
         status,
         sr_feature_id: m.sr_feature_id,
+        desa_id: m.desa_id,
+        dusun,
     })
 }
 
@@ -165,6 +179,8 @@ mod tests {
             golongan_tarif: "rumah_tangga".into(),
             status: None,
             sr_feature_id: 17,
+            desa_id: None,
+            dusun: None,
         }
     }
 
@@ -175,6 +191,21 @@ mod tests {
         assert_eq!(p.alamat.as_deref(), Some("Jl. Melati 3"));
         assert_eq!(p.golongan_tarif, GolonganTarif::RumahTangga);
         assert_eq!(p.status, StatusPelanggan::Aktif);
+    }
+
+    #[test]
+    fn desa_dan_dusun_opsional_dan_dirapikan() {
+        let mut m = masukan();
+        m.desa_id = Some(12);
+        m.dusun = Some("  Krajan ".into());
+        let p = validasi_pelanggan(&m).unwrap();
+        assert_eq!(p.desa_id, Some(12));
+        assert_eq!(p.dusun.as_deref(), Some("Krajan"));
+        m.desa_id = Some(0);
+        assert!(validasi_pelanggan(&m).is_err());
+        m.desa_id = None;
+        m.dusun = Some("   ".into());
+        assert_eq!(validasi_pelanggan(&m).unwrap().dusun, None);
     }
 
     #[test]

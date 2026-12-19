@@ -12,7 +12,7 @@ import {
   type BiasLokasi,
   type HasilLokasi,
 } from './cariLokasi'
-import { SUMBER_ELEVASI, ambilElevasi } from './elevasi'
+import { ambilElevasiSumber, labelSumberElevasi } from './elevasi'
 import './cari-lokasi.css'
 
 export type StatusCariAlamat = 'diam' | 'memuat' | 'selesai' | 'galat'
@@ -124,12 +124,12 @@ export function pasangPinLokasi(map: L.Map, lokasi: HasilLokasi, onHapus: () => 
   const elevasi = document.createElement('span')
   elevasi.className = 'cari-lokasi-popup-koordinat'
   elevasi.textContent = 'Elevasi tanah: mendeteksi…'
-  void ambilElevasi([{ lat: lokasi.lat, lng: lokasi.lng }])
-    .then(([v]) => {
+  void ambilElevasiSumber([{ lat: lokasi.lat, lng: lokasi.lng }])
+    .then(([hasil]) => {
       elevasi.textContent =
-        v === null
+        hasil.nilai === null
           ? ''
-          : `Elevasi tanah ±${v.toFixed(1).replace('.', ',')} m (${SUMBER_ELEVASI})`
+          : `Elevasi tanah ±${hasil.nilai.toFixed(1).replace('.', ',')} m (${labelSumberElevasi(hasil.sumber)})`
     })
     .catch(() => {
       elevasi.textContent = ''
