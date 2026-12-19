@@ -23,6 +23,8 @@ import {
   type PropertiKonservasi,
 } from './artesis'
 import type { LapisanDataAktif } from './LapisanData'
+import { kampungDiBbox, type DesaToponimi } from './toponimi'
+import './toponimi.css'
 
 /** Tampilan awal peta; juga tujuan reset saat pilihan unit dikosongkan. Sama dengan /simulasi. */
 const AWAL = { center: PUSAT_AWAL_PETA, zoom: ZOOM_AWAL_PETA }
@@ -42,6 +44,8 @@ type Props = {
   catGeo?: FeatureCollection
   /** GeoJSON Zona Konservasi ARTESIS; undefined selama belum dimuat. */
   konservasiGeo?: FeatureCollection
+  /** Toponimi kampung RBI untuk label zoom dekat; undefined selama belum dimuat. */
+  toponimi?: DesaToponimi[]
   onBboxChange: (bbox: Bbox) => void
 }
 
@@ -69,7 +73,7 @@ function desaStyle(feature?: GeoJSON.Feature): L.PathOptions {
   return gayaPoligonDesa(p?.cakupan_persen ?? null)
 }
 
-export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaDasar, lapisanData, catGeo, konservasiGeo, onBboxChange }: Props) {
+export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaDasar, lapisanData, catGeo, konservasiGeo, toponimi, onBboxChange }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const layerRef = useRef<L.GeoJSON | null>(null)
@@ -86,6 +90,9 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
   const hillshadeRef = useRef<L.TileLayer | null>(null)
   const catRef = useRef<L.GeoJSON | null>(null)
   const konservasiRef = useRef<L.GeoJSON | null>(null)
+  const labelKampungRef = useRef<L.LayerGroup | null>(null)
+  const toponimiRef = useRef<DesaToponimi[] | undefined>(toponimi)
+  toponimiRef.current = toponimi
   const focus = useMapStore((s) => s.focus)
   const onBboxChangeRef = useRef(onBboxChange)
   onBboxChangeRef.current = onBboxChange
@@ -222,6 +229,35 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
 
     const titik = L.layerGroup().addTo(map)
     const simulasiLayer = L.layerGroup().addTo(map)
+    // Label nama kampung toponimi RBI, hanya zoom dekat dan di area tampil.
+    const labelKampung = L.layerGroup().addTo(map)
+    const gambarLabelKampung = () => {
+      labelKampung.clearLayers()
+      const dataset = toponimiRef.current
+      if (!dataset) return
+      const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+      for (const k of kampungDiBbox(dataset, toBbox(map), map.getZoom())) {
+        L.marker([k.lat, k.lon], {
+          interactive: false,
+          keyboard: false,
+          icon: L.divIcon({
+            className: 'label-kampung',
+            html: `<span title="${esc(k.nama)}, Desa ${esc(k.desa)}, Kec. ${esc(k.kecamatan)}">${esc(k.nama)}</span>`,
+            iconSize: [0, 0],
+          }),
+        }).addTo(labelKampung)
+      }
+      if (map.getZoom() >= 14) {
+        map.attributionControl.addAttribution(
+          'Nama kampung: toponimi RBI 25K BIG, cadangan Lapak GIS, edisi 2022',
+        )
+      } else {
+        map.attributionControl.removeAttribution(
+          'Nama kampung: toponimi RBI 25K BIG, cadangan Lapak GIS, edisi 2022',
+        )
+      }
+    }
+    map.on('moveend zoomend', gambarLabelKampung)
 
     map.on('click', (e) => {
       if (klikCekTitik(e)) return
@@ -243,6 +279,8 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
     hillshadeRef.current = hillshade
     catRef.current = catLayer
     konservasiRef.current = konservasiLayer
+    labelKampungRef.current = labelKampung
+    gambarLabelKampung()
     return () => {
       detachEditing()
       detachDrawing()
@@ -256,6 +294,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
       hillshadeRef.current = null
       catRef.current = null
       konservasiRef.current = null
+      labelKampungRef.current = null
       petaDasarRef.current = null
       petaDasarTerpasangRef.current = null
     }
@@ -312,6 +351,11 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
     layerRef.current?.bringToFront()
     hitRef.current?.bringToFront()
   }, [lapisanData])
+
+  // Dataset toponimi tiba sesudah peta jadi: gambar ulang label kampung.
+  useEffect(() => {
+    mapRef.current?.fire('moveend')
+  }, [toponimi])
 
   useEffect(() => {
     const layer = catRef.current

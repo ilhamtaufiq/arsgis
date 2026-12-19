@@ -27,6 +27,7 @@ import {
 import { formatPersen } from '../format'
 import { Combobox } from '../components/Combobox'
 import { daftarKecamatan, desaDiKecamatan, fieldBerubah, kePayload, LABEL_FIELD, validasiFormPelanggan, type FormPelanggan } from './pelangganLogika'
+import { ATRIBUSI_TOPONIMI, kampungDiDesa, muatToponimi } from '../toponimi'
 
 const nf = new Intl.NumberFormat('id-ID')
 
@@ -311,6 +312,17 @@ function FormPelanggan({
   const desaManual = useRef(awal?.desa_id != null)
   const desaSemua = useQuery({ queryKey: ['pelanggan-desa'], queryFn: daftarDesa })
   const kecamatanAwal = form.kecamatan || (desaSemua.data ?? []).find((d) => d.id === form.desaId)?.kecamatan || ''
+  const desaTerpilih = (desaSemua.data ?? []).find((d) => d.id === form.desaId)
+  // Pilihan dusun dari toponimi kampung RBI desa terpilih; tetap teks bebas.
+  const toponimi = useQuery({
+    queryKey: ['toponimi-kampung'],
+    queryFn: muatToponimi,
+    enabled: desaTerpilih !== undefined,
+    staleTime: Infinity,
+  })
+  const pilihanKampung = desaTerpilih
+    ? kampungDiDesa(toponimi.data ?? [], desaTerpilih.nama, desaTerpilih.kecamatan)
+    : []
   const [srCari, setSrCari] = useState('')
   const [galat, setGalat] = useState<string | null>(null)
   const sr = useQuery({ queryKey: ['sr-pilihan', desaId, srCari], queryFn: () => daftarSr({ desaId, q: srCari.trim() }) })
@@ -398,9 +410,32 @@ function FormPelanggan({
           <Input
             id="pl-dusun"
             value={form.dusun}
-            placeholder="Nama dusun (teks bebas)"
+            list="pl-dusun-pilihan"
+            placeholder={
+              desaTerpilih
+                ? 'Pilih kampung RBI atau ketik manual'
+                : 'Pilih desa dahulu, atau ketik manual'
+            }
             onChange={(e) => setForm({ ...form, dusun: e.target.value })}
           />
+          <datalist id="pl-dusun-pilihan">
+            {pilihanKampung.map((k) => (
+              <option key={`${k.nama}-${k.lon}-${k.lat}`} value={k.nama} />
+            ))}
+          </datalist>
+          {desaTerpilih &&
+            (toponimi.isPending ? (
+              <p className="text-xs text-muted-foreground">Memuat nama kampung…</p>
+            ) : pilihanKampung.length > 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {pilihanKampung.length} nama kampung RBI di desa ini; boleh ketik manual bila
+                tidak ada di daftar. {ATRIBUSI_TOPONIMI}
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Belum ada nama kampung RBI untuk desa ini; isi dusun manual.
+              </p>
+            ))}
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="pl-meter">Nomor meter (opsional)</Label>

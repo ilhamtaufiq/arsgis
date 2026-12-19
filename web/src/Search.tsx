@@ -6,11 +6,14 @@ import { SUMBER_ALAMAT, hasilDariKoordinat, parseKoordinat, type HasilLokasi } f
 import { useCariAlamat } from './CariLokasi'
 import type { DesaProps } from './cakupanApi'
 import type { Network, PipeFeature } from './types'
+import { ATRIBUSI_TOPONIMI, cariKampung, type DesaToponimi, type KampungToponimi } from './toponimi'
 
 type Props = {
   features: PipeFeature[]
   units: Network[]
   desa: DesaProps[]
+  /** Toponimi kampung RBI untuk pencarian kampung/dusun. */
+  toponimi?: DesaToponimi[]
 }
 
 type Hasil =
@@ -18,13 +21,14 @@ type Hasil =
   | { grup: 'Unit SPAM'; kunci: string; label: string; sub: string; unit: Network }
   | { grup: 'Desa'; kunci: string; label: string; sub: string; desa: DesaProps }
   | { grup: 'Fitur'; kunci: string; label: string; sub: string; fitur: PipeFeature }
+  | { grup: 'Kampung'; kunci: string; label: string; sub: string; kampung: KampungToponimi }
 
 /**
  * Pencarian federasi di peta: lokasi (alamat OpenStreetMap dan koordinat),
  * unit SPAM, desa, dan fitur di area tampil, hasil berkelompok.
  * Pelanggan belum ikut karena belum ada endpoint pencarian pelanggan untuk peta.
  */
-export function SearchBox({ features, units, desa }: Props) {
+export function SearchBox({ features, units, desa, toponimi }: Props) {
   const [query, setQuery] = useState('')
   const [focused, setFocused] = useState(false)
   const [cursor, setCursor] = useState(0)
@@ -68,6 +72,15 @@ export function SearchBox({ features, units, desa }: Props) {
               desa: d,
             }),
           ),
+        ...cariKampung(toponimi ?? [], term).map(
+          (k): Hasil => ({
+            grup: 'Kampung',
+            kunci: `kampung-${k.nama}-${k.lon}-${k.lat}`,
+            label: k.nama,
+            sub: `Kampung · Desa ${k.desa}, Kec. ${k.kecamatan}`,
+            kampung: k,
+          }),
+        ),
         ...features
           .filter((f) => cocok(f.properties.nama ?? ''))
           .slice(0, 8)
@@ -91,6 +104,15 @@ export function SearchBox({ features, units, desa }: Props) {
       setLokasiPin(h.lokasi)
     } else if (h.grup === 'Unit SPAM') {
       setNetwork(h.unit.id)
+    } else if (h.grup === 'Kampung') {
+      setLokasiPin({
+        kunci: h.kunci,
+        label: h.kampung.nama,
+        sub: `Kampung · Desa ${h.kampung.desa}, Kec. ${h.kampung.kecamatan}`,
+        lat: h.kampung.lat,
+        lng: h.kampung.lon,
+        sumber: 'kampung',
+      })
     } else if (h.grup === 'Desa') {
       setDesaFokus(h.desa.id)
       selectDesa(h.desa)
@@ -123,9 +145,9 @@ export function SearchBox({ features, units, desa }: Props) {
       <div className="island-bar" onClick={(e) => e.currentTarget.querySelector('input')?.focus()}>
         <SearchIcon className="island-icon" size={18} aria-hidden="true" />
         <input
-          aria-label="Cari unit, desa, fitur, alamat, atau koordinat"
+          aria-label="Cari unit, desa, kampung, fitur, alamat, atau koordinat"
           aria-expanded={showResults && hasil.length > 0}
-          placeholder="Cari unit, desa, fitur…"
+          placeholder="Cari unit, desa, kampung, fitur…"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value)
@@ -198,7 +220,11 @@ export function SearchBox({ features, units, desa }: Props) {
               Tidak ada yang cocok. Fitur hanya dicari di area peta saat ini; alamat bergantung data OpenStreetMap.
             </li>
           )}
-          {term !== '' && <li className="cari-lokasi-sumber">Alamat: Photon/Nominatim · {SUMBER_ALAMAT}</li>}
+          {term !== '' && (
+            <li className="cari-lokasi-sumber">
+              Alamat: Photon/Nominatim · {SUMBER_ALAMAT} Kampung: {ATRIBUSI_TOPONIMI}
+            </li>
+          )}
         </ul>
       )}
     </div>

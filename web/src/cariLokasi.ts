@@ -17,7 +17,7 @@ export type HasilLokasi = {
   sub: string
   lat: number
   lng: number
-  sumber: 'koordinat' | 'alamat'
+  sumber: 'koordinat' | 'alamat' | 'kampung'
   /** Layanan geocoding yang menghasilkan baris ini, untuk label sumber. */
   layanan?: 'photon' | 'nominatim'
   /** Kotak pembatas hasil [barat, selatan, timur, utara] bila layanan memberikannya. */
