@@ -142,7 +142,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
 
     // Hillshade DEMNAS dari backend; tile di luar cakupan transparan.
     // Berada di pane tile di atas peta dasar, di bawah lapisan data.
-    const hillshade = L.tileLayer('/api/v1/demnas/hillshade/{z}/{x}/{y}.png', {
+    const hillshade = L.tileLayer('/api/v1/demnas/hillshade/{z}/{x}/{y}', {
       attribution: 'Hillshade DEMNAS &copy; Ina-Geoportal, Badan Informasi Geospasial (BIG)',
       opacity: 0.55,
       minNativeZoom: 8,
