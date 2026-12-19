@@ -224,4 +224,4 @@ Volume yang perlu dijaga dan di-backup: `arsgis-db` (basis data, jadwalkan `pg_d
 
 ## Lisensi
 
-[MIT](LICENSE) — Copyright (c) 2025 ARUMANIS. Dependensi dan data pihak ketiga tetap tunduk pada lisensi masing-masing.
+[MIT](LICENSE) — Copyright (c) 2025 arumanis. Dependensi dan data pihak ketiga tetap tunduk pada lisensi masing-masing.
