@@ -21,6 +21,7 @@ import { bboxTerlaluLebar as bboxMelewatiBatas } from './petaDasar'
 import { InfoCitraEsri, PemilihPetaDasar, usePilihanPetaDasar } from './PetaDasar'
 import { LAPISAN_DATA_AWAL, LapisanData, type LapisanDataAktif } from './LapisanData'
 import { fetchArtesis } from './artesis'
+import { muatToponimi } from './toponimi'
 import type { Bbox, FeatureType } from './types'
 
 /** Ikon navigasi kiri peta per item menu; label teks tetap tampil di sampingnya. */
@@ -67,6 +68,12 @@ export function App() {
     queryKey: ['artesis-konservasi'],
     queryFn: ({ signal }) => fetchArtesis('konservasi', signal),
     enabled: lapisanData.konservasi,
+    staleTime: Infinity,
+  })
+  // Toponimi kampung RBI untuk label peta dan pencarian kampung.
+  const toponimi = useQuery({
+    queryKey: ['toponimi-kampung'],
+    queryFn: muatToponimi,
     staleTime: Infinity,
   })
   const user = me.data ?? null
@@ -134,6 +141,7 @@ export function App() {
           lapisanData={lapisanData}
           catGeo={catGeo.data}
           konservasiGeo={konservasiGeo.data}
+          toponimi={toponimi.data}
           onBboxChange={handleBbox}
         />
 
@@ -166,7 +174,7 @@ export function App() {
               <span>{networks.isPending ? 'memuat unit…' : 'belum ada unit SPAM'}</span>
             )}
           </div>
-          <SearchBox features={visible} units={units} desa={(desaGeo.data?.features ?? []).map((f) => f.properties)} />
+          <SearchBox features={visible} units={units} desa={(desaGeo.data?.features ?? []).map((f) => f.properties)} toponimi={toponimi.data} />
           <LayerChips />
         </div>
 
