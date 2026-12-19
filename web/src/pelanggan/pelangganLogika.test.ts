@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fieldBerubah, kePayload, validasiFormPelanggan, type FormPelanggan } from './pelangganLogika'
+import { daftarKecamatan, desaDiKecamatan, fieldBerubah, kePayload, validasiFormPelanggan, type FormPelanggan } from './pelangganLogika'
 
 const dasar: FormPelanggan = {
   nama: 'Siti Aminah',
@@ -8,6 +8,9 @@ const dasar: FormPelanggan = {
   golongan: 'rumah_tangga',
   status: 'aktif',
   srId: 17,
+  kecamatan: 'Cianjur',
+  desaId: 12,
+  dusun: 'Krajan',
 }
 
 describe('validasiFormPelanggan', () => {
@@ -40,6 +43,8 @@ describe('kePayload', () => {
       golongan_tarif: 'rumah_tangga',
       status: 'aktif',
       sr_feature_id: 17,
+      desa_id: 12,
+      dusun: 'Krajan',
     })
   })
 })
@@ -60,5 +65,22 @@ describe('fieldBerubah', () => {
     expect(
       fieldBerubah({ aksi: 'tambah', diubah_oleh: 'op1', diubah_pada: 'x', sebelum: null, sesudah: { nama: 'A' } }),
     ).toEqual([])
+  })
+})
+
+describe('pilihan kecamatan dan desa berjenjang', () => {
+  const desa = [
+    { id: 1, nama: 'Pamoyanan', kecamatan: 'Cianjur' },
+    { id: 2, nama: 'Sukamaju', kecamatan: 'Cianjur' },
+    { id: 3, nama: 'Cipanas', kecamatan: 'Cipanas' },
+  ]
+  it('kecamatan unik terurut dan desa tersaring per kecamatan', () => {
+    expect(daftarKecamatan(desa)).toEqual(['Cianjur', 'Cipanas'])
+    expect(desaDiKecamatan(desa, 'Cianjur').map((d) => d.id)).toEqual([1, 2])
+    expect(desaDiKecamatan(desa, '')).toEqual([])
+  })
+  it('payload membawa desa dan dusun; dusun kosong menjadi null', () => {
+    expect(kePayload(dasar)).toMatchObject({ desa_id: 12, dusun: 'Krajan' })
+    expect(kePayload({ ...dasar, desaId: null, dusun: '  ' })).toMatchObject({ desa_id: null, dusun: null })
   })
 })

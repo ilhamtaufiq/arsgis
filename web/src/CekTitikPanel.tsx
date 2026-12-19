@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { MapPin } from 'lucide-react'
 import { fetchCekTitik, formatKoordinat, labelStatusCek, type AsetTerdekat } from './cekTitik'
-import { SUMBER_ELEVASI, ambilElevasi } from './elevasi'
+import { ambilElevasiSumber, labelSumberElevasi } from './elevasi'
 import { FEATURE_META } from './featureIcons'
 import { formatJarak } from './format'
 import { useMapStore } from './store'
@@ -34,7 +34,7 @@ export function CekTitikPanel() {
   // Elevasi tanah titik dari DEM; gagal tidak menghalangi hasil cek titik.
   const elevasi = useQuery({
     queryKey: ['elevasi-dem', titik?.lat, titik?.lng],
-    queryFn: ({ signal }) => ambilElevasi([{ lat: titik!.lat, lng: titik!.lng }], { signal }),
+    queryFn: ({ signal }) => ambilElevasiSumber([{ lat: titik!.lat, lng: titik!.lng }], { signal }),
     enabled: aktif && titik !== null,
     staleTime: Infinity,
   })
@@ -111,8 +111,8 @@ export function CekTitikPanel() {
             <div>
               <dt>Elevasi tanah</dt>
               <dd>
-                {elevasi.data?.[0] !== null && elevasi.data?.[0] !== undefined
-                  ? `${elevasi.data[0].toFixed(1).replace('.', ',')} m (${SUMBER_ELEVASI})`
+                {elevasi.data?.[0]?.nilai !== null && elevasi.data?.[0]?.nilai !== undefined
+                  ? `${elevasi.data[0].nilai.toFixed(1).replace('.', ',')} m (${labelSumberElevasi(elevasi.data[0].sumber)})`
                   : elevasi.isPending
                     ? 'Mendeteksi…'
                     : 'Tidak terdeteksi'}

@@ -15,6 +15,7 @@ WebGIS perpipaan SPAM (Sistem Penyediaan Air Minum) Kabupaten Cianjur: peta jari
 - **O&M** (`/om`): laporan gangguan beserta foto, catatan perbaikan, jadwal perawatan dan daftar jatuh tempo, dan prioritas rehabilitasi aset.
 - **Admin** (`/admin`): pengelolaan pengguna dan peran, jaringan, daftar impor, dan sinkronisasi Arumanis (jalankan sekarang dan riwayatnya).
 - **Sinkronisasi baca-saja dari APIAMIS**: desa dan capaian SPM, unit SPAM dan pengelolanya (Pokmas), dan daftar pekerjaan. Berjalan berkala, dapat dijalankan manual dari halaman Admin atau CLI. arsgis tidak menulis balik ke APIAMIS.
+- **Elevasi DEMNAS dan layer air tanah**: deteksi elevasi memakai DEMNAS Badan Informasi Geospasial (Ina-Geoportal, ±8,3 m) dari tile GeoTIFF di server, dengan cadangan DEM Copernicus 90 m (Open-Meteo) di luar cakupannya; nilai manual tidak ditimpa deteksi otomatis. Di peta ada layer hillshade DEMNAS serta Cekungan Air Tanah dan Zona Konservasi dari ARTESIS (Badan Geologi, Kementerian ESDM), lengkap dengan legenda dan atribusi. Peta dasar: Peta (PMTiles OSM) dan Satelit Esri.
 - **Autentikasi sendiri**: username dan password dengan cookie sesi `HttpOnly`, lima peran (`viewer`, `kepala_desa`, `bendahara`, `editor`, `admin`). Tidak ada registrasi publik dan tidak memakai SSO Arumanis.
 
 ## Arsitektur
@@ -26,7 +27,7 @@ flowchart LR
     Browser -->|"HTTPS"| API["pipa-api (Axum)<br/>API + SPA + /basemap"]
     API --> DB[("PostgreSQL + PostGIS<br/>aset, pelanggan, O&M, ref_*")]
     API -->|"sinkron baca-saja<br/>(kunci API)"| APIAMIS["apiamis.cianjur.space"]
-    API --- Vol["Volume: basemap PMTiles, foto gangguan"]
+    API --- Vol["Volume: basemap PMTiles, foto gangguan, tile DEMNAS"]
 ```
 
 Catatan batas data:
@@ -118,6 +119,8 @@ Nama saja; nilai contoh ada di `.env.example`. Jangan commit `.env`.
 | `WEB_DIST` | tidak | Bawaan `web/dist` |
 | `BASEMAP_DIR` | tidak | Bawaan `data` |
 | `FOTO_DIR` | tidak | Bawaan `data/foto`; di Docker harus volume agar foto tidak hilang saat redeploy |
+| `ARSGIS_DEMNAS_DIR` | tidak | Folder tile GeoTIFF DEMNAS; bawaan `/data/demnas`. Kosong berarti elevasi memakai cadangan Copernicus |
+| `DEMNAS_HOST_DIR` | Compose | Folder tile DEMNAS di host yang dipasang baca-saja ke `/data/demnas`; bawaan `./data/demnas` |
 | `COOKIE_SECURE` | tidak | `true` di produksi (HTTPS) |
 | `ARUMANIS_API_URL` | tidak | Bawaan `https://apiamis.cianjur.space/api` |
 | `ARUMANIS_API_KEY` | tidak | Kunci API layanan dari APIAMIS untuk unit SPAM, Pokmas, dan pekerjaan; menang atas `ARUMANIS_TOKEN` |
@@ -157,6 +160,7 @@ Semua di bawah `/api/v1`, kecuali `/healthz` dan `/basemap/*`. Ringkas per kelom
 | --- | --- |
 | Sistem | `GET /healthz` (termasuk ping basis data), `GET /basemap/*` (PMTiles, range request) |
 | Autentikasi | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` |
+| Elevasi dan air tanah | `GET /demnas/status`, `POST /elevasi` (batch titik, DEMNAS), `GET /demnas/hillshade/{z}/{x}/{y}.png`, GeoJSON statis `/data/artesis-cat.geojson` dan `/data/artesis-konservasi.geojson` |
 | Peta dan aset | `GET /catalog`, `GET /networks`, `GET /features/geojson?bbox=w,s,e,n&types=...`, `GET /networks/{id}/geojson`, `POST /features`, `PATCH` dan `DELETE /features/{id}`, `GET /features/{id}/riwayat`, `GET /features/terhapus`, `POST /features/{id}/pulihkan`, `GET /cek-titik` |
 | Desa dan cakupan | `GET /desa`, `GET /desa/geojson`, `GET /desa/{id}`, `GET`/`PUT`/`DELETE /desa/{id}/pokmas`, `GET /desa/{id}/cakupan`, `GET`/`POST /desa/{id}/dusun`, `PUT /dusun/{id}` |
 | Impor | `POST /imports?network_id=N`, `GET /imports/{id}`, `POST /imports/{id}/commit`, `POST /imports/{id}/batal`, `GET /pekerjaan` |
@@ -202,8 +206,10 @@ Praktik yang dipakai: resource Docker Compose di Coolify dari repo ini, branch `
    ```
 
 5. Salin berkas basemap ke volume `arsgis-basemap` dengan nama persis `basemap-cianjur.pmtiles`, misalnya `docker cp data/basemap-cianjur.pmtiles <nama-kontainer-app>:/data/basemap/`.
+6. DEMNAS: unduh 13 tile GeoTIFF Kabupaten Cianjur dari Ina-Geoportal (menu Data Demnas), simpan di host di luar direktori aplikasi, lalu isi `DEMNAS_HOST_DIR` di Coolify dengan folder itu (produksi: `/srv/arsgis/demnas-cianjur/demnas-cianjur`). Compose memasangnya baca-saja ke `/data/demnas`. Verifikasi dari terminal kontainer `app`: `/app/pipa-api demnas-cek /data/demnas -6.82 107.14` harus membaca 13 tile dan menampilkan elevasi Kota Cianjur sekitar 455 m. Tanpa mount ini aplikasi tetap jalan; elevasi memakai cadangan Copernicus dan hillshade kosong. Atribusi Ina-Geoportal/BIG tampil di aplikasi di tempat data DEMNAS dipakai.
+7. Layer air tanah ARTESIS adalah GeoJSON statis hasil `scripts/konversi-artesis.py` dari zip SHP unduhan ARTESIS (Badan Geologi, Kementerian ESDM); perbarui dengan menjalankan ulang skrip itu lalu commit hasilnya. Zona konservasi sebagian besar Cianjur kosong data pada tema tersebut.
 
-Alternatif tanpa Compose: buat resource dari `Dockerfile`, jalankan PostgreSQL sebagai image `postgis/postgis:16-3.4` (image PostgreSQL biasa tidak punya ekstensi PostGIS dan migrasi awal akan gagal), arahkan `DATABASE_URL` ke host internalnya, dan pasang volume ke `/data/basemap` serta `/data/foto`.
+Alternatif tanpa Compose: buat resource dari `Dockerfile`, jalankan PostgreSQL sebagai image `postgis/postgis:16-3.4` (image PostgreSQL biasa tidak punya ekstensi PostGIS dan migrasi awal akan gagal), arahkan `DATABASE_URL` ke host internalnya, dan pasang volume ke `/data/basemap`, `/data/foto`, serta folder tile DEMNAS baca-saja ke `/data/demnas`.
 
 Volume yang perlu dijaga dan di-backup: `arsgis-db` (basis data, jadwalkan `pg_dump`), `arsgis-basemap`, dan `arsgis-foto`.
 

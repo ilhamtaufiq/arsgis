@@ -125,7 +125,7 @@ export function SearchBox({ features, units, desa }: Props) {
         <input
           aria-label="Cari unit, desa, fitur, alamat, atau koordinat"
           aria-expanded={showResults && hasil.length > 0}
-          placeholder="Cari unit, desa, fitur, alamat, koordinat"
+          placeholder="Cari unit, desa, fitur…"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value)
@@ -141,8 +141,8 @@ export function SearchBox({ features, units, desa }: Props) {
           </button>
         ) : (
           !focused && (
-            <span className="island-count" title="Fitur yang tampil di area peta saat ini">
-              {features.length} fitur di area ini
+            <span className="island-count" title="Fitur jaringan yang tampil di area peta saat ini">
+              {features.length} fitur terlihat
             </span>
           )
         )}

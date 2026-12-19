@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { Gauge, Map as MapIcon, LayoutDashboard, LogIn, ShieldCheck, Upload, Users, Wrench, type LucideIcon } from 'lucide-react'
-import { fetchMe } from '../api'
+import { fetchMe, ROLE_LABEL } from '../api'
 import { itemAktif, menuUntukUser, type IdMenu } from '../shell/menu'
 import { Tautan, usePathname } from '../shell/navigasi'
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -38,9 +39,12 @@ export function AppSidebar() {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border">
-        <div className="px-2 py-1.5">
-          <p className="text-base font-semibold tracking-tight">arsgis</p>
-          <p className="text-xs text-muted-foreground">WebGIS perpipaan <abbr title="Sistem Penyediaan Air Minum">SPAM</abbr></p>
+        <div className="flex items-center gap-2.5 px-2 py-1.5">
+          <img src="/favicon.svg" alt="" aria-hidden="true" className="size-9 shrink-0 rounded-[8px]" />
+          <div className="min-w-0 group-data-[collapsible=icon]:hidden">
+            <p className="text-base leading-tight font-semibold tracking-tight">arsgis</p>
+            <p className="truncate text-xs text-muted-foreground">WebGIS perpipaan <abbr title="Sistem Penyediaan Air Minum">SPAM</abbr></p>
+          </div>
         </div>
       </SidebarHeader>
       <SidebarContent>
@@ -59,7 +63,7 @@ export function AppSidebar() {
                   return (
                     <SidebarMenuItem key={item.id}>
                       <SidebarMenuButton
-                        className="min-h-11 rounded-[6px]"
+                        className="min-h-11 rounded-[6px] data-[active=true]:bg-sidebar-primary data-[active=true]:font-semibold data-[active=true]:text-sidebar-primary-foreground data-[active=true]:hover:bg-sidebar-primary data-[active=true]:hover:text-sidebar-primary-foreground"
                         asChild
                         isActive={aktif === item.id}
                         tooltip={item.keterangan ? `${item.judul} — ${item.keterangan}` : item.judul}
@@ -78,6 +82,22 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+      {me.data && (
+        <SidebarFooter className="border-t border-sidebar-border">
+          <div className="flex items-center gap-2.5 px-2 py-1">
+            <span
+              aria-hidden="true"
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-sidebar-accent text-sm font-semibold text-sidebar-accent-foreground"
+            >
+              {me.data.username.slice(0, 1).toUpperCase()}
+            </span>
+            <div className="min-w-0 group-data-[collapsible=icon]:hidden">
+              <p className="truncate text-sm font-medium">{me.data.username}</p>
+              <p className="truncate text-xs text-muted-foreground">{ROLE_LABEL[me.data.role]}</p>
+            </div>
+          </div>
+        </SidebarFooter>
+      )}
       <SidebarRail />
     </Sidebar>
   )

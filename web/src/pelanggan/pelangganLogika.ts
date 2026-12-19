@@ -11,6 +11,10 @@ export type FormPelanggan = {
   golongan: string
   status: StatusPelanggan
   srId: number | null
+  /** Kecamatan terpilih; desa disaring dari kecamatan ini. */
+  kecamatan: string
+  desaId: number | null
+  dusun: string
 }
 
 /** Pesan galat pertama, atau null bila isian boleh dikirim. Validasi final tetap di server. */
@@ -23,6 +27,7 @@ export function validasiFormPelanggan(f: FormPelanggan): string | null {
   if (meter.length > 32) return 'Nomor meter maksimal 32 karakter.'
   if (meter && !/^[A-Za-z0-9\-/.]+$/.test(meter)) return "Nomor meter hanya boleh huruf, angka, '-', '/', atau '.'."
   if (!GOLONGAN.some((g) => g.value === f.golongan)) return 'Pilih golongan tarif.'
+  if (f.dusun.trim().length > 100) return 'Dusun maksimal 100 karakter.'
   if (f.srId === null) return 'Pilih titik SR yang dilayani.'
   return null
 }
@@ -35,6 +40,8 @@ export function kePayload(f: FormPelanggan): PelangganInput {
     golongan_tarif: f.golongan,
     status: f.status,
     sr_feature_id: f.srId as number,
+    desa_id: f.desaId,
+    dusun: f.dusun.trim() || null,
   }
 }
 
@@ -52,4 +59,16 @@ export const LABEL_FIELD: Record<string, string> = {
   golongan_tarif: 'Golongan tarif',
   status: 'Status',
   sr_feature_id: 'Titik SR',
+  desa_id: 'Desa',
+  dusun: 'Dusun',
+}
+
+/** Daftar kecamatan unik terurut dari data desa. */
+export function daftarKecamatan(desa: { kecamatan: string }[]): string[] {
+  return [...new Set(desa.map((d) => d.kecamatan))].sort((a, b) => a.localeCompare(b, 'id'))
+}
+
+/** Desa dalam satu kecamatan; kecamatan kosong berarti belum dipilih. */
+export function desaDiKecamatan<T extends { kecamatan: string }>(desa: T[], kecamatan: string): T[] {
+  return kecamatan ? desa.filter((d) => d.kecamatan === kecamatan) : []
 }

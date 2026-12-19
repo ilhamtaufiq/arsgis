@@ -14,6 +14,15 @@ import { useMapStore } from './store'
 import { warnaKecepatan, warnaTekanan } from './simulasi'
 import { pasangPinLokasi, terbangKeLokasi } from './CariLokasi'
 import type { Bbox, PipeFeature } from './types'
+import {
+  WARNA_CAT,
+  popupCat,
+  popupKonservasi,
+  warnaZonaKonservasi,
+  type PropertiCat,
+  type PropertiKonservasi,
+} from './artesis'
+import type { LapisanDataAktif } from './LapisanData'
 
 /** Tampilan awal peta; juga tujuan reset saat pilihan unit dikosongkan. Sama dengan /simulasi. */
 const AWAL = { center: PUSAT_AWAL_PETA, zoom: ZOOM_AWAL_PETA }
@@ -25,8 +34,14 @@ type Props = {
   showCakupan: boolean
   /** Desa unit yang dipilih. Peta dipusatkan ke batas desa ini saat unit berganti. */
   focusDesaId?: number | null
-  /** Peta dasar terpilih (Peta/Satelit Esri/Satelit Sentinel-2), sama dengan /simulasi. */
+  /** Peta dasar terpilih (Peta/Satelit Esri), sama dengan /simulasi. */
   pilihanPetaDasar: PilihanPetaDasar
+  /** Layer data tambahan: hillshade DEMNAS, CAT dan zona konservasi ARTESIS. */
+  lapisanData: LapisanDataAktif
+  /** GeoJSON Cekungan Air Tanah ARTESIS; undefined selama belum dimuat. */
+  catGeo?: FeatureCollection
+  /** GeoJSON Zona Konservasi ARTESIS; undefined selama belum dimuat. */
+  konservasiGeo?: FeatureCollection
   onBboxChange: (bbox: Bbox) => void
 }
 
@@ -54,7 +69,7 @@ function desaStyle(feature?: GeoJSON.Feature): L.PathOptions {
   return gayaPoligonDesa(p?.cakupan_persen ?? null)
 }
 
-export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaDasar, onBboxChange }: Props) {
+export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaDasar, lapisanData, catGeo, konservasiGeo, onBboxChange }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const layerRef = useRef<L.GeoJSON | null>(null)
@@ -68,6 +83,9 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
   pilihanPetaDasarRef.current = pilihanPetaDasar
   const petaDasarTerpasangRef = useRef<PilihanPetaDasar | null>(null)
   const simulasiRef = useRef<L.LayerGroup | null>(null)
+  const hillshadeRef = useRef<L.TileLayer | null>(null)
+  const catRef = useRef<L.GeoJSON | null>(null)
+  const konservasiRef = useRef<L.GeoJSON | null>(null)
   const focus = useMapStore((s) => s.focus)
   const onBboxChangeRef = useRef(onBboxChange)
   onBboxChangeRef.current = onBboxChange
@@ -119,6 +137,43 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
           )
           el.setAttribute('tabindex', '-1')
         })
+      },
+    })
+
+    // Hillshade DEMNAS dari backend; tile di luar cakupan transparan.
+    // Berada di pane tile di atas peta dasar, di bawah lapisan data.
+    const hillshade = L.tileLayer('/api/v1/demnas/hillshade/{z}/{x}/{y}.png', {
+      attribution: 'Hillshade DEMNAS &copy; Ina-Geoportal, Badan Informasi Geospasial (BIG)',
+      opacity: 0.55,
+      minNativeZoom: 8,
+      maxNativeZoom: 16,
+      maxZoom: ZOOM_MAKS_PETA,
+    })
+
+    // Poligon air tanah ARTESIS. Klik membuka popup atribut; mode cek titik
+    // tetap menang seperti pada poligon desa.
+    const klikArtesis = (l: L.Layer) => (e: L.LeafletMouseEvent) => {
+      if (klikCekTitik(e)) {
+        l.closePopup()
+        return
+      }
+      L.DomEvent.stopPropagation(e)
+    }
+    const catLayer = L.geoJSON(undefined, {
+      style: { color: WARNA_CAT, weight: 2, fillColor: WARNA_CAT, fillOpacity: 0.08 },
+      onEachFeature: (feature, l) => {
+        l.bindPopup(popupCat(feature.properties as PropertiCat))
+        l.on('click', klikArtesis(l))
+      },
+    })
+    const konservasiLayer = L.geoJSON(undefined, {
+      style: (feature) => {
+        const warna = warnaZonaKonservasi((feature?.properties as PropertiKonservasi | undefined)?.ZONA)
+        return { color: warna, weight: 1.5, fillColor: warna, fillOpacity: 0.35 }
+      },
+      onEachFeature: (feature, l) => {
+        l.bindPopup(popupKonservasi(feature.properties as PropertiKonservasi))
+        l.on('click', klikArtesis(l))
       },
     })
 
@@ -185,6 +240,9 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
     hitRef.current = hit
     desaLayerRef.current = desaLayer
     simulasiRef.current = simulasiLayer
+    hillshadeRef.current = hillshade
+    catRef.current = catLayer
+    konservasiRef.current = konservasiLayer
     return () => {
       detachEditing()
       detachDrawing()
@@ -195,6 +253,9 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
       hitRef.current = null
       desaLayerRef.current = null
       simulasiRef.current = null
+      hillshadeRef.current = null
+      catRef.current = null
+      konservasiRef.current = null
       petaDasarRef.current = null
       petaDasarTerpasangRef.current = null
     }
@@ -233,6 +294,43 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
     layerRef.current?.bringToFront()
     hitRef.current?.bringToFront()
   }, [desa])
+
+  // Layer data tambahan dinyalakan/dimatikan tanpa menyentuh lapisan lain.
+  // Poligon ARTESIS di atas poligon desa, pipa tetap paling atas.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const atur = (layer: L.Layer | null, nyala: boolean) => {
+      if (!layer) return
+      if (nyala && !map.hasLayer(layer)) layer.addTo(map)
+      if (!nyala && map.hasLayer(layer)) layer.remove()
+    }
+    atur(hillshadeRef.current, lapisanData.hillshade)
+    atur(konservasiRef.current, lapisanData.konservasi)
+    atur(catRef.current, lapisanData.cat)
+    catRef.current?.bringToFront()
+    layerRef.current?.bringToFront()
+    hitRef.current?.bringToFront()
+  }, [lapisanData])
+
+  useEffect(() => {
+    const layer = catRef.current
+    if (!layer) return
+    layer.clearLayers()
+    if (catGeo) layer.addData(catGeo)
+    layerRef.current?.bringToFront()
+    hitRef.current?.bringToFront()
+  }, [catGeo])
+
+  useEffect(() => {
+    const layer = konservasiRef.current
+    if (!layer) return
+    layer.clearLayers()
+    if (konservasiGeo) layer.addData(konservasiGeo)
+    catRef.current?.bringToFront()
+    layerRef.current?.bringToFront()
+    hitRef.current?.bringToFront()
+  }, [konservasiGeo])
 
   // Unit dipilih: pusatkan ke batas desanya. Dilakukan sekali per pilihan, bukan saat poligon dimuat ulang.
   // Pilihan dikosongkan ("Semua unit SPAM"): kembali ke tampilan awal, supaya bbox dan fitur semua unit termuat lagi.

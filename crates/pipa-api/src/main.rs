@@ -1,6 +1,7 @@
 //! Server HTTP WebGIS perpipaan: API, autentikasi, dan penyajian frontend dari satu container.
 
 mod auth;
+mod demnas;
 mod otorisasi;
 mod pelanggan_routes;
 mod simulasi_routes;
@@ -16,6 +17,7 @@ use std::{
 };
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use axum::{
     body::Bytes,
@@ -47,6 +49,8 @@ pub(crate) struct AppState {
     cookie_secure: bool,
     /// Folder foto laporan gangguan (Tahap C).
     pub(crate) foto_dir: PathBuf,
+    /// Layanan elevasi/hillshade DEMNAS BIG; tidak tersedia bila folder tile kosong.
+    pub(crate) demnas: Arc<demnas::Demnas>,
 }
 
 /// Pengguna dari cookie sesi, atau `None` untuk pengunjung tanpa login.
@@ -958,6 +962,8 @@ fn router(state: AppState, web_dist: PathBuf, basemap_dir: PathBuf) -> Router {
         .merge(simulasi_routes::routes())
         // Operasi dan pemeliharaan (Tahap C): gangguan, perbaikan, jadwal perawatan, dan rehabilitasi.
         .merge(om_routes::routes())
+        // Elevasi dan hillshade DEMNAS (Ina-Geoportal/BIG), baca saja dari volume tile.
+        .merge(demnas::routes())
         // Berkas PMTiles disajikan statis; ServeDir mendukung range request yang dibutuhkan PMTiles.
         .nest_service("/basemap", ServeDir::new(basemap_dir))
         .fallback_service(spa)
@@ -1052,6 +1058,41 @@ async fn load_batas_desa(args: &[String]) -> Result<(), Box<dyn std::error::Erro
     Ok(())
 }
 
+/// `pipa-api demnas-cek <folder-tile> <lat> <lng>`: periksa tile DEMNAS dan
+/// elevasi satu titik tanpa menjalankan server. Untuk verifikasi sesudah
+/// mount volume di server, misalnya titik Kota Cianjur -6.82 107.14.
+fn demnas_cek(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let [dir, lat, lng] = args else {
+        return Err("pemakaian: pipa-api demnas-cek <folder-tile> <lat> <lng>".into());
+    };
+    let lat: f64 = lat.parse().map_err(|_| "lat bukan angka")?;
+    let lng: f64 = lng.parse().map_err(|_| "lng bukan angka")?;
+    let demnas = demnas::Demnas::buka(std::path::Path::new(dir));
+    println!("tile DEMNAS terbaca: {}", demnas.jumlah_tile());
+    match demnas.elevasi_batch(&[(lat, lng)]).into_iter().next().flatten() {
+        Some(elevasi) => println!("elevasi {lat}, {lng}: {elevasi:.1} m (DEMNAS BIG)"),
+        None => println!("elevasi {lat}, {lng}: tidak ada data DEMNAS (di luar cakupan/nodata)"),
+    }
+    Ok(())
+}
+
+/// `pipa-api demnas-hillshade <folder-tile> <z> <x> <y> <berkas.png>`:
+/// render satu tile hillshade DEMNAS ke berkas PNG untuk verifikasi visual
+/// tanpa menjalankan server.
+fn demnas_hillshade(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let [dir, z, x, y, keluar] = args else {
+        return Err("pemakaian: pipa-api demnas-hillshade <folder-tile> <z> <x> <y> <berkas.png>".into());
+    };
+    let z: u8 = z.parse().map_err(|_| "z bukan angka")?;
+    let x: u32 = x.parse().map_err(|_| "x bukan angka")?;
+    let y: u32 = y.parse().map_err(|_| "y bukan angka")?;
+    let demnas = demnas::Demnas::buka(std::path::Path::new(dir));
+    let png = demnas.hillshade_png(z, x, y);
+    std::fs::write(keluar, &png)?;
+    println!("hillshade z{z} {x}/{y}: {} byte ditulis ke {keluar}", png.len());
+    Ok(())
+}
+
 /// `pipa-api sync`: sinkron sekali dari Arumanis, lalu keluar.
 async fn sync_once() -> Result<(), Box<dyn std::error::Error>> {
     let store = connect_and_migrate().await?;
@@ -1080,6 +1121,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("create-user") => return create_user(&args[1..]).await,
         Some("load-batas-desa") => return load_batas_desa(&args[1..]).await,
         Some("sync") => return sync_once().await,
+        Some("demnas-cek") => return demnas_cek(&args[1..]),
+        Some("demnas-hillshade") => return demnas_hillshade(&args[1..]),
         _ => {}
     }
 
@@ -1101,7 +1144,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     syncer.spawn_schedule();
 
     let foto_dir = PathBuf::from(env::var("FOTO_DIR").unwrap_or_else(|_| "data/foto".into()));
-    let state = AppState { store, syncer, jwt_secret: jwt_secret()?, cookie_secure, foto_dir };
+    let demnas_dir = PathBuf::from(env::var("ARSGIS_DEMNAS_DIR").unwrap_or_else(|_| "/data/demnas".into()));
+    let demnas = Arc::new(demnas::Demnas::buka(&demnas_dir));
+    let state = AppState { store, syncer, jwt_secret: jwt_secret()?, cookie_secure, foto_dir, demnas };
     let basemap_dir = PathBuf::from(env::var("BASEMAP_DIR").unwrap_or_else(|_| "data".into()));
     let app = router(state, web_dist, basemap_dir);
     let addr = SocketAddr::from(([0, 0, 0, 0], port));

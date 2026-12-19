@@ -1,0 +1,92 @@
+/* Saklar layer data tambahan (hillshade DEMNAS, air tanah ARTESIS) di peta. */
+.stage .lapisan-data {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: min(320px, calc(100vw - 24px));
+}
+
+.stage .lapisan-data-pilihan {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.stage .lapisan-data-pilihan > button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-pill);
+  background: var(--map-float);
+  color: var(--map-text);
+  box-shadow: var(--map-shadow-float);
+  font: inherit;
+  font-size: var(--map-text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.stage .lapisan-data-pilihan > button:hover {
+  border-color: var(--map-accent-strong);
+}
+
+.stage .lapisan-data-pilihan > button[aria-pressed='true'] {
+  background: var(--map-accent-strong);
+  border-color: var(--map-accent-strong);
+  color: var(--map-on-accent);
+}
+
+.stage .lapisan-data-pilihan > button:focus-visible {
+  outline: 2px solid var(--map-accent);
+  outline-offset: 2px;
+}
+
+.stage .lapisan-data-legenda {
+  border: 1px solid var(--map-border);
+  border-radius: var(--map-radius-md);
+  background: var(--map-float);
+  box-shadow: var(--map-shadow-float);
+  color: var(--map-text);
+  font-size: 13px;
+  padding: 10px 12px;
+}
+
+.stage .lapisan-data-legenda p {
+  margin: 0 0 6px;
+}
+
+.stage .lapisan-data-legenda p:last-child {
+  margin-bottom: 0;
+}
+
+.stage .lapisan-data-legenda ul {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 12px;
+}
+
+.stage .lapisan-data-legenda li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stage .lapisan-data-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 12px;
+  flex: none;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+  border-radius: 2px;
+  vertical-align: -1px;
+  margin-right: 6px;
+}
+
+.stage .lapisan-data-legenda li .lapisan-data-swatch {
+  margin-right: 0;
+}

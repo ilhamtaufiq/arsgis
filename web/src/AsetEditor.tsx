@@ -31,7 +31,7 @@ import {
   type NilaiForm,
 } from './asetForm'
 import { geometriPindah } from './asetEditing'
-import { ATRIBUSI_ELEVASI, SUMBER_ELEVASI, ambilElevasi } from './elevasi'
+import { ATRIBUSI_ELEVASI, ambilElevasi, ambilElevasiSumber, labelSumberElevasi, type SumberElevasi } from './elevasi'
 import { useMapStore } from './store'
 import type { PipeFeature } from './types'
 import './aset.css'
@@ -75,7 +75,7 @@ function FormulirIsi({
     [formulir],
   )
   const [nilai, setNilai] = useState<NilaiForm>(awal)
-  const [sumberElevasi, setSumberElevasi] = useState<'dem' | null>(null)
+  const [sumberElevasi, setSumberElevasi] = useState<SumberElevasi | null>(null)
   const [statusElevasi, setStatusElevasi] = useState<'diam' | 'memuat' | 'gagal'>('diam')
   const [coba, setCoba] = useState(false)
   const [galat, setGalat] = useState<string | null>(null)
@@ -94,7 +94,8 @@ function FormulirIsi({
   async function deteksiElevasi(eksplisit: boolean) {
     if (!titikAset) return
     setStatusElevasi('memuat')
-    const [v] = await ambilElevasi([titikAset]).catch(() => [null])
+    const [hasil] = await ambilElevasiSumber([titikAset]).catch(() => [{ nilai: null, sumber: null }])
+    const v = hasil.nilai
     if (v === null) {
       setStatusElevasi('gagal')
       return
@@ -103,7 +104,7 @@ function FormulirIsi({
     setNilai((n) => {
       // Otomatis hanya mengisi yang masih kosong; nilai manual tidak ditimpa.
       if (!eksplisit && n.elevasi_m !== '') return n
-      setSumberElevasi('dem')
+      setSumberElevasi(hasil.sumber)
       return { ...n, elevasi_m: String(v).replace('.', ',') }
     })
   }
@@ -197,8 +198,8 @@ function FormulirIsi({
               />
               {f === 'elevasi_m' && titikAset && (
                 <span className="aset-elevasi">
-                  {sumberElevasi === 'dem' && nilai.elevasi_m !== '' && (
-                    <span className="panel-muted">Dari {SUMBER_ELEVASI}; ubah manual bila ada data pengukuran.</span>
+                  {sumberElevasi !== null && nilai.elevasi_m !== '' && (
+                    <span className="panel-muted">Dari {labelSumberElevasi(sumberElevasi)}; ubah manual bila ada data pengukuran.</span>
                   )}
                   {statusElevasi === 'memuat' && (
                     <span className="panel-muted" role="status">Mendeteksi elevasi dari DEM…</span>

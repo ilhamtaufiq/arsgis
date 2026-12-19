@@ -12,8 +12,8 @@ export type ItemMenu = {
 
 /** Semua item menu, urutan tampil. Hak akses dicek di `menuUntukUser`. */
 export const SEMUA_MENU: readonly ItemMenu[] = [
-  { id: 'peta', judul: 'Peta', href: '/peta' },
   { id: 'dashboard', judul: 'Dasbor', href: '/dashboard' },
+  { id: 'peta', judul: 'Peta', href: '/peta' },
   { id: 'simulasi', judul: 'Simulasi', href: '/simulasi', keterangan: 'Simulasi hidrolik EPANET' },
   { id: 'pelanggan', judul: 'Pelanggan', href: '/pelanggan' },
   { id: 'om', judul: 'Operasi & Pemeliharaan', href: '/om' },

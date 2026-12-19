@@ -21,7 +21,14 @@ export type Pelanggan = {
   kode_aset_sr: string
   dusun_id: number | null
   dusun_nama: string | null
+  /** Desa pilihan form; null pada pelanggan lama yang belum diisi. */
   desa_id: number | null
+  desa_nama: string | null
+  kecamatan: string | null
+  /** Dusun teks bebas dari form. */
+  dusun: string | null
+  /** Desa jaringan titik SR, untuk isian awal. */
+  sr_desa_id: number | null
   created_at: string
 }
 
@@ -32,6 +39,8 @@ export type PelangganInput = {
   golongan_tarif: string
   status: StatusPelanggan
   sr_feature_id: number
+  desa_id: number | null
+  dusun: string | null
 }
 
 export type Dusun = {

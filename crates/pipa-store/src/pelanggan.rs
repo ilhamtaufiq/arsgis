@@ -12,12 +12,14 @@ use crate::{RiwayatAset, Store, StoreError};
 /// Pelanggan beserta SR, dusun, dan desa tempat SR berada. Kolom SR ikut supaya pencarian dan tampilan
 /// tidak perlu lookup kedua.
 const PELANGGAN_SELECT: &str = "SELECT p.id, p.nama, p.alamat, p.nomor_meter, p.golongan_tarif, p.status, \
-    p.sr_feature_id, f.kode_aset AS kode_aset_sr, f.dusun_id, du.nama AS dusun_nama, n.desa_id, \
+    p.sr_feature_id, f.kode_aset AS kode_aset_sr, f.dusun_id, du.nama AS dusun_nama, \
+    p.desa_id, rd.nama AS desa_nama, rd.kecamatan, p.dusun, n.desa_id AS sr_desa_id, \
     to_char(p.created_at, 'YYYY-MM-DD') AS created_at \
     FROM pelanggan p \
     JOIN features f ON f.id = p.sr_feature_id \
     JOIN networks n ON n.id = f.network_id \
-    LEFT JOIN dusun du ON du.id = f.dusun_id";
+    LEFT JOIN dusun du ON du.id = f.dusun_id \
+    LEFT JOIN ref_desa rd ON rd.id = p.desa_id";
 
 /// Batas baris per permintaan daftar. Dibatasi di sini supaya tidak ada permintaan yang mengembalikan seluruh tabel.
 pub const MAKS_BARIS_DAFTAR: i64 = 500;
@@ -34,7 +36,14 @@ pub struct PelangganRow {
     pub kode_aset_sr: String,
     pub dusun_id: Option<i64>,
     pub dusun_nama: Option<String>,
+    /// Desa pilihan form pelanggan; None pada pelanggan lama yang belum diisi.
     pub desa_id: Option<i64>,
+    pub desa_nama: Option<String>,
+    pub kecamatan: Option<String>,
+    /// Dusun teks bebas dari form pelanggan.
+    pub dusun: Option<String>,
+    /// Desa jaringan titik SR, untuk isian awal pilihan desa.
+    pub sr_desa_id: Option<i64>,
     pub created_at: String,
 }
 
@@ -71,6 +80,7 @@ pub enum PelangganTulis {
 const CONSTRAINT_NOMOR_METER: &str = "pelanggan_nomor_meter_uniq";
 
 /// Keadaan pelanggan yang dibandingkan untuk riwayat. Bentuknya sama untuk sebelum dan sesudah.
+#[allow(clippy::too_many_arguments)]
 fn snapshot(
     nama: &str,
     alamat: Option<&str>,
@@ -78,6 +88,8 @@ fn snapshot(
     golongan_tarif: &str,
     status: &str,
     sr_feature_id: i64,
+    desa_id: Option<i64>,
+    dusun: Option<&str>,
 ) -> Value {
     json!({
         "nama": nama,
@@ -86,6 +98,8 @@ fn snapshot(
         "golongan_tarif": golongan_tarif,
         "status": status,
         "sr_feature_id": sr_feature_id,
+        "desa_id": desa_id,
+        "dusun": dusun,
     })
 }
 
@@ -97,6 +111,8 @@ fn snapshot_isian(i: &PelangganIsian) -> Value {
         i.golongan_tarif.as_str(),
         i.status.as_str(),
         i.sr_feature_id,
+        i.desa_id,
+        i.dusun.as_deref(),
     )
 }
 
@@ -133,6 +149,10 @@ fn baris_pelanggan(r: &sqlx::postgres::PgRow) -> Result<PelangganRow, StoreError
         dusun_id: r.try_get("dusun_id")?,
         dusun_nama: r.try_get("dusun_nama")?,
         desa_id: r.try_get("desa_id")?,
+        desa_nama: r.try_get("desa_nama")?,
+        kecamatan: r.try_get("kecamatan")?,
+        dusun: r.try_get("dusun")?,
+        sr_desa_id: r.try_get("sr_desa_id")?,
         created_at: r.try_get("created_at")?,
     })
 }
@@ -145,7 +165,7 @@ impl Store {
         let rows = sqlx::query(&format!(
             "{PELANGGAN_SELECT} \
              WHERE ($1::text IS NULL OR p.nama ILIKE $1 OR p.nomor_meter ILIKE $1) \
-               AND ($2::bigint IS NULL OR n.desa_id = $2) \
+               AND ($2::bigint IS NULL OR COALESCE(p.desa_id, n.desa_id) = $2) \
                AND ($3::bigint IS NULL OR f.dusun_id = $3) \
                AND ($4::text IS NULL OR p.status = $4) \
              ORDER BY p.nama, p.id LIMIT $5"
@@ -213,8 +233,8 @@ impl Store {
             return Ok(PelangganTulis::SrTidakValid);
         }
         let id: i64 = match sqlx::query_scalar(
-            "INSERT INTO pelanggan (nama, alamat, nomor_meter, golongan_tarif, status, sr_feature_id) \
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+            "INSERT INTO pelanggan (nama, alamat, nomor_meter, golongan_tarif, status, sr_feature_id, desa_id, dusun) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
         )
         .bind(&isian.nama)
         .bind(&isian.alamat)
@@ -222,6 +242,8 @@ impl Store {
         .bind(isian.golongan_tarif.as_str())
         .bind(isian.status.as_str())
         .bind(isian.sr_feature_id)
+        .bind(isian.desa_id)
+        .bind(&isian.dusun)
         .fetch_one(&mut *tx)
         .await
         {
@@ -254,7 +276,7 @@ impl Store {
     ) -> Result<PelangganTulis, StoreError> {
         let mut tx = self.pool.begin().await?;
         let Some(now) = sqlx::query(
-            "SELECT nama, alamat, nomor_meter, golongan_tarif, status, sr_feature_id \
+            "SELECT nama, alamat, nomor_meter, golongan_tarif, status, sr_feature_id, desa_id, dusun \
              FROM pelanggan WHERE id = $1 FOR UPDATE",
         )
         .bind(id)
@@ -272,12 +294,22 @@ impl Store {
         let meter_lama: Option<String> = now.try_get("nomor_meter")?;
         let golongan_lama: String = now.try_get("golongan_tarif")?;
         let status_lama: String = now.try_get("status")?;
-        let sebelum =
-            snapshot(&nama_lama, alamat_lama.as_deref(), meter_lama.as_deref(), &golongan_lama, &status_lama, sr_lama);
+        let desa_lama: Option<i64> = now.try_get("desa_id")?;
+        let dusun_lama: Option<String> = now.try_get("dusun")?;
+        let sebelum = snapshot(
+            &nama_lama,
+            alamat_lama.as_deref(),
+            meter_lama.as_deref(),
+            &golongan_lama,
+            &status_lama,
+            sr_lama,
+            desa_lama,
+            dusun_lama.as_deref(),
+        );
 
         if let Err(e) = sqlx::query(
             "UPDATE pelanggan SET nama = $2, alamat = $3, nomor_meter = $4, golongan_tarif = $5, status = $6, \
-             sr_feature_id = $7 WHERE id = $1",
+             sr_feature_id = $7, desa_id = $8, dusun = $9 WHERE id = $1",
         )
         .bind(id)
         .bind(&isian.nama)
@@ -286,6 +318,8 @@ impl Store {
         .bind(isian.golongan_tarif.as_str())
         .bind(isian.status.as_str())
         .bind(isian.sr_feature_id)
+        .bind(isian.desa_id)
+        .bind(&isian.dusun)
         .execute(&mut *tx)
         .await
         {
@@ -374,6 +408,8 @@ mod tests {
             golongan_tarif: "sosial".into(),
             status: None,
             sr_feature_id: sr,
+            desa_id: None,
+            dusun: None,
         })
         .unwrap()
     }
@@ -500,9 +536,9 @@ mod tests {
 
     #[test]
     fn snapshot_stabil_untuk_perbandingan_riwayat() {
-        let a = snapshot("Siti", None, Some("M1"), "sosial", "aktif", 5);
-        let b = snapshot("Siti", None, Some("M1"), "sosial", "aktif", 5);
-        let c = snapshot("Siti", None, Some("M1"), "sosial", "putus", 5);
+        let a = snapshot("Siti", None, Some("M1"), "sosial", "aktif", 5, None, None);
+        let b = snapshot("Siti", None, Some("M1"), "sosial", "aktif", 5, None, None);
+        let c = snapshot("Siti", None, Some("M1"), "sosial", "putus", 5, None, None);
         assert_eq!(a, b);
         assert_ne!(a, c);
     }

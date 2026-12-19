@@ -2,13 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   ATRIBUSI_ESRI,
   ATRIBUSI_PMTILES,
-  ATRIBUSI_SENTINEL,
   BASEMAP_PMTILES_URL,
   KUNCI_LAPISAN_REFERENSI,
   KUNCI_PETA_DASAR,
   LABEL_ESRI_URL,
   SATELIT_ESRI_URL,
-  SATELIT_SENTINEL_URL,
   bacaLapisanReferensi,
   bacaPilihanPetaDasar,
   bboxTerlaluLebar,
@@ -33,10 +31,16 @@ describe('pilihan peta dasar tersimpan', () => {
     expect(bacaPilihanPetaDasar(null)).toBe('peta')
   })
 
-  it('membaca ketiga nilai yang valid', () => {
-    for (const nilai of ['peta', 'satelit-esri', 'satelit-sentinel']) {
+  it('membaca kedua nilai yang valid', () => {
+    for (const nilai of ['peta', 'satelit-esri']) {
       expect(bacaPilihanPetaDasar(penyimpananPalsu({ [KUNCI_PETA_DASAR]: nilai }))).toBe(nilai)
     }
+  })
+
+  it('pilihan lama satelit-sentinel jatuh ke satelit Esri', () => {
+    expect(bacaPilihanPetaDasar(penyimpananPalsu({ [KUNCI_PETA_DASAR]: 'satelit-sentinel' }))).toBe(
+      'satelit-esri',
+    )
   })
 
   it('nilai tidak valid jatuh ke peta', () => {
@@ -46,9 +50,9 @@ describe('pilihan peta dasar tersimpan', () => {
 
   it('menyimpan lalu membaca kembali', () => {
     const s = penyimpananPalsu()
-    simpanPilihanPetaDasar('satelit-sentinel', s)
-    expect(s.isi.get(KUNCI_PETA_DASAR)).toBe('satelit-sentinel')
-    expect(bacaPilihanPetaDasar(s)).toBe('satelit-sentinel')
+    simpanPilihanPetaDasar('satelit-esri', s)
+    expect(s.isi.get(KUNCI_PETA_DASAR)).toBe('satelit-esri')
+    expect(bacaPilihanPetaDasar(s)).toBe('satelit-esri')
   })
 
   it('penyimpanan yang melempar galat tidak menghalangi', () => {
@@ -88,20 +92,6 @@ describe('konfigurasi lapisan peta dasar', () => {
     expect(ATRIBUSI_ESRI).toContain('Esri, Maxar, Earthstar Geographics')
   })
 
-  it('satelit Sentinel-2: EOX cloudless 2024, atribusi EOX, zoom asli 14, label Esri di atasnya', () => {
-    const lapisan = lapisanPetaDasar('satelit-sentinel')
-    expect(lapisan[0]).toEqual({
-      jenis: 'xyz',
-      url: SATELIT_SENTINEL_URL,
-      atribusi: ATRIBUSI_SENTINEL,
-      zoomAsliMaks: 14,
-    })
-    expect(SATELIT_SENTINEL_URL).toContain('s2cloudless-2024_3857')
-    expect(ATRIBUSI_SENTINEL).toContain('EOX IT Services GmbH')
-    expect(ATRIBUSI_SENTINEL).toContain('Copernicus Sentinel data 2024')
-    expect(lapisan[1].url).toBe(LABEL_ESRI_URL)
-    expect(lapisan[1].label).toBe(true)
-  })
 })
 
 describe('lapisan referensi simulasi', () => {

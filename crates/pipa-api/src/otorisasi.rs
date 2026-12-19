@@ -144,7 +144,7 @@ mod tests {
             store.clone(),
             SyncConfig { base_url: "http://127.0.0.1:1".into(), token: None, api_key: None, interval_menit: 0 },
         );
-        let state = AppState { store, syncer, jwt_secret: SECRET.to_vec(), cookie_secure: false, foto_dir: std::env::temp_dir() };
+        let state = AppState { store, syncer, jwt_secret: SECRET.to_vec(), cookie_secure: false, foto_dir: std::env::temp_dir(), demnas: std::sync::Arc::new(crate::demnas::Demnas::buka(&std::env::temp_dir().join("arsgis-demnas-uji-tidak-ada"))) };
 
         async fn kode<S: Syarat>(state: &AppState, token: Option<String>) -> Option<StatusCode>
         where

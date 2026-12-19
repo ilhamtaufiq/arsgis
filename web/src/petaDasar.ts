@@ -6,16 +6,11 @@ import type { Bbox, FeatureType } from './types'
  * pembuatan lapisannya ada di PetaDasar.tsx.
  */
 
-export type PilihanPetaDasar = 'peta' | 'satelit-esri' | 'satelit-sentinel'
+export type PilihanPetaDasar = 'peta' | 'satelit-esri'
 
 export const OPSI_PETA_DASAR: { id: PilihanPetaDasar; label: string; keterangan: string }[] = [
   { id: 'peta', label: 'Peta', keterangan: 'Peta jalan PMTiles Cianjur dari server sendiri' },
   { id: 'satelit-esri', label: 'Satelit Esri', keterangan: 'Citra satelit Esri World Imagery, tajam sampai level rumah' },
-  {
-    id: 'satelit-sentinel',
-    label: 'Satelit Sentinel-2',
-    keterangan: 'Citra Sentinel-2 cloudless 2024 (EOX), resolusi 10 meter',
-  },
 ]
 
 /** Kunci localStorage pilihan peta dasar; berlaku sama di /peta dan /simulasi. */
@@ -41,11 +36,6 @@ export const SATELIT_ESRI_URL =
 export const LABEL_ESRI_URL =
   'https://services.arcgisonline.com/arcgis/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'
 
-export const ATRIBUSI_SENTINEL =
-  'Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)'
-export const SATELIT_SENTINEL_URL =
-  'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg'
-
 export type DeskripsiLapisanDasar = {
   jenis: 'pmtiles' | 'xyz'
   url: string
@@ -58,20 +48,13 @@ export type DeskripsiLapisanDasar = {
 
 /**
  * Lapisan yang menyusun satu pilihan peta dasar, dari bawah ke atas.
- * Kedua satelit memakai label referensi Esri yang sama; atribusi citra dan
- * label sama-sama tampil di kontrol atribusi peta.
+ * Citra satelit Esri memakai label referensi Esri di atasnya; atribusi
+ * citra dan label sama-sama tampil di kontrol atribusi peta.
  */
 export function lapisanPetaDasar(pilihan: PilihanPetaDasar): DeskripsiLapisanDasar[] {
   if (pilihan === 'satelit-esri') {
     return [
       { jenis: 'xyz', url: SATELIT_ESRI_URL, atribusi: ATRIBUSI_ESRI, zoomAsliMaks: 19 },
-      { jenis: 'xyz', url: LABEL_ESRI_URL, atribusi: ATRIBUSI_ESRI, zoomAsliMaks: 19, label: true },
-    ]
-  }
-  if (pilihan === 'satelit-sentinel') {
-    return [
-      // Resolusi 10 m: tile asli sampai zoom 14, di atasnya diskalakan.
-      { jenis: 'xyz', url: SATELIT_SENTINEL_URL, atribusi: ATRIBUSI_SENTINEL, zoomAsliMaks: 14 },
       { jenis: 'xyz', url: LABEL_ESRI_URL, atribusi: ATRIBUSI_ESRI, zoomAsliMaks: 19, label: true },
     ]
   }
@@ -88,10 +71,15 @@ function penyimpananBawaan(): Penyimpanan | null {
   }
 }
 
-/** Pilihan tersimpan; nilai tidak dikenal/kosong/rusak jatuh ke 'peta'. */
+/**
+ * Pilihan tersimpan. Nilai lama 'satelit-sentinel' (pilihan itu dihapus,
+ * citra satelit sekarang Esri) jatuh ke 'satelit-esri' supaya pengguna
+ * tetap di tampilan satelit; nilai tidak dikenal/kosong/rusak ke 'peta'.
+ */
 export function bacaPilihanPetaDasar(penyimpanan: Penyimpanan | null = penyimpananBawaan()): PilihanPetaDasar {
   try {
     const nilai = penyimpanan?.getItem(KUNCI_PETA_DASAR)
+    if (nilai === 'satelit-sentinel') return 'satelit-esri'
     return OPSI_PETA_DASAR.some((o) => o.id === nilai) ? (nilai as PilihanPetaDasar) : 'peta'
   } catch {
     return 'peta'
