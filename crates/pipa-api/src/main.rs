@@ -1215,6 +1215,52 @@ mod tests {
         assert_eq!(batas_daftar_impor(Some(10_000)), 200);
     }
 
+    /// Smoke test pendaftaran rute: membangun router yang sama persis dengan
+    /// produksi (semua rute, termasuk merge pelanggan/simulasi/OM/DEMNAS)
+    /// tanpa database. Rute tidak valid panic di sini, bukan saat deploy.
+    /// Insiden 2026-12-19: rute hillshade "{y}.png" lolos test lama karena
+    /// tidak ada test yang mendaftarkan rute, lalu crash-loop di produksi.
+    #[tokio::test]
+    async fn router_produksi_terdaftar_tanpa_panic() {
+        let store = Store::connect_lazy("postgres://uji:uji@127.0.0.1:1/uji")
+            .expect("pool lazy tidak membuka koneksi");
+        let syncer = sync::Syncer::new(
+            store.clone(),
+            sync::SyncConfig {
+                base_url: "http://127.0.0.1".into(),
+                token: None,
+                api_key: None,
+                interval_menit: 0,
+            },
+        );
+        let state = AppState {
+            store,
+            syncer,
+            jwt_secret: b"rahasia-uji-smoke-test-rute-32-karakter".to_vec(),
+            cookie_secure: false,
+            foto_dir: PathBuf::from("data/foto"),
+            demnas: Arc::new(demnas::Demnas::buka(std::path::Path::new(
+                "folder-tile-tidak-ada",
+            ))),
+        };
+        let _app = router(
+            state,
+            PathBuf::from("web/dist"),
+            PathBuf::from("data"),
+        );
+    }
+
+    /// Bukti smoke test di atas menangkap pola rute penyebab insiden:
+    /// parameter + akhiran dalam satu segmen ditolak axum 0.8 saat pendaftaran.
+    #[test]
+    #[should_panic(expected = "Only one parameter is allowed per path segment")]
+    fn pola_rute_hillshade_lama_ditolak_saat_pendaftaran() {
+        let _router: Router = Router::new().route(
+            "/api/v1/demnas/hillshade/{z}/{x}/{y}.png",
+            get(|| async { "tile" }),
+        );
+    }
+
     #[test]
     fn riwayat_impor_hanya_untuk_editor_dan_admin() {
         // Endpoint daftar memakai extractor Editor, yang mensyaratkan izin KelolaData.
