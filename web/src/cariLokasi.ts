@@ -397,6 +397,31 @@ function extentValid(barat: number, selatan: number, timur: number, utara: numbe
   return [barat, selatan, timur, utara]
 }
 
+/** Batas kasar Kabupaten Cianjur untuk mengurutkan hasil alamat. */
+export const BATAS_CIANJUR = { west: 106.776, south: -7.506, east: 107.485, north: -6.602 }
+
+export function diDalamCianjur(lat: number, lng: number): boolean {
+  return lng >= BATAS_CIANJUR.west && lng <= BATAS_CIANJUR.east && lat >= BATAS_CIANJUR.south && lat <= BATAS_CIANJUR.north
+}
+
+/**
+ * Urutkan hasil alamat: yang di dalam Kabupaten Cianjur lebih dulu,
+ * lalu yang terdekat ke pusat acuan Cianjur. Urutan layanan geocoding
+ * dipertahankan di dalam kelompok yang sama-sama di dalam/luar.
+ * Hasil koordinat ketikan pengguna selalu paling depan.
+ */
+export function urutkanHasilAlamat(hasil: HasilLokasi[]): HasilLokasi[] {
+  return [...hasil].sort((a, b) => {
+    const koorA = a.sumber === 'koordinat' ? 0 : 1
+    const koorB = b.sumber === 'koordinat' ? 0 : 1
+    if (koorA !== koorB) return koorA - koorB
+    const dalamA = diDalamCianjur(a.lat, a.lng) ? 0 : 1
+    const dalamB = diDalamCianjur(b.lat, b.lng) ? 0 : 1
+    if (dalamA !== dalamB) return dalamA - dalamB
+    return jarakKeCianjur(a.lat, a.lng) - jarakKeCianjur(b.lat, b.lng)
+  })
+}
+
 /** Buang hasil ganda (objek OSM sama, atau nama dan titik yang sama). */
 export function dedupeHasilAlamat(hasil: HasilLokasi[]): HasilLokasi[] {
   const terlihat = new Set<string>()

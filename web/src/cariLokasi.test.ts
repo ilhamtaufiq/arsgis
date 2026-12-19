@@ -8,8 +8,10 @@ import {
   petakanHasilAlamat,
   petakanHasilPhoton,
   urlCariAlamat,
+  urutkanHasilAlamat,
   urlCariPhoton,
   utm48sKeLatLng,
+  type HasilLokasi,
 } from './cariLokasi'
 
 function koordinat(teks: string) {
@@ -334,5 +336,38 @@ describe('Photon utama, Nominatim cadangan', () => {
   it('koordinat tetap menang: tidak layak dicari sebagai alamat', () => {
     expect(layakCariAlamat('-6.817, 107.142')).toBe(false)
     expect(layakCariAlamat('48S 736731 9245956')).toBe(false)
+  })
+})
+
+
+describe('urutan hasil alamat', () => {
+  const buat = (label: string, lat: number, lng: number, sumber: HasilLokasi['sumber'] = 'alamat'): HasilLokasi => ({
+    kunci: label,
+    label,
+    sub: '',
+    lat,
+    lng,
+    sumber,
+  })
+
+  it('hasil di dalam Cianjur didahulukan dari luar kabupaten', () => {
+    const hasil = urutkanHasilAlamat([
+      buat('Kandang Sapi, Purbalingga', -7.39, 109.36),
+      buat('Jalan Kandang Sapi, Cibeber', -6.95, 107.12),
+      buat('Kandang Sapi, Pakualam', -7.8, 110.4),
+    ])
+    expect(hasil.map((h) => h.label)).toEqual([
+      'Jalan Kandang Sapi, Cibeber',
+      'Kandang Sapi, Purbalingga',
+      'Kandang Sapi, Pakualam',
+    ])
+  })
+
+  it('koordinat ketikan pengguna selalu paling depan', () => {
+    const hasil = urutkanHasilAlamat([
+      buat('Di Cianjur', -6.82, 107.14),
+      buat('-6.900000, 107.200000', -6.9, 107.2, 'koordinat'),
+    ])
+    expect(hasil[0].sumber).toBe('koordinat')
   })
 })

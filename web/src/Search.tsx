@@ -2,11 +2,11 @@ import { useState, type KeyboardEvent } from 'react'
 import { Search as SearchIcon, X } from 'lucide-react'
 import { useMapStore } from './store'
 import { FEATURE_META, ikonHtml } from './featureIcons'
-import { SUMBER_ALAMAT, hasilDariKoordinat, parseKoordinat, type HasilLokasi } from './cariLokasi'
+import { SUMBER_ALAMAT, hasilDariKoordinat, parseKoordinat, urutkanHasilAlamat, type HasilLokasi } from './cariLokasi'
 import { useCariAlamat } from './CariLokasi'
 import type { DesaProps } from './cakupanApi'
 import type { Network, PipeFeature } from './types'
-import { ATRIBUSI_TOPONIMI, cariKampung, type DesaToponimi, type KampungToponimi } from './toponimi'
+import { ATRIBUSI_TOPONIMI, adaKampungPersis, cariKampung, keteranganKampung, type DesaToponimi, type KampungToponimi } from './toponimi'
 
 type Props = {
   features: PipeFeature[]
@@ -48,14 +48,30 @@ export function SearchBox({ features, units, desa, toponimi }: Props) {
   const term = query.trim().toLowerCase()
   const cocok = (teks: string) => teks.toLowerCase().includes(term)
   const hasilLokasi: Hasil[] = term
-    ? [
+    ? urutkanHasilAlamat([
         ...(tafsir?.jenis === 'koordinat' ? [hasilDariKoordinat(tafsir)] : []),
         ...alamat.hasil,
-      ].map((lokasi): Hasil => ({ grup: 'Lokasi', kunci: lokasi.kunci, label: lokasi.label, sub: lokasi.sub, lokasi }))
+      ])
+        .slice(0, 5)
+        .map((lokasi): Hasil => ({ grup: 'Lokasi', kunci: lokasi.kunci, label: lokasi.label, sub: lokasi.sub, lokasi }))
     : []
+  const hasilKampung: Hasil[] = term
+    ? cariKampung(toponimi ?? [], term).map(
+        (k): Hasil => ({
+          grup: 'Kampung',
+          kunci: `kampung-${k.nama}-${k.desa}-${k.kecamatan}-${k.lon}-${k.lat}`,
+          label: k.nama,
+          sub: keteranganKampung(k),
+          kampung: k,
+        }),
+      )
+    : []
+  // Kampung Cianjur yang namanya persis/berawalan kueri didahulukan dari
+  // lokasi luar kabupaten; kueri alamat umum tetap lokasi lebih dulu.
+  const kampungDulu = adaKampungPersis(hasilKampung.map((h) => (h.grup === 'Kampung' ? h.kampung : null)).filter((k): k is KampungToponimi => k !== null), term)
   const hasil: Hasil[] = term
     ? [
-        ...hasilLokasi,
+        ...(kampungDulu ? hasilKampung : hasilLokasi),
         ...units
           .filter((u) => cocok(u.nama))
           .slice(0, 5)
@@ -72,15 +88,7 @@ export function SearchBox({ features, units, desa, toponimi }: Props) {
               desa: d,
             }),
           ),
-        ...cariKampung(toponimi ?? [], term).map(
-          (k): Hasil => ({
-            grup: 'Kampung',
-            kunci: `kampung-${k.nama}-${k.lon}-${k.lat}`,
-            label: k.nama,
-            sub: `Kampung · Desa ${k.desa}, Kec. ${k.kecamatan}`,
-            kampung: k,
-          }),
-        ),
+        ...(kampungDulu ? hasilLokasi : hasilKampung),
         ...features
           .filter((f) => cocok(f.properties.nama ?? ''))
           .slice(0, 8)
@@ -108,7 +116,7 @@ export function SearchBox({ features, units, desa, toponimi }: Props) {
       setLokasiPin({
         kunci: h.kunci,
         label: h.kampung.nama,
-        sub: `Kampung · Desa ${h.kampung.desa}, Kec. ${h.kampung.kecamatan}`,
+        sub: `Kampung · ${keteranganKampung(h.kampung)}`,
         lat: h.kampung.lat,
         lng: h.kampung.lon,
         sumber: 'kampung',
@@ -206,8 +214,10 @@ export function SearchBox({ features, units, desa, toponimi }: Props) {
                       dangerouslySetInnerHTML={{ __html: ikonHtml(h.fitur.properties.feature_type, h.fitur.properties.terlayani, 22) }}
                     />
                   )}
-                  <span className="island-name">{h.label}</span>
-                  <small>{h.sub}</small>
+                  <span className="island-teks">
+                    <span className="island-name">{h.label}</span>
+                    <small>{h.sub}</small>
+                  </span>
                 </button>
               </li>
             )

@@ -23,7 +23,7 @@ import {
   type PropertiKonservasi,
 } from './artesis'
 import type { LapisanDataAktif } from './LapisanData'
-import { kampungDiBbox, type DesaToponimi } from './toponimi'
+import { batasLabelKampung, kampungDiBbox, type DesaToponimi } from './toponimi'
 import './toponimi.css'
 
 /** Tampilan awal peta; juga tujuan reset saat pilihan unit dikosongkan. Sama dengan /simulasi. */
@@ -236,18 +236,25 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
       const dataset = toponimiRef.current
       if (!dataset) return
       const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
-      for (const k of kampungDiBbox(dataset, toBbox(map), map.getZoom())) {
+      const ukuran = map.getSize()
+      const label = kampungDiBbox(dataset, toBbox(map), map.getZoom(), {
+        petaDasar: pilihanPetaDasarRef.current,
+        lebarPx: ukuran.x,
+        tinggiPx: ukuran.y,
+      })
+      for (const k of label) {
         L.marker([k.lat, k.lon], {
           interactive: false,
           keyboard: false,
           icon: L.divIcon({
-            className: 'label-kampung',
+            className:
+              pilihanPetaDasarRef.current === 'satelit-esri' ? 'label-kampung label-kampung-satelit' : 'label-kampung',
             html: `<span title="${esc(k.nama)}, Desa ${esc(k.desa)}, Kec. ${esc(k.kecamatan)}">${esc(k.nama)}</span>`,
             iconSize: [0, 0],
           }),
         }).addTo(labelKampung)
       }
-      if (map.getZoom() >= 14) {
+      if (batasLabelKampung(map.getZoom(), pilihanPetaDasarRef.current) > 0) {
         map.attributionControl.addAttribution(
           'Nama kampung: toponimi RBI 25K BIG, cadangan Lapak GIS, edisi 2022',
         )
@@ -309,6 +316,8 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
     petaDasarRef.current.remove()
     petaDasarRef.current = baru
     petaDasarTerpasangRef.current = pilihanPetaDasar
+    // Kepadatan label kampung bergantung peta dasar: gambar ulang.
+    map.fire('moveend')
   }, [pilihanPetaDasar])
 
   useEffect(() => {
