@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { ATRIBUSI_ARTESIS, CATATAN_KONSERVASI, KELAS_ZONA_KONSERVASI, WARNA_CAT } from './artesis'
 import './lapisan-data.css'
 
@@ -13,7 +14,7 @@ const PILIHAN: { id: keyof LapisanDataAktif; label: string; keterangan: string }
   {
     id: 'hillshade',
     label: 'Hillshade DEMNAS',
-    keterangan: 'Bayangan relief dari DEMNAS BIG; membantu membaca arah aliran dan punggungan',
+    keterangan: 'Bayangan relief DEMNAS BIG untuk membaca punggungan dan arah aliran',
   },
   {
     id: 'cat',
@@ -28,9 +29,10 @@ const PILIHAN: { id: keyof LapisanDataAktif; label: string; keterangan: string }
 ]
 
 /**
- * Saklar layer data tambahan di peta: hillshade DEMNAS dan air tanah
- * ARTESIS. Semua mati secara bawaan; GeoJSON ARTESIS baru dimuat saat
- * layernya dinyalakan. Legenda dan atribusi tampil selama layer aktif.
+ * Panel layer data tambahan di peta: hillshade DEMNAS dan air tanah
+ * ARTESIS dalam satu panel yang bisa diciutkan. Semua mati secara bawaan;
+ * GeoJSON ARTESIS baru dimuat saat layernya dinyalakan. Legenda dan
+ * atribusi tampil di panel yang sama selama layer aktif.
  */
 export function LapisanData({
   aktif,
@@ -40,56 +42,95 @@ export function LapisanData({
   /** Balik satu layer; pemanggil memakai pembaruan fungsional agar klik beruntun tidak saling menimpa. */
   onUbah: (id: keyof LapisanDataAktif) => void
 }) {
+  const [terbuka, setTerbuka] = useState(
+    () => typeof window === 'undefined' || window.innerWidth > 640,
+  )
   const adaArtesis = aktif.cat || aktif.konservasi
+  const jumlahAktif = PILIHAN.filter((pilihan) => aktif[pilihan.id]).length
   return (
-    <div className="lapisan-data">
-      <div className="lapisan-data-pilihan" role="group" aria-label="Layer data tambahan">
-        {PILIHAN.map((pilihan) => (
-          <button
-            key={pilihan.id}
-            type="button"
-            aria-pressed={aktif[pilihan.id]}
-            title={pilihan.keterangan}
-            onClick={() => onUbah(pilihan.id)}
-          >
-            {pilihan.label}
-          </button>
-        ))}
-      </div>
-      {(adaArtesis || aktif.hillshade) && (
-        <div className="lapisan-data-legenda">
-          {aktif.cat && (
-            <p>
-              <span className="lapisan-data-swatch" style={{ backgroundColor: WARNA_CAT }} aria-hidden="true" />
-              Cekungan Air Tanah — klik poligon untuk nama dan luasnya
-            </p>
+    <section className="lapisan-data" aria-label="Layer data tambahan">
+      <button
+        type="button"
+        className="lapisan-data-kepala"
+        aria-expanded={terbuka}
+        aria-controls="lapisan-data-isi"
+        onClick={() => setTerbuka((sebelum) => !sebelum)}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+          <path d="m3 13 9 5 9-5" />
+        </svg>
+        <span>Layer data</span>
+        {jumlahAktif > 0 && <span className="lapisan-data-jumlah">{jumlahAktif} aktif</span>}
+        <svg
+          className="lapisan-data-chevron"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      {terbuka && (
+        <div id="lapisan-data-isi" className="lapisan-data-isi">
+          <div className="lapisan-data-pilihan" role="group" aria-label="Pilihan layer data">
+            {PILIHAN.map((pilihan) => (
+              <button
+                key={pilihan.id}
+                type="button"
+                aria-pressed={aktif[pilihan.id]}
+                onClick={() => onUbah(pilihan.id)}
+              >
+                <span className="lapisan-data-saklar" aria-hidden="true">
+                  <span />
+                </span>
+                <span className="lapisan-data-teks">
+                  <strong>{pilihan.label}</strong>
+                  <small>{pilihan.keterangan}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+          {(adaArtesis || aktif.hillshade) && (
+            <div className="lapisan-data-legenda">
+              {aktif.cat && (
+                <p>
+                  <span
+                    className="lapisan-data-swatch"
+                    style={{ backgroundColor: WARNA_CAT }}
+                    aria-hidden="true"
+                  />
+                  Cekungan Air Tanah — klik poligon untuk nama dan luasnya
+                </p>
+              )}
+              {aktif.konservasi && (
+                <>
+                  <p>
+                    <strong>Zona konservasi air tanah</strong>
+                  </p>
+                  <ul>
+                    {KELAS_ZONA_KONSERVASI.map((kelas) => (
+                      <li key={kelas.zona}>
+                        <span
+                          className="lapisan-data-swatch"
+                          style={{ backgroundColor: kelas.warna }}
+                          aria-hidden="true"
+                        />
+                        {kelas.zona}
+                      </li>
+                    ))}
+                  </ul>
+                  <p>{CATATAN_KONSERVASI}</p>
+                </>
+              )}
+              {aktif.hillshade && (
+                <p>Hillshade dari DEMNAS, Ina-Geoportal, Badan Informasi Geospasial (BIG).</p>
+              )}
+              {adaArtesis && <p>{ATRIBUSI_ARTESIS}</p>}
+            </div>
           )}
-          {aktif.konservasi && (
-            <>
-              <p>
-                <strong>Zona konservasi air tanah</strong>
-              </p>
-              <ul>
-                {KELAS_ZONA_KONSERVASI.map((kelas) => (
-                  <li key={kelas.zona}>
-                    <span
-                      className="lapisan-data-swatch"
-                      style={{ backgroundColor: kelas.warna }}
-                      aria-hidden="true"
-                    />
-                    {kelas.zona}
-                  </li>
-                ))}
-              </ul>
-              <p>{CATATAN_KONSERVASI}</p>
-            </>
-          )}
-          {aktif.hillshade && (
-            <p>Hillshade dari DEMNAS, Ina-Geoportal, Badan Informasi Geospasial (BIG).</p>
-          )}
-          {adaArtesis && <p>{ATRIBUSI_ARTESIS}</p>}
         </div>
       )}
-    </div>
+    </section>
   )
 }
