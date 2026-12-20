@@ -991,7 +991,40 @@ fn router(state: AppState, web_dist: PathBuf, basemap_dir: PathBuf) -> Router {
         .fallback_service(spa)
         .layer(CompressionLayer::new().gzip(true).br(true))
         .layer(TraceLayer::new_for_http())
+        .layer(axum::middleware::from_fn(security_headers))
         .with_state(state)
+}
+
+/// Security header di semua respons (pentest 19 Des 2026). CSP masih
+/// report-only supaya tile peta, foto, dan worker tidak patah diam-diam.
+async fn security_headers(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let mut res = next.run(req).await;
+    let headers = res.headers_mut();
+    for (name, value) in [
+        ("strict-transport-security", "max-age=31536000; includeSubDomains"),
+        ("x-content-type-options", "nosniff"),
+        ("x-frame-options", "SAMEORIGIN"),
+        ("referrer-policy", "strict-origin-when-cross-origin"),
+        ("permissions-policy", "camera=(), microphone=(), geolocation=(self)"),
+        (
+            "content-security-policy-report-only",
+            "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; \
+             style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
+             font-src 'self' data: https://fonts.gstatic.com; \
+             img-src 'self' data: blob: https:; media-src 'self' blob: https:; \
+             connect-src 'self' https: wss:; worker-src 'self' blob:; \
+             object-src 'none'; base-uri 'self'; form-action 'self'; \
+             frame-ancestors 'self'",
+        ),
+    ] {
+        headers
+            .entry(name)
+            .or_insert_with(|| HeaderValue::from_static(value));
+    }
+    res
 }
 
 fn jwt_secret() -> Result<Vec<u8>, String> {
