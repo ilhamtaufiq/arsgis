@@ -121,6 +121,7 @@ describe('hak tulis O&M', () => {
   it('hanya editor dan admin yang boleh mencatat', () => {
     expect(bolehCatat('editor')).toBe(true)
     expect(bolehCatat('admin')).toBe(true)
+    expect(bolehCatat('kpspam')).toBe(true)
     expect(bolehCatat('viewer')).toBe(false)
     expect(bolehCatat(undefined)).toBe(false)
   })

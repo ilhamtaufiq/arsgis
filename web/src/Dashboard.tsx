@@ -1,6 +1,6 @@
 import './preflight.css'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { fetchMe, fetchNetworks } from './api'
+import { fetchMe, fetchNetworks, kpspamTanpaUnit } from './api'
 import { fetchDashboard, type DashboardData } from './dashboardApi'
 import { Combobox } from '@/components/Combobox'
 import { FeaturesChart } from '@/components/features-chart'
@@ -128,7 +128,9 @@ export function DashboardPage() {
           <h1 className="text-2xl font-semibold tracking-tight">Dasbor</h1>
           <p className="text-sm text-muted-foreground">
             {unitId === null
-              ? 'Ringkasan jaringan semua unit SPAM.'
+              ? me.data?.role === 'kpspam'
+                ? 'Ringkasan jaringan unit SPAM tugas Anda.'
+                : 'Ringkasan jaringan semua unit SPAM.'
               : namaUnit
                 ? `Ringkasan jaringan unit SPAM ${namaUnit}.`
                 : 'Ringkasan jaringan unit SPAM terpilih.'}
@@ -139,7 +141,7 @@ export function DashboardPage() {
             id="pemilih-unit"
             label="Unit SPAM"
             options={[
-              { value: '', label: 'Semua unit SPAM' },
+              { value: '', label: me.data?.role === 'kpspam' ? 'Semua unit tugas' : 'Semua unit SPAM' },
               ...units.map((u) => ({ value: String(u.id), label: u.nama })),
             ]}
             value={unitId === null ? '' : String(unitId)}
@@ -198,7 +200,14 @@ export function DashboardPage() {
         </p>
       )}
 
-      {kosong && (
+      {kosong && kpspamTanpaUnit(me.data ?? null) && (
+        <StatusState
+          tipe="kosong"
+          judul="Akun belum ditugaskan unit"
+          deskripsi="Akun KPSPAM ini belum ditugaskan unit SPAM oleh admin, jadi belum ada data yang bisa ditampilkan. Hubungi admin untuk penugasan unit."
+        />
+      )}
+      {kosong && !kpspamTanpaUnit(me.data ?? null) && (
         <StatusState
           tipe="kosong"
           judul="Belum ada data jaringan"

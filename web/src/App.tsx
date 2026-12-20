@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AsetFormPanel, AsetModeBar } from './AsetEditor'
-import { canSeeCustomerData, fetchFeatures, fetchMe, fetchNetworks } from './api'
+import { canSeeCustomerData, fetchFeatures, fetchMe, fetchNetworks, kpspamTanpaUnit } from './api'
 import { DesaInfo, InfoPanel } from './InfoPanel'
 import { CekTitikPanel } from './CekTitikPanel'
 import { fetchDesaGeo } from './cakupanApi'
@@ -235,6 +235,12 @@ export function App() {
           {cakupanOpen && <Legend />}
           <FeatureLegend hitung={hitungJenis} srBoleh={customerAllowed} />
         </div>
+        {kpspamTanpaUnit(user) && (
+          <div className="unit-empty" role="status">
+            <strong>Akun belum ditugaskan unit.</strong>
+            <span>Akun KPSPAM ini belum ditugaskan unit SPAM oleh admin, jadi belum ada jaringan yang ditampilkan. Hubungi admin untuk penugasan unit.</span>
+          </div>
+        )}
         {networkId !== null && !features.isFetching && !features.isError && visible.length === 0 && (
           <div className="unit-empty" role="status">
             <strong>Unit ini belum memiliki aset di peta.</strong>

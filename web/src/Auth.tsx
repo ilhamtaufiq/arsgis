@@ -7,6 +7,7 @@ const LABEL_PERAN: Record<User['role'], string> = {
   viewer: 'Pengamat',
   kepala_desa: 'Kepala desa',
   bendahara: 'Bendahara',
+  kpspam: 'KPSPAM',
 }
 
 type Props = {

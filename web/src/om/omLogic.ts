@@ -165,7 +165,7 @@ export function formatRupiah(n: number | null): string {
   return `Rp ${n.toLocaleString('id-ID', { maximumFractionDigits: 0 })}`
 }
 
-/** Editor dan admin boleh mencatat dan memperbarui. Viewer dan kepala desa hanya membaca. */
+/** Editor, admin, dan kpspam boleh mencatat dan memperbarui (kpspam hanya unit tugasnya, ditegakkan backend). */
 export function bolehCatat(role: string | undefined): boolean {
-  return role === 'editor' || role === 'admin'
+  return role === 'editor' || role === 'admin' || role === 'kpspam'
 }

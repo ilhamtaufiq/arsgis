@@ -535,18 +535,31 @@ impl Store {
     }
 
     /// Aset yang sedang terhapus, terbaru dihapus di atas. Mengembalikan halaman dan jumlah seluruhnya.
-    pub async fn daftar_terhapus(&self, limit: i64, offset: i64) -> Result<(Vec<TerhapusRow>, i64), StoreError> {
-        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM features WHERE deleted_at IS NOT NULL")
-            .fetch_one(&self.pool)
-            .await?;
+    /// `scope` membatasi ke unit tugas akun kpspam (None = global); total ikut tersaring.
+    pub async fn daftar_terhapus(
+        &self,
+        limit: i64,
+        offset: i64,
+        scope: Option<&[i64]>,
+    ) -> Result<(Vec<TerhapusRow>, i64), StoreError> {
+        let scope: Option<Vec<i64>> = scope.map(|ids| ids.to_vec());
+        let total: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM features WHERE deleted_at IS NOT NULL \
+             AND ($1::bigint[] IS NULL OR network_id = ANY($1))",
+        )
+        .bind(&scope)
+        .fetch_one(&self.pool)
+        .await?;
         let rows = sqlx::query(
             "SELECT id, kode_aset, nama, feature_type AS jenis, network_id, \
                     to_char(deleted_at, 'YYYY-MM-DD\"T\"HH24:MI:SSOF') AS deleted_at \
              FROM features WHERE deleted_at IS NOT NULL \
+               AND ($3::bigint[] IS NULL OR network_id = ANY($3)) \
              ORDER BY deleted_at DESC, id DESC LIMIT $1 OFFSET $2",
         )
         .bind(limit)
         .bind(offset)
+        .bind(&scope)
         .fetch_all(&self.pool)
         .await?;
         let daftar = rows
@@ -710,7 +723,7 @@ mod pulih_tests {
         .await
         .unwrap();
         let store = Store::from_pool(pool);
-        let (daftar, total) = store.daftar_terhapus(50, 0).await.unwrap();
+        let (daftar, total) = store.daftar_terhapus(50, 0, None).await.unwrap();
         assert_eq!(total, 1);
         assert_eq!(daftar.len(), 1);
         assert_eq!(daftar[0].id, id);

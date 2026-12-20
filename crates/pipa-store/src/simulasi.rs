@@ -177,6 +177,7 @@ impl Store {
         dibuat_oleh: &str,
         izinkan_ganda: bool,
         aset: &[AsetEpanet],
+        scope: Option<&[i64]>,
     ) -> Result<ImporEpanetHasil, StoreError> {
         let mut tx = self.pool.begin().await?;
 
@@ -192,7 +193,7 @@ impl Store {
         }
 
         if !izinkan_ganda {
-            let kandidat = impor_kelola::kandidat_hash(&mut *tx, file_sha256).await?;
+            let kandidat = impor_kelola::kandidat_hash(&mut *tx, file_sha256, scope).await?;
             if let Some(dup) = pipa_core::impor::cari_duplikat(file_sha256, None, &kandidat) {
                 return Ok(ImporEpanetHasil::Duplikat(dup.clone()));
             }

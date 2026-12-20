@@ -46,6 +46,8 @@ pub struct KandidatDuplikat {
     pub created_at: String,
     /// sha256 berkas asli dalam hex.
     pub file_sha256: String,
+    /// Jaringan unit batch ini; dipakai menyaring kandidat ke unit tugas akun kpspam.
+    pub network_id: Option<i64>,
 }
 
 /// Pilih batch committed pertama yang berkas aslinya sama dengan `hash`.
@@ -73,6 +75,7 @@ mod tests {
             nama_file: format!("impor-{id}.kml"),
             created_at: "2026-10-01T08:00:00+07:00".into(),
             file_sha256: hash.into(),
+            network_id: Some(1),
         }
     }
 

@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest'
+import { canReadPelanggan, canSeeCustomerData, kpspamTanpaUnit, type User } from './api'
+
+const pengguna = (role: User['role'], network_ids?: number[]): User => ({
+  username: `u-${role}`,
+  role,
+  network_ids,
+})
+
+describe('izin peran kpspam', () => {
+  it('kpspam boleh membaca dan mengelola pelanggan seperti editor', () => {
+    expect(canSeeCustomerData(pengguna('kpspam', [1]))).toBe(true)
+    expect(canReadPelanggan(pengguna('kpspam', [1]))).toBe(true)
+  })
+
+  it('peran lain tidak berubah', () => {
+    expect(canSeeCustomerData(pengguna('bendahara'))).toBe(false)
+    expect(canReadPelanggan(pengguna('bendahara'))).toBe(true)
+    expect(canReadPelanggan(pengguna('viewer'))).toBe(false)
+    expect(canReadPelanggan(null)).toBe(false)
+  })
+
+  it('kpspamTanpaUnit hanya untuk kpspam tanpa penugasan', () => {
+    expect(kpspamTanpaUnit(pengguna('kpspam', []))).toBe(true)
+    expect(kpspamTanpaUnit(pengguna('kpspam'))).toBe(true)
+    expect(kpspamTanpaUnit(pengguna('kpspam', [2]))).toBe(false)
+    expect(kpspamTanpaUnit(pengguna('editor'))).toBe(false)
+    expect(kpspamTanpaUnit(null)).toBe(false)
+  })
+})

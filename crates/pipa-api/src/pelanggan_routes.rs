@@ -44,15 +44,21 @@ struct DaftarParams {
 /// Daftar pelanggan dengan pencarian nama atau nomor meter, dan filter dusun, status, dan desa.
 async fn daftar_pelanggan(
     State(state): State<AppState>,
-    _: Diizinkan<PelangganBaca>,
+    Diizinkan { scope, .. }: Diizinkan<PelangganBaca>,
     Query(p): Query<DaftarParams>,
 ) -> Result<Json<Value>, ApiError> {
     let status = match p.status.as_deref().filter(|s| !s.is_empty()) {
         None => None,
         Some(s) => Some(StatusPelanggan::parse(s).map_err(|m| bad_request(&m))?),
     };
-    let filter =
-        FilterPelanggan { q: p.q, desa_id: p.desa_id, dusun_id: p.dusun_id, status, limit: p.limit.unwrap_or(200) };
+    let filter = FilterPelanggan {
+        q: p.q,
+        desa_id: p.desa_id,
+        dusun_id: p.dusun_id,
+        status,
+        limit: p.limit.unwrap_or(200),
+        network_ids: scope.network_ids.clone(),
+    };
     let rows = state.store.list_pelanggan(&filter).await?;
     Ok(Json(json!({ "data": rows })))
 }
@@ -67,18 +73,19 @@ struct SrParams {
 /// Titik SR untuk dipilih saat menambah pelanggan.
 async fn daftar_sr(
     State(state): State<AppState>,
-    _: Diizinkan<PelangganBaca>,
+    Diizinkan { scope, .. }: Diizinkan<PelangganBaca>,
     Query(p): Query<SrParams>,
 ) -> Result<Json<Value>, ApiError> {
-    let rows = state.store.list_sr(p.desa_id, p.dusun_id, p.q.as_deref()).await?;
+    let rows = state.store.list_sr(p.desa_id, p.dusun_id, p.q.as_deref(), scope.network_scope()).await?;
     Ok(Json(json!({ "data": rows })))
 }
 
 async fn detail_pelanggan(
     State(state): State<AppState>,
-    _: Diizinkan<PelangganBaca>,
+    Diizinkan { scope, .. }: Diizinkan<PelangganBaca>,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
+    scope.wajib_objek_network(state.store.jaringan_pelanggan(id).await?, "pelanggan tidak ditemukan")?;
     let row = state.store.get_pelanggan(id).await?.ok_or_else(pelanggan_tidak_ditemukan)?;
     Ok(Json(json!({ "data": row })))
 }
@@ -106,12 +113,36 @@ fn isian_pelanggan(body: &[u8]) -> Result<pipa_core::PelangganIsian, ApiError> {
     validasi_pelanggan(&m).map_err(|m| bad_request(&m))
 }
 
+/// SR tujuan isian harus berada di unit tugas akun kpspam. SR unit lain
+/// diperlakukan sama seperti SR tidak valid (422), supaya keberadaannya
+/// tidak bocor; peran global tidak dibatasi.
+async fn periksa_sr_scope(
+    state: &AppState,
+    scope: &crate::otorisasi::Scope,
+    sr_feature_id: i64,
+) -> Result<(), ApiError> {
+    if scope.terbatas() {
+        let network_id = state.store.jaringan_fitur(sr_feature_id).await?;
+        if !network_id.is_some_and(|id| scope.boleh_network(id)) {
+            return Err(ApiError(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "titik SR tidak ditemukan atau sudah dihapus".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 async fn tambah_pelanggan(
     State(state): State<AppState>,
-    Diizinkan { user, .. }: Diizinkan<PelangganKelola>,
+    Diizinkan { user, scope, .. }: Diizinkan<PelangganKelola>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
     let isian = isian_pelanggan(&body)?;
+    if let Some(desa_id) = isian.desa_id {
+        scope.wajib_desa(desa_id)?;
+    }
+    periksa_sr_scope(&state, &scope, isian.sr_feature_id).await?;
     let hasil = state.store.tambah_pelanggan(&isian, &user.username).await?;
     if let PelangganTulis::Berhasil(row) = &hasil {
         tracing::info!(user = %user.username, pelanggan = row.id, "pelanggan ditambah");
@@ -121,11 +152,16 @@ async fn tambah_pelanggan(
 
 async fn ubah_pelanggan(
     State(state): State<AppState>,
-    Diizinkan { user, .. }: Diizinkan<PelangganKelola>,
+    Diizinkan { user, scope, .. }: Diizinkan<PelangganKelola>,
     Path(id): Path<i64>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
+    scope.wajib_objek_network(state.store.jaringan_pelanggan(id).await?, "pelanggan tidak ditemukan")?;
     let isian = isian_pelanggan(&body)?;
+    if let Some(desa_id) = isian.desa_id {
+        scope.wajib_desa(desa_id)?;
+    }
+    periksa_sr_scope(&state, &scope, isian.sr_feature_id).await?;
     let hasil = state.store.ubah_pelanggan(id, &isian, &user.username).await?;
     if let PelangganTulis::Berhasil(_) = &hasil {
         tracing::info!(user = %user.username, pelanggan = id, "pelanggan diubah");
@@ -135,9 +171,10 @@ async fn ubah_pelanggan(
 
 async fn riwayat_pelanggan(
     State(state): State<AppState>,
-    _: Diizinkan<PelangganBaca>,
+    Diizinkan { scope, .. }: Diizinkan<PelangganBaca>,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
+    scope.wajib_objek_network(state.store.jaringan_pelanggan(id).await?, "pelanggan tidak ditemukan")?;
     let riwayat = state.store.riwayat_pelanggan(id).await?.ok_or_else(pelanggan_tidak_ditemukan)?;
     Ok(Json(json!({ "data": riwayat })))
 }
@@ -145,9 +182,10 @@ async fn riwayat_pelanggan(
 /// Dusun satu desa. Kepala desa dan peran lain yang punya `BacaCakupan` ikut melihat daftarnya.
 async fn daftar_dusun(
     State(state): State<AppState>,
-    _: Diizinkan<CakupanBaca>,
+    Diizinkan { scope, .. }: Diizinkan<CakupanBaca>,
     Path(desa_id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
+    scope.wajib_desa(desa_id)?;
     if !state.store.desa_aktif(desa_id).await? {
         return Err(desa_tidak_ditemukan());
     }
@@ -171,10 +209,11 @@ fn isian_dusun(body: &[u8]) -> Result<pipa_core::DusunIsian, ApiError> {
 
 async fn tambah_dusun(
     State(state): State<AppState>,
-    Diizinkan { user, .. }: Diizinkan<DataKelola>,
+    Diizinkan { user, scope, .. }: Diizinkan<DataKelola>,
     Path(desa_id): Path<i64>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
+    scope.wajib_desa(desa_id)?;
     let isian = isian_dusun(&body)?;
     let hasil = state.store.tambah_dusun(desa_id, &isian, &user.username).await?;
     respons_dusun(hasil, StatusCode::CREATED)
@@ -182,10 +221,15 @@ async fn tambah_dusun(
 
 async fn ubah_dusun(
     State(state): State<AppState>,
-    Diizinkan { user, .. }: Diizinkan<DataKelola>,
+    Diizinkan { user, scope, .. }: Diizinkan<DataKelola>,
     Path(id): Path<i64>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
+    // Dusun desa lain menjawab 404, sama seperti dusun tidak ada.
+    match state.store.desa_dusun(id).await? {
+        Some(desa_id) if scope.boleh_desa(desa_id) => {}
+        _ => return Err(ApiError(StatusCode::NOT_FOUND, "dusun tidak ditemukan".into())),
+    }
     let isian = isian_dusun(&body)?;
     let hasil = state.store.ubah_dusun(id, &isian, &user.username).await?;
     respons_dusun(hasil, StatusCode::OK)
@@ -199,10 +243,11 @@ struct SetDusunBody {
 
 async fn set_dusun_sr(
     State(state): State<AppState>,
-    _: Diizinkan<PelangganKelola>,
+    Diizinkan { scope, .. }: Diizinkan<PelangganKelola>,
     Path(feature_id): Path<i64>,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    scope.wajib_objek_network(state.store.jaringan_fitur(feature_id).await?, "titik SR tidak ditemukan")?;
     let b: SetDusunBody = parse_body(&body)?;
     match state.store.set_dusun_sr(feature_id, b.dusun_id).await? {
         SetDusunHasil::Berhasil => Ok(Json(json!({ "ok": true, "feature_id": feature_id, "dusun_id": b.dusun_id }))),
@@ -230,9 +275,10 @@ fn baris_cakupan(d: &DusunCakupan) -> Value {
 /// Hanya angka agregat. Nama dan nomor meter pelanggan tidak ikut.
 async fn cakupan_desa(
     State(state): State<AppState>,
-    _: Diizinkan<CakupanBaca>,
+    Diizinkan { scope, .. }: Diizinkan<CakupanBaca>,
     Path(desa_id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
+    scope.wajib_desa(desa_id)?;
     if !state.store.desa_aktif(desa_id).await? {
         return Err(desa_tidak_ditemukan());
     }
@@ -259,9 +305,10 @@ async fn cakupan_desa(
 /// Riwayat koreksi Pokmas satu desa. Berisi nama pengurus, jadi hanya untuk operator dan admin.
 async fn riwayat_pokmas(
     State(state): State<AppState>,
-    _: Diizinkan<NamaPokmasBaca>,
+    Diizinkan { scope, .. }: Diizinkan<NamaPokmasBaca>,
     Path(desa_id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
+    scope.wajib_desa(desa_id)?;
     let riwayat = state.store.riwayat_pokmas(desa_id).await?.ok_or_else(desa_tidak_ditemukan)?;
     Ok(Json(json!({ "data": riwayat })))
 }

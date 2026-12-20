@@ -107,7 +107,7 @@ async fn om_foto_dibatasi_lima_per_laporan(pool: PgPool) {
     let keenam = store.tambah_foto(g.id, &format!("{:032x}.png", 99), "image/png", 1024, "operator").await;
     assert!(matches!(keenam, Err(StoreError::Om(OmError::Aturan(_)))), "{keenam:?}");
     let daftar = store
-        .daftar_gangguan(FilterGangguan { network_id: Some(network), ..Default::default() }, 10)
+        .daftar_gangguan(FilterGangguan { network_id: Some(network), ..Default::default() }, 10, None)
         .await
         .unwrap();
     assert_eq!(daftar[0].foto.len(), 5);

@@ -1,6 +1,6 @@
 import { useState, type DragEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { canSeeCustomerData, fetchMe, fetchNetworks } from './api'
+import { canSeeCustomerData, fetchMe, fetchNetworks, kpspamTanpaUnit } from './api'
 import { commitImport, uploadKml, type StagedImport } from './importApi'
 import { pesanDuplikat, pesanGalatSimpan } from './importLogic'
 import { fetchPekerjaan } from './pekerjaanApi'
@@ -57,6 +57,22 @@ export function ImporPage() {
   }
 
   const units = (networks.data ?? []).filter((n) => n.unit_spam_id !== null)
+
+  if (kpspamTanpaUnit(me.data ?? null)) {
+    return (
+      <div className="impor">
+        <h1 className="impor-h1">Impor data</h1>
+        <div className="impor-card">
+          <h2 className="impor-judul">Akun belum ditugaskan unit</h2>
+          <p role="status">
+            Akun KPSPAM ini belum ditugaskan unit SPAM oleh admin, jadi belum ada unit tujuan impor.
+            Hubungi admin untuk penugasan unit.
+          </p>
+          <a href="/peta">Kembali ke peta</a>
+        </div>
+      </div>
+    )
+  }
 
   function pilihBerkas(f: File | null) {
     if (f && !/\.(kml|kmz)$/i.test(f.name)) {

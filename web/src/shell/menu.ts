@@ -31,6 +31,10 @@ export function menuUntukUser(user: User | null): ItemMenu[] {
     switch (item.id) {
       case 'pelanggan':
         return canReadPelanggan(user)
+      case 'simulasi':
+        // Tahap ini menu Simulasi disembunyikan untuk kpspam; backend tetap
+        // membatasi endpoint simulasi ke unit tugas bila diakses langsung.
+        return user.role !== 'kpspam'
       case 'impor':
         return canSeeCustomerData(user)
       case 'admin':

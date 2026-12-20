@@ -15,15 +15,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-type AdminUser = { id: number; username: string; role: Role; active: boolean; created_at: string }
+type AdminUser = { id: number; username: string; role: Role; active: boolean; created_at: string; network_ids: number[] }
 type AdminImport = { id: number; nama_file: string; status: string; network_id: number | null; dibuat_oleh: string; jumlah_fitur: number | null; waktu: string }
 
-const ROLES: Role[] = ['admin', 'editor', 'kepala_desa', 'bendahara', 'viewer']
+const ROLES: Role[] = ['admin', 'editor', 'kpspam', 'kepala_desa', 'bendahara', 'viewer']
 
 // Label peran untuk tampilan; nilai yang dikirim ke API tetap sama.
 const LABEL_PERAN: Record<Role, string> = {
   admin: 'Admin',
   editor: 'Editor',
+  kpspam: 'KPSPAM',
   kepala_desa: 'Kepala desa',
   bendahara: 'Bendahara',
   viewer: 'Pengamat',
@@ -104,17 +105,55 @@ function RoleSelect({ value, label, onChange }: { value: Role; label: string; on
   )
 }
 
+type PilihanUnit = { id: number; nama: string }
+
+/** Pilihan unit tugas akun kpspam: satu atau lebih unit SPAM. */
+function UnitMultiSelect({
+  units,
+  value,
+  label,
+  onChange,
+}: {
+  units: PilihanUnit[]
+  value: number[]
+  label: string
+  onChange: (ids: number[]) => void
+}) {
+  if (units.length === 0) {
+    return <p className="text-sm text-muted-foreground">Belum ada unit SPAM yang bisa ditugaskan.</p>
+  }
+  return (
+    <div className="grid max-h-44 gap-1 overflow-y-auto rounded-md border border-border p-2" role="group" aria-label={label}>
+      {units.map((u) => (
+        <label key={u.id} className="flex min-h-9 items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="h-4 w-4"
+            checked={value.includes(u.id)}
+            onChange={(e) =>
+              onChange(e.target.checked ? [...value, u.id] : value.filter((id) => id !== u.id))
+            }
+          />
+          {u.nama}
+        </label>
+      ))}
+    </div>
+  )
+}
+
 function UsersTab({ currentUser }: { currentUser: string }) {
   const queryClient = useQueryClient()
   const users = useQuery({
     queryKey: ['admin-users'],
     queryFn: () => call<{ data: AdminUser[] }>('GET', '/api/v1/admin/users').then((r) => r.data),
   })
+  const networks = useQuery({ queryKey: ['networks'], queryFn: fetchNetworks })
+  const units = (networks.data ?? []).filter((n) => n.unit_spam_id !== null)
   const [error, setError] = useState<string | null>(null)
-  const [form, setForm] = useState({ username: '', password: '', role: 'viewer' as Role })
+  const [form, setForm] = useState({ username: '', password: '', role: 'viewer' as Role, network_ids: [] as number[] })
 
   const update = useMutation({
-    mutationFn: (args: { id: number; patch: { role?: Role; active?: boolean } }) =>
+    mutationFn: (args: { id: number; patch: { role?: Role; active?: boolean; network_ids?: number[] } }) =>
       call('PATCH', `/api/v1/admin/users/${args.id}`, args.patch),
     onSuccess: () => {
       setError(null)
@@ -124,10 +163,16 @@ function UsersTab({ currentUser }: { currentUser: string }) {
   })
 
   const create = useMutation({
-    mutationFn: () => call('POST', '/api/v1/admin/users', form),
+    mutationFn: () =>
+      call('POST', '/api/v1/admin/users', {
+        username: form.username,
+        password: form.password,
+        role: form.role,
+        network_ids: form.role === 'kpspam' ? form.network_ids : [],
+      }),
     onSuccess: () => {
       setError(null)
-      setForm({ username: '', password: '', role: 'viewer' })
+      setForm({ username: '', password: '', role: 'viewer', network_ids: [] })
       queryClient.invalidateQueries({ queryKey: ['admin-users'] })
     },
     onError: (e) => setError((e as Error).message),
@@ -159,6 +204,20 @@ function UsersTab({ currentUser }: { currentUser: string }) {
               <Label>Peran</Label>
               <RoleSelect value={form.role} label="Peran baru" onChange={(role) => setForm({ ...form, role })} />
             </div>
+            {form.role === 'kpspam' && (
+              <div className="grid gap-1.5 sm:col-span-2">
+                <Label>Unit tugas KPSPAM</Label>
+                <UnitMultiSelect
+                  units={units}
+                  value={form.network_ids}
+                  label="Unit tugas pengguna baru"
+                  onChange={(network_ids) => setForm({ ...form, network_ids })}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Akun KPSPAM hanya bisa mengakses unit yang dipilih. Boleh dikosongkan dulu dan ditugaskan kemudian.
+                </p>
+              </div>
+            )}
             <div className="flex items-end">
               <Button type="submit" className="h-11" disabled={create.isPending}>
                 {create.isPending ? 'Membuat…' : 'Buat pengguna'}
@@ -180,6 +239,7 @@ function UsersTab({ currentUser }: { currentUser: string }) {
                 <TableRow>
                   <TableHead>Nama pengguna</TableHead>
                   <TableHead>Peran</TableHead>
+                  <TableHead>Unit tugas</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Dibuat</TableHead>
                 </TableRow>
@@ -193,6 +253,18 @@ function UsersTab({ currentUser }: { currentUser: string }) {
                     </TableCell>
                     <TableCell>
                       <RoleSelect value={u.role} label={`Peran ${u.username}`} onChange={(role) => update.mutate({ id: u.id, patch: { role } })} />
+                    </TableCell>
+                    <TableCell>
+                      {u.role === 'kpspam' ? (
+                        <UnitMultiSelect
+                          units={units}
+                          value={u.network_ids ?? []}
+                          label={`Unit tugas ${u.username}`}
+                          onChange={(network_ids) => update.mutate({ id: u.id, patch: { network_ids } })}
+                        />
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell>
                       <Button

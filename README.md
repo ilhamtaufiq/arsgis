@@ -16,7 +16,7 @@ WebGIS perpipaan SPAM (Sistem Penyediaan Air Minum) Kabupaten Cianjur: peta jari
 - **Admin** (`/admin`): pengelolaan pengguna dan peran, jaringan, daftar impor, dan sinkronisasi Arumanis (jalankan sekarang dan riwayatnya).
 - **Sinkronisasi baca-saja dari APIAMIS**: desa dan capaian SPM, unit SPAM dan pengelolanya (Pokmas), dan daftar pekerjaan. Berjalan berkala, dapat dijalankan manual dari halaman Admin atau CLI. arsgis tidak menulis balik ke APIAMIS.
 - **Elevasi DEMNAS dan layer air tanah**: deteksi elevasi memakai DEMNAS Badan Informasi Geospasial (Ina-Geoportal, ±8,3 m) dari tile GeoTIFF di server, dengan cadangan DEM Copernicus 90 m (Open-Meteo) di luar cakupannya; nilai manual tidak ditimpa deteksi otomatis. Di peta ada layer hillshade DEMNAS serta Cekungan Air Tanah dan Zona Konservasi dari ARTESIS (Badan Geologi, Kementerian ESDM), lengkap dengan legenda dan atribusi. Peta dasar: Peta (PMTiles OSM) dan Satelit Esri.
-- **Autentikasi sendiri**: username dan password dengan cookie sesi `HttpOnly`, lima peran (`viewer`, `kepala_desa`, `bendahara`, `editor`, `admin`). Tidak ada registrasi publik dan tidak memakai SSO Arumanis.
+- **Autentikasi sendiri**: username dan password dengan cookie sesi `HttpOnly`, enam peran (`viewer`, `kepala_desa`, `bendahara`, `editor`, `kpspam`, `admin`). Tidak ada registrasi publik dan tidak memakai SSO Arumanis.
 
 ## Arsitektur
 
@@ -70,7 +70,8 @@ cargo run -p pipa-api
 psql "$DATABASE_URL" -f crates/pipa-store/seed/dev.sql
 
 # 5. Akun login. Password minimal 10 karakter, dari PIPA_PASSWORD atau stdin.
-#    Peran: viewer, kepala_desa, bendahara, editor, admin.
+#    Peran: viewer, kepala_desa, bendahara, editor, kpspam, admin.
+#    Akun kpspam dapat diberi unit tugas lewat argumen network_id tambahan atau halaman Admin.
 PIPA_PASSWORD='ganti-dengan-password' cargo run -p pipa-api -- create-user admin_dev admin
 
 # 6. Batas desa (sekali, atau saat GeoJSON diperbarui) dan sinkron data dari APIAMIS:
@@ -179,7 +180,10 @@ Bbox GeoJSON dibatasi maksimal 2 derajat per sisi. Impor menerima KML atau KMZ (
 | `viewer`, `kepala_desa` | Halaman aplikasi, aset non-SR, ringkasan cakupan |
 | `bendahara` | Seperti `viewer`, ditambah membaca data pelanggan dan SR |
 | `editor` (operator/teknisi) | Mengelola aset, impor, pelanggan, dusun, dan koreksi Pokmas; membaca nama pengurus Pokmas |
-| `admin` | Semua akses editor, ditambah pengelolaan pengguna, jaringan, katalog, dan sinkronisasi |
+| `kpspam` | Seperti editor, tetapi hanya untuk unit SPAM yang ditugaskan admin (satu atau lebih): aset, pelanggan/SR, impor, O&M, dan dasbor unit tugasnya. Tanpa Admin, pengelolaan katalog, sinkronisasi, dan kelengkapan semua desa. Akun tanpa penugasan tidak melihat data unit mana pun |
+| `admin` | Semua akses editor, ditambah pengelolaan pengguna (termasuk penugasan unit akun `kpspam`), jaringan, katalog, dan sinkronisasi |
+
+Penugasan unit akun `kpspam` disimpan di tabel `user_networks` dan dibaca dari basis data pada setiap permintaan, sehingga pencabutan penugasan, perubahan peran, dan penonaktifan langsung berlaku tanpa menunggu sesi kedaluwarsa. Permintaan ke unit atau desa eksplisit di luar tugas ditolak 403; objek per id milik unit lain menjawab 404; daftar dan agregat tersaring ke unit tugas. Admin mengatur penugasan lewat `network_ids` pada `POST`/`PATCH /admin/users` atau pilihan unit di halaman Admin.
 
 ## Pengujian dan verifikasi lokal
 
