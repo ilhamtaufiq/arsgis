@@ -3,6 +3,7 @@
 mod auth;
 mod demnas;
 mod otorisasi;
+mod keuangan_routes;
 mod kpspam_routes;
 mod pelanggan_routes;
 mod simulasi_routes;
@@ -93,6 +94,8 @@ impl From<StoreError> for ApiError {
         match e {
             StoreError::TooManyFeatures => ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()),
             StoreError::Om(o) => ApiError::from(o),
+            StoreError::Aturan(m) => ApiError(StatusCode::BAD_REQUEST, m),
+            StoreError::Konflik(m) => ApiError(StatusCode::CONFLICT, m),
             StoreError::Duplicate => ApiError(StatusCode::CONFLICT, "slug sudah dipakai".into()),
             StoreError::Constraint => ApiError(
                 StatusCode::BAD_REQUEST,
@@ -1134,6 +1137,7 @@ fn router(state: AppState, web_dist: PathBuf, basemap_dir: PathBuf) -> Router {
         .route("/api/v1/imports/{id}/batal", post(batal_import))
         .route("/api/v1/pekerjaan", get(list_pekerjaan))
         .merge(kpspam_routes::routes())
+        .merge(keuangan_routes::routes())
         .merge(pelanggan_routes::router())
         .merge(simulasi_routes::routes())
         // Operasi dan pemeliharaan (Tahap C): gangguan, perbaikan, jadwal perawatan, dan rehabilitasi.

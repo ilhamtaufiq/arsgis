@@ -223,6 +223,10 @@ syarat! {
     NamaPokmasBaca => BacaNamaPokmas,
     /// Membaca ringkasan cakupan per dusun dan desa.
     CakupanBaca => BacaCakupan,
+    /// Membaca keuangan KPSPAM (editor dan bendahara baca-saja).
+    KeuanganBaca => BacaKeuangan,
+    /// Mengubah keuangan KPSPAM (hanya kpspam unit tugas dan admin).
+    KeuanganKelola => KelolaKeuangan,
 }
 
 #[cfg(test)]

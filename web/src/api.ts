@@ -30,6 +30,16 @@ export function kpspamTanpaUnit(user: User | null): boolean {
   return user?.role === 'kpspam' && (user.network_ids?.length ?? 0) === 0
 }
 
+/** Boleh membaca keuangan KPSPAM. Editor dan bendahara baca-saja. */
+export function canReadKeuangan(user: User | null): boolean {
+  return canSeeCustomerData(user) || user?.role === 'bendahara'
+}
+
+/** Boleh mengubah keuangan KPSPAM: hanya kpspam (unit tugas) dan admin. */
+export function canManageKeuangan(user: User | null): boolean {
+  return user?.role === 'kpspam' || user?.role === 'admin'
+}
+
 /** Boleh membaca daftar dan detail pelanggan. Bendahara ikut, tetapi tidak mengubah. */
 export function canReadPelanggan(user: User | null): boolean {
   return canSeeCustomerData(user) || user?.role === 'bendahara'

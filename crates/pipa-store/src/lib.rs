@@ -24,6 +24,8 @@ pub use pokmas::{
 
 mod kpspam;
 pub use kpspam::{AsetUnitRow, DashboardKpspam, FilterAsetUnit};
+mod keuangan;
+pub use keuangan::*;
 mod scope;
 mod cakupan;
 mod cek_titik;
@@ -76,6 +78,12 @@ pub enum StoreError {
     /// Galat aturan O&M dari pipa-core (masukan, aturan, atau tidak ditemukan).
     #[error("{0}")]
     Om(#[from] pipa_core::om::OmError),
+    /// Isian atau tindakan melanggar aturan domain (mis. keuangan).
+    #[error("{0}")]
+    Aturan(String),
+    /// Tindakan bertabrakan dengan keadaan sekarang (mis. void dua kali).
+    #[error("{0}")]
+    Konflik(String),
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
