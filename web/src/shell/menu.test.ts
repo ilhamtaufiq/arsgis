@@ -23,6 +23,10 @@ describe('menuUntukUser', () => {
     expect(idMenu('editor')).toEqual(['dashboard', 'peta', 'simulasi', 'pelanggan', 'om', 'impor'])
   })
 
+  it('kpspam melihat Dasbor, Peta, Pelanggan, O&M, dan Impor tanpa Simulasi dan Admin', () => {
+    expect(idMenu('kpspam')).toEqual(['dashboard', 'peta', 'pelanggan', 'om', 'impor'])
+  })
+
   it('admin melihat semua item', () => {
     expect(idMenu('admin')).toEqual(['dashboard', 'peta', 'simulasi', 'pelanggan', 'om', 'impor', 'admin'])
   })

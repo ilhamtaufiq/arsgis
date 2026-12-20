@@ -1,9 +1,10 @@
 import type { FeatureCollection } from 'geojson'
 import type { Bbox, Network, PipeFeature } from './types'
 
-export type Role = 'viewer' | 'kepala_desa' | 'bendahara' | 'editor' | 'admin'
+export type Role = 'viewer' | 'kepala_desa' | 'bendahara' | 'editor' | 'kpspam' | 'admin'
 
-export type User = { username: string; role: Role }
+/** network_ids hanya terisi untuk akun kpspam: unit SPAM yang ditugaskan admin. */
+export type User = { username: string; role: Role; network_ids?: number[] }
 
 /** Label peran untuk tampilan. Nilai `editor` ditampilkan sebagai operator/teknisi. */
 export const ROLE_LABEL: Record<Role, string> = {
@@ -11,12 +12,22 @@ export const ROLE_LABEL: Record<Role, string> = {
   kepala_desa: 'Kepala desa',
   bendahara: 'Bendahara',
   editor: 'Editor',
+  kpspam: 'KPSPAM',
   admin: 'Admin',
 }
 
-/** Editor dan admin: boleh melihat sekaligus mengubah data pelanggan (sr) dan aset. Dipakai untuk membuka panel edit. */
+/**
+ * Editor, admin, dan kpspam: boleh melihat sekaligus mengubah data pelanggan (sr) dan aset.
+ * Untuk kpspam backend membatasi semuanya ke unit tugas; panel edit hanya berguna
+ * bila akun sudah ditugaskan unit.
+ */
 export function canSeeCustomerData(user: User | null): boolean {
-  return user?.role === 'editor' || user?.role === 'admin'
+  return user?.role === 'editor' || user?.role === 'admin' || user?.role === 'kpspam'
+}
+
+/** Akun kpspam yang belum ditugaskan unit mana pun oleh admin. */
+export function kpspamTanpaUnit(user: User | null): boolean {
+  return user?.role === 'kpspam' && (user.network_ids?.length ?? 0) === 0
 }
 
 /** Boleh membaca daftar dan detail pelanggan. Bendahara ikut, tetapi tidak mengubah. */

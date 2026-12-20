@@ -1,8 +1,10 @@
 //! Endpoint simulasi EPANET: simpan/daftar/detail/hapus simulasi tersimpan
 //! per unit SPAM, dan impor aset dari model .inp menjadi aset unit SPAM.
 //!
-//! Semua endpoint butuh peran editor/admin (sama seperti impor KML), karena
-//! simulasi tersimpan bisa berasal dari data SR dan impor menulis aset.
+//! Semua endpoint butuh peran editor/admin/kpspam (sama seperti impor KML),
+//! karena simulasi tersimpan bisa berasal dari data SR dan impor menulis aset.
+//! Akun kpspam terbatas ke unit tugasnya walaupun menu Simulasi disembunyikan
+//! untuk peran itu di frontend tahap ini.
 //! Simulasi itu sendiri berjalan di browser; server hanya menyimpan model.
 
 use axum::{
@@ -193,9 +195,10 @@ fn periksa_impor(body: &ImporBody) -> Result<Vec<AsetEpanet>, String> {
 
 async fn simpan(
     State(state): State<AppState>,
-    Editor(user): Editor,
+    Editor { user, scope }: Editor,
     Json(body): Json<SimpanBody>,
 ) -> Result<Response, ApiError> {
+    scope.wajib_network(body.network_id)?;
     periksa_simpan(&body).map_err(bad_request)?;
     let baru = SimulasiBaru {
         network_id: body.network_id,
@@ -214,21 +217,22 @@ async fn simpan(
 
 async fn daftar(
     State(state): State<AppState>,
-    _: Editor,
+    Editor { scope, .. }: Editor,
     Query(params): Query<DaftarParams>,
 ) -> Result<Json<Value>, ApiError> {
+    scope.wajib_network(params.network_id)?;
     let data = state.store.daftar_simulasi(params.network_id).await?;
     Ok(Json(json!({ "data": data })))
 }
 
 async fn detail(
     State(state): State<AppState>,
-    _: Editor,
+    Editor { scope, .. }: Editor,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
     match state.store.detail_simulasi(id).await? {
-        Some(s) => Ok(Json(json!({ "data": s }))),
-        None => Err(ApiError(
+        Some(s) if scope.boleh_network(s.network_id) => Ok(Json(json!({ "data": s }))),
+        _ => Err(ApiError(
             StatusCode::NOT_FOUND,
             "simulasi tersimpan tidak ditemukan".into(),
         )),
@@ -237,9 +241,11 @@ async fn detail(
 
 async fn hapus(
     State(state): State<AppState>,
-    _: Editor,
+    Editor { scope, .. }: Editor,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
+    let ada = state.store.detail_simulasi(id).await?;
+    scope.wajib_objek_network(ada.map(|s| s.network_id), "simulasi tersimpan tidak ditemukan")?;
     if state.store.hapus_simulasi(id).await? {
         Ok(Json(json!({ "data": { "dihapus": true } })))
     } else {
@@ -252,9 +258,10 @@ async fn hapus(
 
 async fn impor_aset(
     State(state): State<AppState>,
-    Editor(user): Editor,
+    Editor { user, scope }: Editor,
     Json(body): Json<ImporBody>,
 ) -> Result<Response, ApiError> {
+    scope.wajib_network(body.network_id)?;
     let aset = periksa_impor(&body).map_err(bad_request)?;
     let hash = pipa_import::sha256_hex(body.inp.as_bytes());
     let nama_file = {
@@ -274,6 +281,7 @@ async fn impor_aset(
             &user.username,
             body.izinkan_ganda.unwrap_or(false),
             &aset,
+            scope.network_scope(),
         )
         .await?;
     match hasil {

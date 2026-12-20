@@ -72,6 +72,8 @@ pub struct FilterGangguan {
 #[derive(Debug, Clone)]
 pub struct BerkasFoto {
     pub gangguan_id: i64,
+    /// Jaringan laporan pemilik foto, untuk penegakan scope kpspam.
+    pub network_id: i64,
     pub berkas: String,
     pub mime: String,
 }
@@ -168,18 +170,26 @@ impl Store {
     }
 
     /// Daftar laporan, terbaru di atas, lengkap dengan foto.
-    pub async fn daftar_gangguan(&self, filter: FilterGangguan, batas: i64) -> Result<Vec<Gangguan>, StoreError> {
+    /// `scope` membatasi ke unit tugas akun kpspam (None = global).
+    pub async fn daftar_gangguan(
+        &self,
+        filter: FilterGangguan,
+        batas: i64,
+        scope: Option<&[i64]>,
+    ) -> Result<Vec<Gangguan>, StoreError> {
         let rows = sqlx::query(&format!(
             "SELECT {GANGGUAN_COLS} FROM gangguan g \
              WHERE ($1::bigint IS NULL OR g.network_id = $1) \
                AND ($2::bigint IS NULL OR g.feature_id = $2) \
                AND ($3::text IS NULL OR g.status = $3) \
+               AND ($5::bigint[] IS NULL OR g.network_id = ANY($5)) \
              ORDER BY g.dilaporkan_pada DESC, g.id DESC LIMIT $4"
         ))
         .bind(filter.network_id)
         .bind(filter.feature_id)
         .bind(filter.status.map(|s| s.as_str()))
         .bind(batas)
+        .bind(scope.map(|ids| ids.to_vec()))
         .fetch_all(&self.pool)
         .await?;
         let mut daftar = rows.iter().map(gangguan_dari_baris).collect::<Result<Vec<_>, _>>()?;
@@ -333,13 +343,17 @@ impl Store {
 
     /// Berkas foto untuk diunduh. None bila foto tidak ada.
     pub async fn ambil_berkas_foto(&self, foto_id: i64) -> Result<Option<BerkasFoto>, StoreError> {
-        let row = sqlx::query("SELECT gangguan_id, berkas, mime FROM gangguan_foto WHERE id = $1")
+        let row = sqlx::query(
+            "SELECT gf.gangguan_id, gf.berkas, gf.mime, g.network_id \
+             FROM gangguan_foto gf JOIN gangguan g ON g.id = gf.gangguan_id WHERE gf.id = $1",
+        )
             .bind(foto_id)
             .fetch_optional(&self.pool)
             .await?;
         row.map(|r| {
             Ok(BerkasFoto {
                 gangguan_id: r.try_get("gangguan_id")?,
+                network_id: r.try_get("network_id")?,
                 berkas: r.try_get("berkas")?,
                 mime: r.try_get("mime")?,
             })

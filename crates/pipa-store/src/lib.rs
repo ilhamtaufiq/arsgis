@@ -22,6 +22,7 @@ pub use pokmas::{
     efektifkan, PokmasDetail, PokmasEfektif, PokmasInput, PokmasIsian, PokmasOverride, SumberPokmas,
 };
 
+mod scope;
 mod cakupan;
 mod cek_titik;
 pub use cek_titik::{AsetTerdekat, CekTitik, DesaTitik, UnitTitik};
@@ -315,11 +316,13 @@ impl Store {
 
     /// Fitur jaringan dalam bbox, dengan filter jenis opsional. Fitur terhapus (soft delete) dilewati.
     /// `network_id` None berarti semua jaringan (semua unit SPAM).
+    /// `scope` membatasi ke jaringan unit tugas akun kpspam (None = global).
     pub async fn features_in_bbox(
         &self,
         network_id: Option<i64>,
         bbox: Bbox,
         types: Option<&[FeatureType]>,
+        scope: Option<&[i64]>,
     ) -> Result<Vec<FeatureRow>, StoreError> {
         let type_names: Option<Vec<String>> =
             types.map(|ts| ts.iter().map(|t| t.as_str().to_string()).collect());
@@ -337,6 +340,7 @@ impl Store {
                     ST_AsGeoJSON(geom)::text AS geometry \
              FROM features \
              WHERE ($1::bigint IS NULL OR network_id = $1) \
+               AND ($8::bigint[] IS NULL OR network_id = ANY($8)) \
                AND deleted_at IS NULL \
                AND geom && ST_MakeEnvelope($2, $3, $4, $5, 4326) \
                AND ($6::text[] IS NULL OR feature_type = ANY($6)) \
@@ -350,6 +354,7 @@ impl Store {
         .bind(bbox.north)
         .bind(type_names)
         .bind(MAX_FEATURES + 1)
+        .bind(scope.map(|ids| ids.to_vec()))
         .fetch_all(&self.pool)
         .await?;
 
@@ -580,7 +585,13 @@ impl Store {
 
     /// Pindahkan fitur staging yang berada di dalam batas ke `features`. Fitur di luar batas dilewati.
     /// Batch yang sudah di-commit tidak bisa diulang, dan `network_id` harus sama dengan unit batch.
-    pub async fn commit_batch(&self, id: i64, network_id: i64, izinkan_ganda: bool) -> Result<CommitOutcome, StoreError> {
+    pub async fn commit_batch(
+        &self,
+        id: i64,
+        network_id: i64,
+        izinkan_ganda: bool,
+        scope: Option<&[i64]>,
+    ) -> Result<CommitOutcome, StoreError> {
         let mut tx = self.pool.begin().await?;
         let batch: Option<(String, Option<i64>, Option<String>)> = sqlx::query_as(
             "SELECT status, network_id, file_sha256 FROM import_batches WHERE id = $1 FOR UPDATE",
@@ -602,7 +613,7 @@ impl Store {
         }
         // Berkas yang sama tidak diimpor dua kali tanpa persetujuan eksplisit (izinkan_ganda).
         if let (false, Some(hash)) = (izinkan_ganda, file_sha256.as_deref()) {
-            let kandidat = impor_kelola::kandidat_hash(&mut *tx, hash).await?;
+            let kandidat = impor_kelola::kandidat_hash(&mut *tx, hash, scope).await?;
             if let Some(dup) = pipa_core::impor::cari_duplikat(hash, Some(id), &kandidat) {
                 return Ok(CommitOutcome::Duplikat(dup.clone()));
             }
@@ -693,13 +704,17 @@ impl Store {
             .collect())
     }
 
-    pub async fn recent_imports(&self, limit: i64) -> Result<Vec<ImportSummary>, StoreError> {
+    /// Impor terakhir; `scope` membatasi ke unit tugas akun kpspam (None = global).
+    pub async fn recent_imports(&self, limit: i64, scope: Option<&[i64]>) -> Result<Vec<ImportSummary>, StoreError> {
         let rows = sqlx::query(
             "SELECT id, nama_file, status, dibuat_oleh, laporan->>'jumlah_fitur' AS jumlah_fitur, \
                     to_char(created_at, 'YYYY-MM-DD HH24:MI') AS waktu \
-             FROM import_batches ORDER BY id DESC LIMIT $1",
+             FROM import_batches \
+             WHERE ($2::bigint[] IS NULL OR network_id = ANY($2)) \
+             ORDER BY id DESC LIMIT $1",
         )
         .bind(limit)
+        .bind(scope.map(|ids| ids.to_vec()))
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
@@ -723,6 +738,8 @@ pub struct UserSummary {
     pub role: String,
     pub active: bool,
     pub created_at: String,
+    /// Unit tugas akun kpspam; kosong untuk peran lain atau kpspam tanpa penugasan.
+    pub network_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -748,14 +765,23 @@ impl Store {
         )
         .fetch_all(&self.pool)
         .await?;
+        let penugasan = self.penugasan_semua_pengguna().await?;
         Ok(rows
             .iter()
-            .map(|r| UserSummary {
-                id: r.get("id"),
-                username: r.get("username"),
-                role: r.get("role"),
-                active: r.get("active"),
-                created_at: r.get("created_at"),
+            .map(|r| {
+                let id: i64 = r.get("id");
+                UserSummary {
+                    id,
+                    username: r.get("username"),
+                    role: r.get("role"),
+                    active: r.get("active"),
+                    created_at: r.get("created_at"),
+                    network_ids: penugasan
+                        .iter()
+                        .find(|(user_id, _)| *user_id == id)
+                        .map(|(_, ids)| ids.clone())
+                        .unwrap_or_default(),
+                }
             })
             .collect())
     }
@@ -783,7 +809,8 @@ impl Store {
     }
 
     /// Semua batch impor, termasuk yang belum disimpan, terbaru di atas.
-    pub async fn list_imports(&self, limit: i64) -> Result<Vec<ImportAdminRow>, StoreError> {
+    /// `scope` membatasi ke unit tugas akun kpspam (None = global, dipakai admin).
+    pub async fn list_imports(&self, limit: i64, scope: Option<&[i64]>) -> Result<Vec<ImportAdminRow>, StoreError> {
         let rows = sqlx::query(
             "SELECT b.id, b.nama_file, b.status, b.network_id, b.dibuat_oleh, \
                     b.laporan->>'jumlah_fitur' AS jumlah_fitur, \
@@ -792,9 +819,11 @@ impl Store {
                     p.nama_paket AS pekerjaan_nama \
              FROM import_batches b \
              LEFT JOIN ref_pekerjaan p ON p.id = b.pekerjaan_id \
+             WHERE ($2::bigint[] IS NULL OR b.network_id = ANY($2)) \
              ORDER BY b.id DESC LIMIT $1",
         )
         .bind(limit)
+        .bind(scope.map(|ids| ids.to_vec()))
         .fetch_all(&self.pool)
         .await?;
         Ok(rows

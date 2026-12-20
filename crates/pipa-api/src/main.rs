@@ -37,6 +37,7 @@ use serde_json::{json, Value};
 use tower_http::{compression::CompressionLayer, services::ServeDir, trace::TraceLayer};
 
 use crate::auth::{clear_cookie_value, session_cookie, set_cookie_value, verify_token, CurrentUser};
+use crate::otorisasi::{muat_scope, scope_dari_parts, scope_opsional, Scope};
 
 /// Batas ukuran berkas impor. KML dengan gambar tertanam bisa besar.
 const MAX_IMPORT_BYTES: usize = 20 * 1024 * 1024;
@@ -121,15 +122,24 @@ async fn healthz(State(state): State<AppState>) -> Result<Json<Value>, ApiError>
     Ok(Json(json!({ "status": "ok" })))
 }
 
-async fn list_networks(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    let networks = state.store.list_networks().await?;
+/// Daftar jaringan. Publik untuk peran global dan pengunjung; akun kpspam
+/// hanya melihat unit tugasnya (kosong bila belum ditugaskan).
+async fn list_networks(State(state): State<AppState>, MaybeUser(user): MaybeUser) -> Result<Json<Value>, ApiError> {
+    let scope = scope_opsional(&state, user).await?;
+    let mut networks = state.store.list_networks().await?;
+    if let Some(scope) = &scope {
+        if scope.terbatas() {
+            networks.retain(|n| scope.boleh_network(n.id));
+        }
+    }
     Ok(Json(json!({ "data": networks })))
 }
 
 /// Katalog layer menurut peran pemanggil. Isinya berbeda per peran, jadi hanya boleh di-cache oleh
 /// peramban pengguna itu sendiri (`private`), bukan oleh proxy bersama.
 async fn list_catalog(State(state): State<AppState>, MaybeUser(user): MaybeUser) -> Result<Response, ApiError> {
-    let layers = state.store.list_catalog(user.map(|u| u.role)).await?;
+    let scope = scope_opsional(&state, user).await?;
+    let layers = state.store.list_catalog(scope.as_ref().map(|s| s.user.role)).await?;
     let mut response = Json(json!({ "data": layers })).into_response();
     response
         .headers_mut()
@@ -152,8 +162,14 @@ async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> Re
     let role = Role::parse(&user.role).map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let token = auth::issue_token(&user.username, role, &state.jwt_secret)
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let network_ids: Vec<i64> = if role == Role::Kpspam {
+        state.store.penugasan_pengguna(user.id).await?.into_iter().map(|(id, _)| id).collect()
+    } else {
+        Vec::new()
+    };
 
-    let mut response = Json(json!({ "username": user.username, "role": role.as_str() })).into_response();
+    let mut response =
+        Json(json!({ "username": user.username, "role": role.as_str(), "network_ids": network_ids })).into_response();
     let cookie = HeaderValue::from_str(&set_cookie_value(&token, state.cookie_secure))
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     response.headers_mut().insert(header::SET_COOKIE, cookie);
@@ -168,9 +184,16 @@ async fn logout(State(state): State<AppState>) -> Response {
     response
 }
 
-async fn me(MaybeUser(user): MaybeUser) -> Result<Json<Value>, ApiError> {
+/// Sesi saat ini. Peran dan penugasan unit dibaca segar dari database,
+/// jadi perubahan admin langsung terlihat tanpa login ulang.
+async fn me(State(state): State<AppState>, MaybeUser(user): MaybeUser) -> Result<Json<Value>, ApiError> {
     let user = user.ok_or_else(ApiError::unauthorized)?;
-    Ok(Json(json!({ "username": user.username, "role": user.role.as_str() })))
+    let scope = muat_scope(&state, &user).await?;
+    Ok(Json(json!({
+        "username": scope.user.username,
+        "role": scope.user.role.as_str(),
+        "network_ids": scope.network_ids.clone().unwrap_or_default(),
+    })))
 }
 
 async fn network_geojson(
@@ -203,7 +226,12 @@ async fn features_geojson(
         Some(list) => list,
         None => FeatureType::ALL.into_iter().filter(|t| !t.is_customer_data()).collect(),
     };
-    let role = user.as_ref().map(|u| u.role);
+    let scope = scope_opsional(state, user).await?;
+    // Unit eksplisit di path yang bukan unit tugas ditolak 403.
+    if let (Some(scope), Some(id)) = (&scope, network_id) {
+        scope.wajib_network(id)?;
+    }
+    let role = scope.as_ref().map(|s| s.user.role);
     if !can_read_types(role, &types) {
         let denied: Vec<&str> = types
             .iter()
@@ -216,7 +244,8 @@ async fn features_geojson(
         ));
     }
 
-    let rows = state.store.features_in_bbox(network_id, bbox, Some(&types)).await?;
+    let network_scope = scope.as_ref().and_then(|s| s.network_scope());
+    let rows = state.store.features_in_bbox(network_id, bbox, Some(&types), network_scope).await?;
     let features: Vec<Value> = rows
         .into_iter()
         .map(|f| {
@@ -260,20 +289,22 @@ async fn features_geojson(
     Ok(response)
 }
 
-/// Pengguna yang boleh mengimpor data: editor dan admin.
-pub(crate) struct Editor(pub(crate) CurrentUser);
+/// Pengguna yang boleh mengelola data: editor, admin, dan kpspam (terbatas
+/// unit tugasnya; handler wajib memeriksa `scope` untuk targetnya).
+pub(crate) struct Editor {
+    pub(crate) user: CurrentUser,
+    pub(crate) scope: Scope,
+}
 
 impl FromRequestParts<AppState> for Editor {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
-        let user = session_cookie(parts)
-            .and_then(|t| verify_token(t, &state.jwt_secret))
-            .ok_or_else(ApiError::unauthorized)?;
-        if !user.role.punya(Izin::KelolaData) {
+        let scope = scope_dari_parts(parts, state).await?;
+        if !scope.user.role.punya(Izin::KelolaData) {
             return Err(ApiError(StatusCode::FORBIDDEN, "aksi ini butuh peran editor atau admin".into()));
         }
-        Ok(Editor(user))
+        Ok(Editor { user: scope.user.clone(), scope })
     }
 }
 
@@ -297,7 +328,7 @@ struct CommitParams {
 
 async fn upload_import(
     State(state): State<AppState>,
-    Editor(user): Editor,
+    Editor { user, scope }: Editor,
     Query(params): Query<UploadParams>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
@@ -310,13 +341,23 @@ async fn upload_import(
     let network_id = params
         .network_id
         .ok_or_else(|| bad_request("network_id wajib: pilih unit SPAM tujuan impor"))?;
+    scope.wajib_network(network_id)?;
     if state.store.network_unit(network_id).await?.is_none() {
         return Err(bad_request("jaringan ini bukan unit SPAM dengan desa, impor tidak bisa dilakukan"));
     }
     let titik = params.titik.as_deref().map(FeatureType::parse).transpose()?;
     if let Some(p) = params.pekerjaan_id {
-        if !state.store.pekerjaan_aktif(p).await? {
-            return Err(bad_request("pekerjaan tidak ditemukan atau tidak aktif"));
+        match state.store.desa_pekerjaan(p).await? {
+            None => return Err(bad_request("pekerjaan tidak ditemukan atau tidak aktif")),
+            Some(desa_id) => {
+                // Akun kpspam hanya boleh menautkan pekerjaan desa unit tugasnya.
+                if scope.terbatas() && !desa_id.is_some_and(|d| scope.boleh_desa(d)) {
+                    return Err(ApiError(
+                        StatusCode::FORBIDDEN,
+                        "pekerjaan ini bukan pekerjaan desa unit tugas akun ini".into(),
+                    ));
+                }
+            }
         }
     }
     let preview = pipa_import::parse_kml(xml, titik).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
@@ -353,7 +394,7 @@ async fn upload_import(
     let nama_file = params.nama_file.unwrap_or_else(|| "impor.kml".into());
     // Hash dari bytes asli berkas. Berkas yang sudah pernah di-commit hanya diberi tahu, tetap disimpan sebagai staged.
     let hash = pipa_import::sha256_hex(&body);
-    let kandidat = state.store.batch_committed_dengan_hash(&hash).await?;
+    let kandidat = state.store.batch_committed_dengan_hash(&hash, scope.network_scope()).await?;
     let duplikat = pipa_core::impor::cari_duplikat(&hash, None, &kandidat).map(duplikat_json);
     let id = state
         .store
@@ -380,12 +421,17 @@ async fn upload_import(
         .into_response())
 }
 
-async fn get_import(State(state): State<AppState>, _: Editor, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
+async fn get_import(
+    State(state): State<AppState>,
+    Editor { scope, .. }: Editor,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
     let batch = state
         .store
         .get_batch(id)
         .await?
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "batch impor tidak ditemukan".into()))?;
+    scope.wajib_objek_network(batch.network_id, "batch impor tidak ditemukan")?;
     Ok(Json(json!({
         "id": batch.id,
         "nama_file": batch.nama_file,
@@ -402,14 +448,17 @@ fn duplikat_json(k: &pipa_core::impor::KandidatDuplikat) -> Value {
 }
 
 /// Pekerjaan aktif untuk dropdown impor. Dapat dibaca semua pengguna yang sudah masuk.
-async fn list_pekerjaan(State(state): State<AppState>, _: om_routes::Viewer) -> Result<Json<Value>, ApiError> {
-    let daftar = state.store.list_pekerjaan().await?;
+async fn list_pekerjaan(
+    State(state): State<AppState>,
+    om_routes::Viewer { scope, .. }: om_routes::Viewer,
+) -> Result<Json<Value>, ApiError> {
+    let daftar = state.store.list_pekerjaan(scope.desa_scope()).await?;
     Ok(Json(json!({ "data": daftar })))
 }
 
 async fn commit_import(
     State(state): State<AppState>,
-    _: Editor,
+    Editor { scope, .. }: Editor,
     Path(id): Path<i64>,
     Query(params): Query<CommitParams>,
 ) -> Result<Response, ApiError> {
@@ -417,8 +466,12 @@ async fn commit_import(
     if !networks.iter().any(|n| n.id == params.network_id) {
         return Err(ApiError(StatusCode::BAD_REQUEST, "jaringan tidak ditemukan".into()));
     }
+    scope.wajib_network(params.network_id)?;
+    // Batch unit lain menjawab 404 sebelum commit dicoba.
+    let batch = state.store.get_batch(id).await?;
+    scope.wajib_objek_network(batch.and_then(|b| b.network_id), "batch impor tidak ditemukan")?;
     let izinkan_ganda = params.izinkan_ganda.unwrap_or(false);
-    match state.store.commit_batch(id, params.network_id, izinkan_ganda).await? {
+    match state.store.commit_batch(id, params.network_id, izinkan_ganda, scope.network_scope()).await? {
         CommitOutcome::Committed { ditulis, dilewati } => Ok(Json(json!({
             "id": id,
             "status": "committed",
@@ -445,7 +498,13 @@ async fn commit_import(
 }
 
 /// Batalkan satu impor utuh. `dibatalkan` = jumlah fitur yang dihapus dari peta (0 untuk batch staged).
-async fn batal_import(State(state): State<AppState>, Editor(user): Editor, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
+async fn batal_import(
+    State(state): State<AppState>,
+    Editor { user, scope }: Editor,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let batch = state.store.get_batch(id).await?;
+    scope.wajib_objek_network(batch.and_then(|b| b.network_id), "batch impor tidak ditemukan")?;
     match state.store.batalkan_impor(id, &user.username).await? {
         BatalHasil::Berhasil { dibatalkan } => Ok(Json(json!({ "data": { "dibatalkan": dibatalkan } }))),
         BatalHasil::TidakAda => Err(ApiError(StatusCode::NOT_FOUND, "batch impor tidak ditemukan".into())),
@@ -468,10 +527,10 @@ fn batas_daftar_impor(limit: Option<i64>) -> i64 {
 /// yang dipakai tabel halaman Impor.
 async fn list_imports(
     State(state): State<AppState>,
-    _: Editor,
+    Editor { scope, .. }: Editor,
     Query(params): Query<DaftarImporParams>,
 ) -> Result<Json<Value>, ApiError> {
-    let imports = state.store.list_imports(batas_daftar_impor(params.limit)).await?;
+    let imports = state.store.list_imports(batas_daftar_impor(params.limit), scope.network_scope()).await?;
     Ok(Json(json!({ "data": imports })))
 }
 
@@ -481,7 +540,11 @@ async fn dashboard(
     MaybeUser(user): MaybeUser,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
-    let customer = user.as_ref().is_some_and(|u| u.role.punya(Izin::BacaDataPelanggan));
+    let scope = scope_opsional(&state, user).await?;
+    if let Some(scope) = &scope {
+        scope.wajib_network(id)?;
+    }
+    let customer = scope.as_ref().is_some_and(|s| s.user.role.punya(Izin::BacaDataPelanggan));
     let networks = state.store.list_networks().await?;
     let nama = networks
         .iter()
@@ -491,7 +554,8 @@ async fn dashboard(
 
     let fitur = state.store.feature_counts(id, customer).await?;
     let pipa = state.store.pipa_lengths(id).await?;
-    let impor = if customer { state.store.recent_imports(10).await? } else { Vec::new() };
+    let network_scope = scope.as_ref().and_then(|s| s.network_scope());
+    let impor = if customer { state.store.recent_imports(10, network_scope).await? } else { Vec::new() };
     Ok(Json(json!({
         "jaringan": nama,
         "bisa_melihat_sr": customer,
@@ -508,13 +572,11 @@ impl FromRequestParts<AppState> for Admin {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
-        let user = session_cookie(parts)
-            .and_then(|t| verify_token(t, &state.jwt_secret))
-            .ok_or_else(ApiError::unauthorized)?;
-        if user.role != Role::Admin {
+        let scope = scope_dari_parts(parts, state).await?;
+        if scope.user.role != Role::Admin {
             return Err(ApiError(StatusCode::FORBIDDEN, "khusus admin".into()));
         }
-        Ok(Admin(user))
+        Ok(Admin(scope.user))
     }
 }
 
@@ -523,12 +585,37 @@ struct NewUserBody {
     username: String,
     password: String,
     role: String,
+    /// Unit tugas untuk peran kpspam. Kosong/tidak dikirim berarti belum ditugaskan.
+    network_ids: Option<Vec<i64>>,
 }
 
 #[derive(Deserialize)]
 struct UserPatchBody {
     role: Option<String>,
     active: Option<bool>,
+    /// Ganti seluruh penugasan unit akun kpspam. Tidak dikirim berarti tidak diubah;
+    /// daftar kosong mencabut semua penugasan.
+    network_ids: Option<Vec<i64>>,
+}
+
+/// Rapikan daftar unit tugas: buang duplikat, urut naik.
+fn rapikan_network_ids(ids: &[i64]) -> Vec<i64> {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// Periksa penugasan unit: hanya untuk peran kpspam dan semua unit harus ada.
+async fn periksa_penugasan(state: &AppState, role: Role, ids: &[i64]) -> Result<Vec<i64>, ApiError> {
+    let ids = rapikan_network_ids(ids);
+    if role != Role::Kpspam && !ids.is_empty() {
+        return Err(bad_request("penugasan unit hanya untuk peran kpspam"));
+    }
+    if !state.store.jaringan_semua_ada(&ids).await? {
+        return Err(bad_request("unit tugas tidak ditemukan"));
+    }
+    Ok(ids)
 }
 
 #[derive(Deserialize)]
@@ -567,9 +654,17 @@ async fn admin_create_user(
     if state.store.list_users().await?.iter().any(|u| u.username == username) {
         return Err(ApiError(StatusCode::CONFLICT, "username sudah dipakai".into()));
     }
+    let network_ids = periksa_penugasan(&state, role, body.network_ids.as_deref().unwrap_or(&[])).await?;
     let hash = auth::hash_password(&body.password).map_err(internal)?;
-    let id = state.store.create_user(username, &hash, role.as_str()).await?;
-    Ok((StatusCode::CREATED, Json(json!({ "id": id, "username": username, "role": role.as_str() }))).into_response())
+    let id = state
+        .store
+        .create_user_dengan_penugasan(username, &hash, role.as_str(), &network_ids)
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "id": id, "username": username, "role": role.as_str(), "network_ids": network_ids })),
+    )
+        .into_response())
 }
 
 async fn admin_update_user(
@@ -594,7 +689,21 @@ async fn admin_update_user(
         }
     }
 
-    state.store.update_user(id, role.map(Role::as_str), body.active).await?;
+    // Peran efektif sesudah perubahan menentukan penugasan: akun bukan kpspam
+    // selalu dibersihkan penugasannya, akun kpspam diganti bila network_ids dikirim.
+    let peran_efektif = role.or_else(|| Role::parse(&target.role).ok()).unwrap_or(Role::Viewer);
+    let penugasan: Option<Vec<i64>> = match (peran_efektif, &body.network_ids) {
+        (Role::Kpspam, Some(ids)) => Some(periksa_penugasan(&state, peran_efektif, ids).await?),
+        (Role::Kpspam, None) => None,
+        (_, Some(ids)) if !ids.is_empty() => {
+            return Err(bad_request("penugasan unit hanya untuk peran kpspam"));
+        }
+        _ => Some(Vec::new()),
+    };
+    state
+        .store
+        .update_user_dengan_penugasan(id, role.map(Role::as_str), body.active, penugasan.as_deref())
+        .await?;
     Ok(Json(json!({ "id": id, "ok": true })))
 }
 
@@ -661,7 +770,7 @@ async fn admin_delete_catalog(
 }
 
 async fn admin_list_imports(State(state): State<AppState>, _: Admin) -> Result<Json<Value>, ApiError> {
-    let imports = state.store.list_imports(100).await?;
+    let imports = state.store.list_imports(100, None).await?;
     Ok(Json(json!({ "data": imports })))
 }
 
@@ -683,8 +792,10 @@ async fn cek_titik(
     if !(-90.0..=90.0).contains(&params.lat) || !(-180.0..=180.0).contains(&params.lng) {
         return Err(bad_request("lat harus -90..90 dan lng harus -180..180"));
     }
-    let sertakan_sr = user.as_ref().is_some_and(|u| u.role.can_read(FeatureType::Sr));
-    let hasil = state.store.cek_titik(params.lat, params.lng, sertakan_sr).await?;
+    let scope = scope_opsional(&state, user).await?;
+    let sertakan_sr = scope.as_ref().is_some_and(|s| s.user.role.can_read(FeatureType::Sr));
+    let network_scope = scope.as_ref().and_then(|s| s.network_scope());
+    let hasil = state.store.cek_titik(params.lat, params.lng, sertakan_sr, network_scope).await?;
     Ok(Json(json!({ "data": hasil })))
 }
 
@@ -700,7 +811,11 @@ async fn desa_detail(
     MaybeUser(user): MaybeUser,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
-    let lihat_pengurus = user.as_ref().is_some_and(|u| u.role.punya(Izin::BacaNamaPokmas));
+    let scope = scope_opsional(&state, user).await?;
+    // Nama pengurus Pokmas hanya untuk peran berhak dan, bagi kpspam, desa unit tugasnya.
+    let lihat_pengurus = scope
+        .as_ref()
+        .is_some_and(|s| s.user.role.punya(Izin::BacaNamaPokmas) && s.boleh_desa(id));
     let mut detail = state.store.desa_detail(id).await?.ok_or_else(desa_tidak_ditemukan)?;
     if !lihat_pengurus {
         sembunyikan_pengurus(&mut detail.pokmas);
@@ -726,7 +841,10 @@ async fn desa_pokmas(
     MaybeUser(user): MaybeUser,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
-    let editor = user.as_ref().is_some_and(|u| u.role.punya(Izin::BacaNamaPokmas));
+    let scope = scope_opsional(&state, user).await?;
+    let editor = scope
+        .as_ref()
+        .is_some_and(|s| s.user.role.punya(Izin::BacaNamaPokmas) && s.boleh_desa(id));
     let detail = state.store.pokmas_detail(id).await?.ok_or_else(desa_tidak_ditemukan)?;
     let mut pokmas = detail.efektif.pokmas;
     let koreksi = if editor {
@@ -745,10 +863,11 @@ async fn desa_pokmas(
 /// Ganti Pokmas satu desa dengan isian dari arsgis. Data Arumanis tidak diubah.
 async fn simpan_desa_pokmas(
     State(state): State<AppState>,
-    Editor(me): Editor,
+    Editor { user: me, scope }: Editor,
     Path(id): Path<i64>,
     Json(body): Json<PokmasInput>,
 ) -> Result<Json<Value>, ApiError> {
+    scope.wajib_desa(id)?;
     let isian = body.validated().map_err(|m| bad_request(&m))?;
     if !state.store.simpan_pokmas_koreksi(id, &isian, &me.username).await? {
         return Err(desa_tidak_ditemukan());
@@ -760,9 +879,10 @@ async fn simpan_desa_pokmas(
 /// Kembalikan Pokmas satu desa ke data Arumanis dengan menghapus koreksinya.
 async fn hapus_desa_pokmas(
     State(state): State<AppState>,
-    Editor(me): Editor,
+    Editor { user: me, scope }: Editor,
     Path(id): Path<i64>,
 ) -> Result<Response, ApiError> {
+    scope.wajib_desa(id)?;
     if !state.store.desa_aktif(id).await? {
         return Err(desa_tidak_ditemukan());
     }
@@ -796,8 +916,15 @@ async fn desa_geojson(State(state): State<AppState>) -> Result<Response, ApiErro
     Ok(response)
 }
 
-/// Kelengkapan data per desa: SR tercatat vs SR di peta, pipa, batas, dan Pokmas. Hanya editor dan admin.
-async fn kelengkapan(State(state): State<AppState>, _: Editor) -> Result<Json<Value>, ApiError> {
+/// Kelengkapan data per desa: SR tercatat vs SR di peta, pipa, batas, dan Pokmas.
+/// Hanya editor dan admin global; akun kpspam ditolak karena ini agregat semua desa.
+async fn kelengkapan(State(state): State<AppState>, Editor { scope, .. }: Editor) -> Result<Json<Value>, ApiError> {
+    if scope.terbatas() {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "kelengkapan semua desa hanya untuk editor dan admin".into(),
+        ));
+    }
     let rows = state.store.kelengkapan_desa().await?;
     let mut por_status: BTreeMap<&str, i64> = BTreeMap::new();
     for r in &rows {
@@ -857,8 +984,13 @@ fn hasil_tulis<T>(h: TulisHasil<T>) -> Result<T, ApiError> {
     }
 }
 
-async fn create_feature(State(state): State<AppState>, Editor(user): Editor, body: Bytes) -> Result<Response, ApiError> {
+async fn create_feature(
+    State(state): State<AppState>,
+    Editor { user, scope }: Editor,
+    body: Bytes,
+) -> Result<Response, ApiError> {
     let b: AsetBaruBody = parse_body(&body)?;
+    scope.wajib_network(b.network_id)?;
     let feature_type = FeatureType::parse(&b.feature_type)?;
     let baru = AsetBaru { network_id: b.network_id, feature_type, geometry: b.geometry, atribut: b.atribut };
     let fitur = hasil_tulis(state.store.tambah_aset(baru, &user.username).await?)?;
@@ -867,10 +999,11 @@ async fn create_feature(State(state): State<AppState>, Editor(user): Editor, bod
 
 async fn patch_feature(
     State(state): State<AppState>,
-    Editor(user): Editor,
+    Editor { user, scope }: Editor,
     Path(id): Path<i64>,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    scope.wajib_objek_network(state.store.jaringan_fitur(id).await?, "data tidak ditemukan")?;
     let mut v: Value = parse_body(&body)?;
     let obj = v.as_object_mut().ok_or_else(|| bad_request("isian harus berupa objek JSON"))?;
     let geometry = obj.remove("geometry");
@@ -882,12 +1015,22 @@ async fn patch_feature(
     Ok(Json(json!({ "data": fitur_geojson(&fitur) })))
 }
 
-async fn delete_feature(State(state): State<AppState>, Editor(user): Editor, Path(id): Path<i64>) -> Result<Response, ApiError> {
+async fn delete_feature(
+    State(state): State<AppState>,
+    Editor { user, scope }: Editor,
+    Path(id): Path<i64>,
+) -> Result<Response, ApiError> {
+    scope.wajib_objek_network(state.store.jaringan_fitur(id).await?, "data tidak ditemukan")?;
     hasil_tulis(state.store.hapus_aset(id, &user.username).await?)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-async fn feature_riwayat(State(state): State<AppState>, _: Editor, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
+async fn feature_riwayat(
+    State(state): State<AppState>,
+    Editor { scope, .. }: Editor,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    scope.wajib_objek_network(state.store.jaringan_fitur(id).await?, "data tidak ditemukan")?;
     let riwayat = state
         .store
         .riwayat_aset(id)
@@ -905,7 +1048,7 @@ struct TerhapusParams {
 /// Aset yang sedang terhapus, untuk dipulihkan. Terbaru dihapus di atas.
 async fn daftar_terhapus(
     State(state): State<AppState>,
-    _: Editor,
+    Editor { scope, .. }: Editor,
     Query(params): Query<TerhapusParams>,
 ) -> Result<Json<Value>, ApiError> {
     let limit = params.limit.unwrap_or(50);
@@ -916,12 +1059,17 @@ async fn daftar_terhapus(
     if page < 1 {
         return Err(bad_request("page harus 1 atau lebih"));
     }
-    let (daftar, total) = state.store.daftar_terhapus(limit, (page - 1) * limit).await?;
+    let (daftar, total) = state.store.daftar_terhapus(limit, (page - 1) * limit, scope.network_scope()).await?;
     Ok(Json(json!({ "data": daftar, "meta": { "page": page, "limit": limit, "total": total } })))
 }
 
 /// Pulihkan aset yang dihapus. Pemeriksaan batas desa dan atribut wajib diulang. Gagal menjawab 422.
-async fn pulihkan_feature(State(state): State<AppState>, Editor(user): Editor, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
+async fn pulihkan_feature(
+    State(state): State<AppState>,
+    Editor { user, scope }: Editor,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    scope.wajib_objek_network(state.store.jaringan_fitur(id).await?, "aset tidak ditemukan")?;
     match state.store.pulihkan_aset(id, &user.username).await? {
         PulihHasil::Berhasil(fitur) => Ok(Json(json!({ "data": fitur_geojson(&fitur) }))),
         PulihHasil::TidakAda => Err(ApiError(StatusCode::NOT_FOUND, "aset tidak ditemukan".into())),
@@ -1035,12 +1183,21 @@ fn jwt_secret() -> Result<Vec<u8>, String> {
     Ok(secret.into_bytes())
 }
 
-/// `pipa-api create-user <username> <role>`: password dari env PIPA_PASSWORD atau baris pertama stdin.
+/// `pipa-api create-user <username> <role> [network_id ...]`: password dari env
+/// PIPA_PASSWORD atau baris pertama stdin. network_id hanya untuk peran kpspam
+/// (unit tugasnya); penugasan juga bisa diatur dari halaman Admin.
 async fn create_user(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
-    let [username, role] = args else {
-        return Err("pemakaian: pipa-api create-user <username> <viewer|editor|admin>".into());
+    let [username, role, network_ids @ ..] = args else {
+        return Err(
+            "pemakaian: pipa-api create-user <username> <viewer|kepala_desa|bendahara|editor|kpspam|admin> [network_id ...]"
+                .into(),
+        );
     };
     let role = Role::parse(role)?;
+    let network_ids: Vec<i64> = network_ids.iter().map(|s| s.parse()).collect::<Result<_, _>>()?;
+    if role != Role::Kpspam && !network_ids.is_empty() {
+        return Err("network_id hanya untuk peran kpspam".into());
+    }
     let password = match env::var("PIPA_PASSWORD") {
         Ok(p) => p,
         Err(_) => {
@@ -1056,9 +1213,17 @@ async fn create_user(args: &[String]) -> Result<(), Box<dyn std::error::Error>> 
     let database_url = env::var("DATABASE_URL").map_err(|_| "DATABASE_URL wajib di-set")?;
     let store = Store::connect(&database_url).await?;
     store.migrate().await?;
+    if !store.jaringan_semua_ada(&network_ids).await? {
+        return Err("unit tugas tidak ditemukan".into());
+    }
     let hash = auth::hash_password(&password)?;
-    let id = store.create_user(username, &hash, role.as_str()).await?;
+    let id = store
+        .create_user_dengan_penugasan(username, &hash, role.as_str(), &rapikan_network_ids(&network_ids))
+        .await?;
     println!("pengguna '{username}' dibuat (id {id}, peran {})", role.as_str());
+    if role == Role::Kpspam && network_ids.is_empty() {
+        println!("akun kpspam belum ditugaskan unit; tugaskan dari halaman Admin");
+    }
     Ok(())
 }
 

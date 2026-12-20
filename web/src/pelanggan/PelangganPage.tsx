@@ -1,7 +1,7 @@
 import '../preflight.css'
 import { useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { canReadPelanggan, canSeeCustomerData, fetchMe, ROLE_LABEL, type User } from '../api'
+import { canReadPelanggan, canSeeCustomerData, fetchMe, fetchNetworks, kpspamTanpaUnit, ROLE_LABEL, type User } from '../api'
 import { toastGalat, toastSukses } from '../components/shared/toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -53,6 +53,18 @@ export function PelangganPage() {
   const bolehBaca = canReadPelanggan(user)
   const bolehKelola = canSeeCustomerData(user)
   const desa = useQuery({ queryKey: ['pelanggan-desa'], queryFn: daftarDesa })
+  // Akun kpspam hanya memilih desa unit tugasnya; daftar jaringan untuk akun
+  // itu sudah tersaring backend, jadi desa tugasnya diambil dari sana.
+  const networks = useQuery({
+    queryKey: ['networks'],
+    queryFn: fetchNetworks,
+    enabled: user?.role === 'kpspam',
+  })
+  const desaTugas =
+    user?.role === 'kpspam'
+      ? new Set((networks.data ?? []).map((n) => n.desa_id).filter((id) => id !== null))
+      : null
+  const daftarDesaPilihan = (desa.data ?? []).filter((d) => desaTugas === null || desaTugas.has(d.id))
   // 'semua' = tanpa filter desa (API daftar pelanggan mendukung desa_id kosong).
   // Default: Semua desa untuk yang boleh membaca pelanggan; desa pertama untuk yang hanya melihat cakupan.
   const [pilihDesa, setPilihDesa] = useState<number | 'semua' | null>(null)
@@ -76,8 +88,8 @@ export function PelangganPage() {
             placeholder="Cari nama desa…"
             emptyText="Tidak ada desa yang cocok."
             options={[
-              { value: 'semua', label: 'Semua desa' },
-              ...(desa.data ?? []).map((d) => ({ value: String(d.id), label: d.nama, hint: d.kecamatan })),
+              { value: 'semua', label: user?.role === 'kpspam' ? 'Semua desa unit tugas' : 'Semua desa' },
+              ...daftarDesaPilihan.map((d) => ({ value: String(d.id), label: d.nama, hint: d.kecamatan })),
             ]}
             value={pilihan === null ? '' : String(pilihan)}
             onChange={(v) => setPilihDesa(v === '' || v === 'semua' ? 'semua' : Number(v))}
@@ -85,7 +97,12 @@ export function PelangganPage() {
         </div>
       </header>
 
-      {desa.isPending ? (
+      {kpspamTanpaUnit(user) ? (
+        <p className="rounded-lg border border-[#ddd6cb] bg-white p-4 text-sm text-muted-foreground" role="status">
+          Akun KPSPAM ini belum ditugaskan unit SPAM oleh admin, jadi belum ada data pelanggan yang bisa
+          ditampilkan. Hubungi admin untuk penugasan unit.
+        </p>
+      ) : desa.isPending ? (
         <p className="text-sm text-muted-foreground">Memuat desa…</p>
       ) : (desa.data ?? []).length === 0 ? (
         <p className="text-sm text-muted-foreground">Belum ada desa.</p>

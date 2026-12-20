@@ -49,10 +49,15 @@ impl Store {
     }
 
     /// Pekerjaan yang aktif, urut nama paket. Untuk dropdown pemilihan pekerjaan saat impor.
-    pub async fn list_pekerjaan(&self) -> Result<Vec<PekerjaanRow>, StoreError> {
+    /// `desa_scope` membatasi ke desa unit tugas akun kpspam (None = global).
+    /// Pekerjaan tanpa desa tercatat tidak tampil untuk akun kpspam.
+    pub async fn list_pekerjaan(&self, desa_scope: Option<&[i64]>) -> Result<Vec<PekerjaanRow>, StoreError> {
         let rows = sqlx::query(
-            "SELECT id, nama_paket, tahun, desa_id FROM ref_pekerjaan WHERE aktif ORDER BY nama_paket, id",
+            "SELECT id, nama_paket, tahun, desa_id FROM ref_pekerjaan \
+             WHERE aktif AND ($1::bigint[] IS NULL OR desa_id = ANY($1)) \
+             ORDER BY nama_paket, id",
         )
+        .bind(desa_scope.map(|ids| ids.to_vec()))
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
@@ -95,14 +100,14 @@ mod tests {
             .apply_pekerjaan(&[pekerjaan(1, Some("Pipa Bantar"), None), pekerjaan(2, Some("Air Ciranjang"), Some(99))])
             .await
             .unwrap();
-        let daftar = store.list_pekerjaan().await.unwrap();
+        let daftar = store.list_pekerjaan(None).await.unwrap();
         let nama: Vec<&str> = daftar.iter().map(|p| p.nama_paket.as_str()).collect();
         assert_eq!(nama, vec!["Air Ciranjang", "Pipa Bantar"], "urut nama paket");
         assert_eq!(daftar[0].desa_id, None);
 
         // Sinkron berikutnya tidak lagi memuat pekerjaan 2 dan mengganti nama pekerjaan 1.
         store.apply_pekerjaan(&[pekerjaan(1, Some("Pipa Bantar Revisi"), None)]).await.unwrap();
-        let daftar = store.list_pekerjaan().await.unwrap();
+        let daftar = store.list_pekerjaan(None).await.unwrap();
         assert_eq!(daftar.len(), 1);
         assert_eq!(daftar[0].nama_paket, "Pipa Bantar Revisi");
         assert!(store.pekerjaan_aktif(1).await.unwrap());
@@ -140,7 +145,7 @@ mod tests {
         }
 
         assert_eq!(
-            store.commit_batch(batch, network, false).await.unwrap(),
+            store.commit_batch(batch, network, false, None).await.unwrap(),
             CommitOutcome::Committed { ditulis: 2, dilewati: 0 }
         );
         let dengan_pekerjaan: i64 = sqlx::query_scalar(
@@ -154,7 +159,7 @@ mod tests {
 
         // Nama pekerjaan ikut terbaca di GeoJSON peta (query bbox).
         let bbox = Bbox { west: 106.0, south: -7.0, east: 108.0, north: -6.0 };
-        let fitur = store.features_in_bbox(Some(network), bbox, Some(&[FeatureType::Sr])).await.unwrap();
+        let fitur = store.features_in_bbox(Some(network), bbox, Some(&[FeatureType::Sr]), None).await.unwrap();
         assert_eq!(fitur.len(), 2);
         assert!(fitur.iter().all(|f| f.pekerjaan_id == Some(5)
             && f.pekerjaan_nama.as_deref() == Some("Jaringan Pipa Utama")));

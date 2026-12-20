@@ -92,7 +92,7 @@ impl Store {
         let jadwal = self.daftar_jadwal(feature_id).await?;
         let rehab = self.ambil_rehab(feature_id).await?;
         let gangguan = self
-            .daftar_gangguan(FilterGangguan { network_id: None, feature_id: Some(feature_id), status: None }, 20)
+            .daftar_gangguan(FilterGangguan { network_id: None, feature_id: Some(feature_id), status: None }, 20, None)
             .await?;
         let riwayat = self.riwayat_om_aset(feature_id, 50).await?;
         Ok(Some(OmAset { feature_id, perbaikan, jadwal, rehab, gangguan, riwayat }))

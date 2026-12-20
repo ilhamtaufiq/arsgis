@@ -2,7 +2,8 @@
 //! jatuh tempo, dan rehabilitasi.
 //!
 //! Peran: pengunjung tanpa login tidak punya akses. Viewer (termasuk kepala desa) hanya membaca, dan
-//! nama pelapor disembunyikan dari mereka. Editor dan admin mencatat dan memperbarui.
+//! nama pelapor disembunyikan dari mereka. Editor, admin, dan kpspam mencatat dan memperbarui;
+//! akun kpspam terbatas ke unit tugasnya (lihat `otorisasi::Scope`).
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -26,7 +27,8 @@ use pipa_store::{FilterGangguan, GangguanBaru, JadwalBaru, PerbaikanBaru};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::auth::{session_cookie, verify_token, CurrentUser};
+use crate::auth::CurrentUser;
+use crate::otorisasi::{scope_dari_parts, Scope};
 use crate::{ApiError, AppState, Editor};
 
 /// Zona waktu tanggal operasional: WIB (UTC+7), dalam menit.
@@ -44,17 +46,25 @@ impl From<OmError> for ApiError {
     }
 }
 
-/// Pengguna yang sudah masuk, peran apa pun. Pengunjung tanpa login ditolak.
-pub(crate) struct Viewer(pub(crate) CurrentUser);
+/// Pengguna yang sudah masuk, peran apa pun, beserta scope unitnya.
+/// Pengunjung tanpa login ditolak. Peran dan penugasan dibaca dari database.
+pub(crate) struct Viewer {
+    pub(crate) user: CurrentUser,
+    pub(crate) scope: Scope,
+}
 
 impl FromRequestParts<AppState> for Viewer {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
-        let user = session_cookie(parts)
-            .and_then(|t| verify_token(t, &state.jwt_secret))
-            .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "silakan masuk terlebih dahulu".into()))?;
-        Ok(Viewer(user))
+        let scope = scope_dari_parts(parts, state).await.map_err(|e| {
+            if e.0 == StatusCode::UNAUTHORIZED {
+                ApiError(StatusCode::UNAUTHORIZED, "silakan masuk terlebih dahulu".into())
+            } else {
+                e
+            }
+        })?;
+        Ok(Viewer { user: scope.user.clone(), scope })
     }
 }
 
@@ -103,16 +113,21 @@ struct DaftarGangguanQuery {
 
 async fn daftar_gangguan(
     State(state): State<AppState>,
-    Viewer(user): Viewer,
+    Viewer { user, scope }: Viewer,
     Query(q): Query<DaftarGangguanQuery>,
 ) -> Result<Json<Value>, ApiError> {
     if q.network_id.is_none() && q.feature_id.is_none() {
         return Err(ApiError(StatusCode::BAD_REQUEST, "isi network_id atau feature_id".into()));
     }
+    // Unit eksplisit lintas tugas ditolak 403; filter aset unit lain
+    // menghasilkan daftar kosong lewat saringan scope di store.
+    if let Some(network_id) = q.network_id {
+        scope.wajib_network(network_id)?;
+    }
     let status = q.status.as_deref().map(StatusGangguan::parse).transpose()?;
     let batas = q.batas.unwrap_or(100).clamp(1, 200);
     let filter = FilterGangguan { network_id: q.network_id, feature_id: q.feature_id, status };
-    let daftar = state.store.daftar_gangguan(filter, batas).await?;
+    let daftar = state.store.daftar_gangguan(filter, batas, scope.network_scope()).await?;
     let mut data = serde_json::to_value(&daftar).map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     for item in data.as_array_mut().into_iter().flatten() {
         sembunyikan_pelapor(item, user.role);
@@ -132,8 +147,13 @@ struct BuatGangguanBody {
     pelapor: Option<String>,
 }
 
-async fn buat_gangguan(State(state): State<AppState>, Editor(user): Editor, body: Bytes) -> Result<Response, ApiError> {
+async fn buat_gangguan(
+    State(state): State<AppState>,
+    Editor { user, scope }: Editor,
+    body: Bytes,
+) -> Result<Response, ApiError> {
     let b: BuatGangguanBody = parse(&body)?;
+    scope.wajib_network(b.network_id)?;
     let titik = match (b.lon, b.lat) {
         (Some(lon), Some(lat)) => Some((lon, lat)),
         (None, None) => None,
@@ -152,12 +172,17 @@ async fn buat_gangguan(State(state): State<AppState>, Editor(user): Editor, body
     Ok((StatusCode::CREATED, Json(json!({ "data": g }))).into_response())
 }
 
-async fn ambil_gangguan(State(state): State<AppState>, Viewer(user): Viewer, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
+async fn ambil_gangguan(
+    State(state): State<AppState>,
+    Viewer { user, scope }: Viewer,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
     let g = state
         .store
         .ambil_gangguan(id)
         .await?
         .ok_or(OmError::TidakDitemukan("laporan"))?;
+    scope.wajib_objek_network(Some(g.network_id), "laporan tidak ditemukan")?;
     let mut data = serde_json::to_value(&g).map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     sembunyikan_pelapor(&mut data, user.role);
     Ok(Json(json!({ "data": data })))
@@ -170,10 +195,12 @@ struct UbahStatusBody {
 
 async fn ubah_gangguan_status(
     State(state): State<AppState>,
-    Editor(user): Editor,
+    Editor { user, scope }: Editor,
     Path(id): Path<i64>,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    let laporan = state.store.ambil_gangguan(id).await?;
+    scope.wajib_objek_network(laporan.map(|g| g.network_id), "laporan tidak ditemukan")?;
     let b: UbahStatusBody = parse(&body)?;
     let g = state.store.ubah_status_gangguan(id, &b.status, &user.username).await?;
     Ok(Json(json!({ "data": g })))
@@ -181,12 +208,13 @@ async fn ubah_gangguan_status(
 
 async fn unggah_foto(
     State(state): State<AppState>,
-    Editor(user): Editor,
+    Editor { user, scope }: Editor,
     Path(id): Path<i64>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
     // Pemeriksaan awal dengan jumlah foto saat ini. Batas dicek ulang di store di bawah kunci baris.
     let laporan = state.store.ambil_gangguan(id).await?.ok_or(OmError::TidakDitemukan("laporan"))?;
+    scope.wajib_objek_network(Some(laporan.network_id), "laporan tidak ditemukan")?;
     let mime = periksa_foto(&body, laporan.foto.len() as i64)?;
     let ext = ekstensi_foto(mime).ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "tipe foto tidak didukung".into()))?;
 
@@ -210,8 +238,13 @@ async fn unggah_foto(
     }
 }
 
-async fn ambil_foto(State(state): State<AppState>, Viewer(_): Viewer, Path(id): Path<i64>) -> Result<Response, ApiError> {
+async fn ambil_foto(
+    State(state): State<AppState>,
+    Viewer { scope, .. }: Viewer,
+    Path(id): Path<i64>,
+) -> Result<Response, ApiError> {
     let foto = state.store.ambil_berkas_foto(id).await?.ok_or(OmError::TidakDitemukan("foto"))?;
+    scope.wajib_objek_network(Some(foto.network_id), "foto tidak ditemukan")?;
     if !berkas_aman(&foto.berkas) {
         return Err(ApiError(StatusCode::INTERNAL_SERVER_ERROR, "nama berkas foto tidak valid".into()));
     }
@@ -232,7 +265,12 @@ struct JatuhTempoQuery {
     hari: Option<i64>,
 }
 
-async fn jatuh_tempo(State(state): State<AppState>, Viewer(_): Viewer, Query(q): Query<JatuhTempoQuery>) -> Result<Json<Value>, ApiError> {
+async fn jatuh_tempo(
+    State(state): State<AppState>,
+    Viewer { scope, .. }: Viewer,
+    Query(q): Query<JatuhTempoQuery>,
+) -> Result<Json<Value>, ApiError> {
+    scope.wajib_network(q.network_id)?;
     let jendela = periksa_jendela(q.hari.unwrap_or(JENDELA_DEFAULT_HARI))?;
     let daftar = state.store.jatuh_tempo(q.network_id, hari_ini(), jendela).await?;
     Ok(Json(json!({ "data": daftar, "jendela_hari": jendela })))
@@ -243,12 +281,22 @@ struct RehabPrioritasQuery {
     network_id: i64,
 }
 
-async fn rehab_prioritas(State(state): State<AppState>, Viewer(_): Viewer, Query(q): Query<RehabPrioritasQuery>) -> Result<Json<Value>, ApiError> {
+async fn rehab_prioritas(
+    State(state): State<AppState>,
+    Viewer { scope, .. }: Viewer,
+    Query(q): Query<RehabPrioritasQuery>,
+) -> Result<Json<Value>, ApiError> {
+    scope.wajib_network(q.network_id)?;
     let daftar = state.store.daftar_prioritas(q.network_id).await?;
     Ok(Json(json!({ "data": daftar })))
 }
 
-async fn om_aset(State(state): State<AppState>, Viewer(user): Viewer, Path(feature_id): Path<i64>) -> Result<Json<Value>, ApiError> {
+async fn om_aset(
+    State(state): State<AppState>,
+    Viewer { user, scope }: Viewer,
+    Path(feature_id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    scope.wajib_objek_network(state.store.jaringan_fitur(feature_id).await?, "aset tidak ditemukan")?;
     // Aset sr adalah data pelanggan. Panel O&M-nya mengikuti batas baca yang sama dengan peta.
     let tipe = state.store.tipe_aset(feature_id).await?.ok_or(OmError::TidakDitemukan("aset"))?;
     if !can_read_types(Some(user.role), &[FeatureType::parse(&tipe)?]) {
@@ -276,11 +324,17 @@ struct PerbaikanBody {
 
 async fn tambah_perbaikan(
     State(state): State<AppState>,
-    Editor(user): Editor,
+    Editor { user, scope }: Editor,
     Path(feature_id): Path<i64>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
+    scope.wajib_objek_network(state.store.jaringan_fitur(feature_id).await?, "aset tidak ditemukan")?;
     let b: PerbaikanBody = parse(&body)?;
+    // Laporan gangguan yang ditautkan juga harus dari unit tugas.
+    if let Some(gangguan_id) = b.gangguan_id {
+        let laporan = state.store.ambil_gangguan(gangguan_id).await?;
+        scope.wajib_objek_network(laporan.map(|g| g.network_id), "laporan tidak ditemukan")?;
+    }
     let baru = PerbaikanBaru {
         tanggal: b.tanggal,
         tindakan: b.tindakan,
@@ -302,10 +356,11 @@ struct JadwalBody {
 
 async fn tambah_jadwal(
     State(state): State<AppState>,
-    Editor(user): Editor,
+    Editor { user, scope }: Editor,
     Path(feature_id): Path<i64>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
+    scope.wajib_objek_network(state.store.jaringan_fitur(feature_id).await?, "aset tidak ditemukan")?;
     let b: JadwalBody = parse(&body)?;
     let baru = JadwalBaru { jenis: b.jenis, interval_hari: b.interval_hari, tanggal_berikutnya: b.tanggal_berikutnya };
     let hasil = state.store.tambah_jadwal(feature_id, baru, hari_ini(), &user.username).await?;
@@ -319,10 +374,14 @@ struct CatatBody {
 
 async fn catat_jadwal_selesai(
     State(state): State<AppState>,
-    Editor(user): Editor,
+    Editor { user, scope }: Editor,
     Path(jadwal_id): Path<i64>,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    scope.wajib_objek_network(
+        state.store.jaringan_jadwal(jadwal_id).await?,
+        "jadwal perawatan tidak ditemukan",
+    )?;
     // Tubuh boleh kosong: tanggal pelaksanaan dianggap hari ini.
     let b: CatatBody = if body.is_empty() { CatatBody::default() } else { parse(&body)? };
     let hasil = state
@@ -341,10 +400,11 @@ struct RehabBody {
 
 async fn simpan_rehab(
     State(state): State<AppState>,
-    Editor(user): Editor,
+    Editor { user, scope }: Editor,
     Path(feature_id): Path<i64>,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    scope.wajib_objek_network(state.store.jaringan_fitur(feature_id).await?, "aset tidak ditemukan")?;
     let b: RehabBody = parse(&body)?;
     let status = StatusRehab::parse(&b.status_rehab)?;
     let hasil = state

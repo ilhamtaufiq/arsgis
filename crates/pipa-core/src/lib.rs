@@ -203,6 +203,9 @@ pub enum Role {
     Bendahara,
     /// Operator atau teknisi (nilai teks tetap `editor`): mengelola aset, impor, Pokmas, dan pelanggan.
     Editor,
+    /// Pengelola KPSPAM satu/lebih unit SPAM. Izinnya seperti editor, tetapi setiap akses
+    /// dibatasi ke unit yang ditugaskan admin (tabel `user_networks`); penegakan scope di pipa-api.
+    Kpspam,
     Admin,
 }
 
@@ -224,7 +227,7 @@ pub enum Izin {
 }
 
 impl Role {
-    pub const ALL: [Role; 5] = [Role::Viewer, Role::KepalaDesa, Role::Bendahara, Role::Editor, Role::Admin];
+    pub const ALL: [Role; 6] = [Role::Viewer, Role::KepalaDesa, Role::Bendahara, Role::Editor, Role::Kpspam, Role::Admin];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -232,6 +235,7 @@ impl Role {
             Role::KepalaDesa => "kepala_desa",
             Role::Bendahara => "bendahara",
             Role::Editor => "editor",
+            Role::Kpspam => "kpspam",
             Role::Admin => "admin",
         }
     }
@@ -248,7 +252,7 @@ impl Role {
         use Izin::*;
         match (self, izin) {
             (Role::Admin, _) => true,
-            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan) => true,
+            (Role::Editor | Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan) => true,
             (Role::Bendahara, BacaDataPelanggan | BacaCakupan) => true,
             (Role::KepalaDesa | Role::Viewer, BacaCakupan) => true,
             _ => false,
@@ -281,7 +285,7 @@ pub fn catalog_roles(role: Option<Role>) -> &'static [&'static str] {
     match role {
         None => &["anon"],
         Some(Role::Viewer | Role::KepalaDesa | Role::Bendahara) => &["anon", "viewer"],
-        Some(Role::Editor) => &["anon", "viewer", "editor"],
+        Some(Role::Editor | Role::Kpspam) => &["anon", "viewer", "editor"],
         Some(Role::Admin) => &["anon", "viewer", "editor", "admin"],
     }
 }
@@ -502,6 +506,19 @@ mod tests {
             assert!(!r.punya(KelolaData), "{r:?}");
             assert!(!r.punya(BacaNamaPokmas), "{r:?}");
         }
+    }
+
+    #[test]
+    fn kpspam_izin_seperti_editor_tanpa_kelola_pengguna() {
+        use Izin::*;
+        for izin in [BacaDataPelanggan, KelolaPelanggan, KelolaData, BacaNamaPokmas, BacaCakupan] {
+            assert!(Role::Kpspam.punya(izin), "{izin:?}");
+        }
+        assert!(!Role::Kpspam.punya(KelolaPengguna));
+        assert!(Role::Kpspam.can_write());
+        assert!(Role::Kpspam.can_read(FeatureType::Sr));
+        assert_eq!(Role::parse("kpspam").unwrap(), Role::Kpspam);
+        assert_eq!(catalog_roles(Some(Role::Kpspam)), ["anon", "viewer", "editor"]);
     }
 
     #[test]

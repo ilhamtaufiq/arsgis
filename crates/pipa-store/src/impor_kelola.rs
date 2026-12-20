@@ -78,8 +78,14 @@ impl Store {
     }
 
     /// Batch committed yang berkas aslinya ber-hash `hash`, urut id menaik. Dipakai untuk mendeteksi impor ganda.
-    pub async fn batch_committed_dengan_hash(&self, hash: &str) -> Result<Vec<KandidatDuplikat>, StoreError> {
-        kandidat_hash(&self.pool, hash).await
+    /// `scope` membatasi kandidat ke unit tugas akun kpspam (None = global),
+    /// supaya nama berkas batch unit lain tidak bocor lewat peringatan duplikat.
+    pub async fn batch_committed_dengan_hash(
+        &self,
+        hash: &str,
+        scope: Option<&[i64]>,
+    ) -> Result<Vec<KandidatDuplikat>, StoreError> {
+        kandidat_hash(&self.pool, hash, scope).await
     }
 }
 
@@ -87,12 +93,16 @@ impl Store {
 pub(crate) async fn kandidat_hash<'c>(
     exec: impl sqlx::PgExecutor<'c>,
     hash: &str,
+    scope: Option<&[i64]>,
 ) -> Result<Vec<KandidatDuplikat>, StoreError> {
     let rows = sqlx::query(
-        "SELECT id, nama_file, file_sha256, to_char(created_at, 'YYYY-MM-DD\"T\"HH24:MI:SSOF') AS created_at \
-         FROM import_batches WHERE status = 'committed' AND file_sha256 = $1 ORDER BY id",
+        "SELECT id, nama_file, file_sha256, network_id, to_char(created_at, 'YYYY-MM-DD\"T\"HH24:MI:SSOF') AS created_at \
+         FROM import_batches WHERE status = 'committed' AND file_sha256 = $1 \
+           AND ($2::bigint[] IS NULL OR network_id = ANY($2)) \
+         ORDER BY id",
     )
     .bind(hash)
+    .bind(scope.map(|ids| ids.to_vec()))
     .fetch_all(exec)
     .await?;
     Ok(rows
@@ -102,6 +112,7 @@ pub(crate) async fn kandidat_hash<'c>(
             nama_file: r.get("nama_file"),
             created_at: r.get("created_at"),
             file_sha256: r.get("file_sha256"),
+            network_id: r.get("network_id"),
         })
         .collect())
 }
@@ -254,7 +265,7 @@ mod tests {
         let kedua = batch_berhash(&pool, network, "staged", "h1").await;
         let store = Store::from_pool(pool.clone());
 
-        match store.commit_batch(kedua, network, false).await.unwrap() {
+        match store.commit_batch(kedua, network, false, None).await.unwrap() {
             CommitOutcome::Duplikat(k) => assert_eq!(k.batch_id, pertama),
             hasil => panic!("seharusnya Duplikat, hasil: {hasil:?}"),
         }
@@ -266,7 +277,7 @@ mod tests {
         assert_eq!(masih_staged, "staged", "commit yang ditolak tidak boleh mengubah status");
 
         assert_eq!(
-            store.commit_batch(kedua, network, true).await.unwrap(),
+            store.commit_batch(kedua, network, true, None).await.unwrap(),
             CommitOutcome::Committed { ditulis: 1, dilewati: 0 }
         );
     }
@@ -282,7 +293,7 @@ mod tests {
         let baru = batch_berhash(&pool, network, "staged", "h2").await;
         let store = Store::from_pool(pool);
         assert_eq!(
-            store.commit_batch(baru, network, false).await.unwrap(),
+            store.commit_batch(baru, network, false, None).await.unwrap(),
             CommitOutcome::Committed { ditulis: 1, dilewati: 0 }
         );
     }

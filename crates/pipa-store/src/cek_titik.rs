@@ -85,7 +85,15 @@ pub fn status_indikasi(dalam_wilayah: bool, jarak_pipa_m: Option<f64>, jaringan_
 impl Store {
     /// Konteks layanan satu titik. `sertakan_sr` hanya benar untuk peran yang
     /// boleh membaca data pelanggan; SR adalah data pelanggan.
-    pub async fn cek_titik(&self, lat: f64, lng: f64, sertakan_sr: bool) -> Result<CekTitik, StoreError> {
+    /// `scope` membatasi aset terdekat, daftar unit, dan keberadaan jaringan
+    /// desa ke unit tugas akun kpspam (None = global/publik seperti sebelumnya).
+    pub async fn cek_titik(
+        &self,
+        lat: f64,
+        lng: f64,
+        sertakan_sr: bool,
+        scope: Option<&[i64]>,
+    ) -> Result<CekTitik, StoreError> {
         let desa = sqlx::query(
             "SELECT d.id, d.nama, d.kecamatan \
              FROM ref_batas_desa b \
@@ -101,10 +109,14 @@ impl Store {
 
         let units = match &desa {
             Some(d) => sqlx::query(
-                "SELECT id, nama, sistem_layanan FROM ref_unit_spam \
-                 WHERE desa_id = $1 AND aktif ORDER BY id",
+                "SELECT u.id, u.nama, u.sistem_layanan FROM ref_unit_spam u \
+                 WHERE u.desa_id = $1 AND u.aktif \
+                   AND ($2::bigint[] IS NULL OR EXISTS ( \
+                       SELECT 1 FROM networks n WHERE n.unit_spam_id = u.id AND n.id = ANY($2))) \
+                 ORDER BY u.id",
             )
             .bind(d.id)
+            .bind(scope.map(|ids| ids.to_vec()))
             .fetch_all(&self.pool)
             .await?
             .iter()
@@ -113,18 +125,20 @@ impl Store {
             None => Vec::new(),
         };
 
-        let pipa_terdekat = self.aset_terdekat(lat, lng, &["pipa"]).await?;
-        let sumber_terdekat = self.aset_terdekat(lat, lng, &JENIS_SUMBER).await?;
-        let sr_terdekat = if sertakan_sr { self.aset_terdekat(lat, lng, &["sr"]).await? } else { None };
+        let pipa_terdekat = self.aset_terdekat(lat, lng, &["pipa"], scope).await?;
+        let sumber_terdekat = self.aset_terdekat(lat, lng, &JENIS_SUMBER, scope).await?;
+        let sr_terdekat = if sertakan_sr { self.aset_terdekat(lat, lng, &["sr"], scope).await? } else { None };
 
         let jaringan_desa_ada = match &desa {
             Some(d) => Some(
                 sqlx::query_scalar::<_, bool>(
                     "SELECT EXISTS (SELECT 1 FROM features f \
                      JOIN networks n ON n.id = f.network_id \
-                     WHERE f.feature_type = 'pipa' AND f.deleted_at IS NULL AND n.desa_id = $1)",
+                     WHERE f.feature_type = 'pipa' AND f.deleted_at IS NULL AND n.desa_id = $1 \
+                       AND ($2::bigint[] IS NULL OR n.id = ANY($2)))",
                 )
                 .bind(d.id)
+                .bind(scope.map(|ids| ids.to_vec()))
                 .fetch_one(&self.pool)
                 .await?,
             ),
@@ -153,7 +167,13 @@ impl Store {
 
     /// Aset terdekat dari jenis-jenis yang diminta, dalam radius pencarian.
     /// Jarak geodesik (geography), bukan derajat.
-    async fn aset_terdekat(&self, lat: f64, lng: f64, jenis: &[&str]) -> Result<Option<AsetTerdekat>, StoreError> {
+    async fn aset_terdekat(
+        &self,
+        lat: f64,
+        lng: f64,
+        jenis: &[&str],
+        scope: Option<&[i64]>,
+    ) -> Result<Option<AsetTerdekat>, StoreError> {
         let jenis: Vec<String> = jenis.iter().map(|j| j.to_string()).collect();
         let row = sqlx::query(
             "SELECT f.id, f.kode_aset, f.nama, f.feature_type AS jenis, f.diameter_mm, \
@@ -163,6 +183,7 @@ impl Store {
              JOIN networks n ON n.id = f.network_id \
              LEFT JOIN ref_unit_spam u ON u.id = n.unit_spam_id \
              WHERE f.feature_type = ANY($3::text[]) AND f.deleted_at IS NULL \
+               AND ($5::bigint[] IS NULL OR f.network_id = ANY($5)) \
                AND ST_DWithin(f.geom::geography, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography, $4) \
              ORDER BY jarak_m LIMIT 1",
         )
@@ -170,6 +191,7 @@ impl Store {
         .bind(lat)
         .bind(&jenis)
         .bind(RADIUS_CEK_M)
+        .bind(scope.map(|ids| ids.to_vec()))
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(|r| AsetTerdekat {

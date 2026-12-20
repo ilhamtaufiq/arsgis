@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { fetchMe, fetchNetworks } from '../api'
+import { fetchMe, fetchNetworks, kpspamTanpaUnit } from '../api'
 import { GangguanPanel } from './GangguanPanel'
 import { JatuhTempoPanel } from './JatuhTempoPanel'
 import { RehabPanel } from './RehabPanel'
@@ -63,7 +63,14 @@ export function OmPage() {
       </header>
 
       {networks.isError && <p role="alert" className="om-error">{(networks.error as Error).message}</p>}
-      {networkId === null && networks.isSuccess && <p className="om-muted">Belum ada unit SPAM.</p>}
+      {kpspamTanpaUnit(me.data ?? null) ? (
+        <p className="om-muted" role="status">
+          Akun KPSPAM ini belum ditugaskan unit SPAM oleh admin, jadi belum ada data operasi dan pemeliharaan
+          yang bisa ditampilkan. Hubungi admin untuk penugasan unit.
+        </p>
+      ) : (
+        networkId === null && networks.isSuccess && <p className="om-muted">Belum ada unit SPAM.</p>
+      )}
 
       {networkId !== null && (
         <>

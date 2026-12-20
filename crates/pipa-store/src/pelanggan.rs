@@ -66,6 +66,8 @@ pub struct FilterPelanggan {
     pub dusun_id: Option<i64>,
     pub status: Option<StatusPelanggan>,
     pub limit: i64,
+    /// Unit tugas akun kpspam; None berarti global. Pelanggan terikat lewat jaringan titik SR-nya.
+    pub network_ids: Option<Vec<i64>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -168,6 +170,7 @@ impl Store {
                AND ($2::bigint IS NULL OR COALESCE(p.desa_id, n.desa_id) = $2) \
                AND ($3::bigint IS NULL OR f.dusun_id = $3) \
                AND ($4::text IS NULL OR p.status = $4) \
+               AND ($6::bigint[] IS NULL OR f.network_id = ANY($6)) \
              ORDER BY p.nama, p.id LIMIT $5"
         ))
         .bind(pola)
@@ -175,6 +178,7 @@ impl Store {
         .bind(f.dusun_id)
         .bind(f.status.map(StatusPelanggan::as_str))
         .bind(limit)
+        .bind(&f.network_ids)
         .fetch_all(&self.pool)
         .await?;
         rows.iter().map(baris_pelanggan).collect()
@@ -188,11 +192,13 @@ impl Store {
 
     /// Daftar titik SR untuk memilih SR saat menambah pelanggan. Filter desa dan dusun opsional.
     /// `q` mencari kode aset dan nama SR. Hanya SR yang belum dihapus.
+    /// `scope` membatasi ke unit tugas akun kpspam (None = global).
     pub async fn list_sr(
         &self,
         desa_id: Option<i64>,
         dusun_id: Option<i64>,
         q: Option<&str>,
+        scope: Option<&[i64]>,
     ) -> Result<Vec<SrPilihan>, StoreError> {
         let pola = q.map(str::trim).filter(|q| !q.is_empty()).map(|q| format!("%{}%", escape_like(q)));
         let rows = sqlx::query(
@@ -204,12 +210,14 @@ impl Store {
                AND ($1::bigint IS NULL OR n.desa_id = $1) \
                AND ($2::bigint IS NULL OR f.dusun_id = $2) \
                AND ($3::text IS NULL OR f.kode_aset ILIKE $3 OR f.nama ILIKE $3) \
+               AND ($5::bigint[] IS NULL OR f.network_id = ANY($5)) \
              ORDER BY f.kode_aset LIMIT $4",
         )
         .bind(desa_id)
         .bind(dusun_id)
         .bind(pola)
         .bind(MAKS_BARIS_DAFTAR)
+        .bind(scope.map(|ids| ids.to_vec()))
         .fetch_all(&self.pool)
         .await?;
         rows.iter()

@@ -3,7 +3,7 @@ import { formatPersen, formatRupiah } from './format'
 import { badgeGapUnit, barPersen, cakupanRendah, existingKosong, srTerbesar, urutCapaian } from './spmExisting'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fragment, useState, type ChangeEvent } from 'react'
-import { fetchMe, type Role } from './api'
+import { fetchMe, fetchNetworks, type Role } from './api'
 import { AuthPanel } from './Auth'
 import {
   fetchDesaDetail,
@@ -185,7 +185,14 @@ function UnitExisting({ u }: { u: UnitDesa }) {
 
 function PokmasCard({ id, role }: { id: number; role: Role | null }) {
   const queryClient = useQueryClient()
-  const bisaEdit = role === 'editor' || role === 'admin'
+  // Kpspam hanya boleh mengoreksi Pokmas desa unit tugasnya. Daftar jaringan
+  // untuk akun kpspam sudah tersaring backend ke unit tugas, jadi desa ini
+  // cocok bila ada jaringan tugas dengan desa_id yang sama.
+  const networks = useQuery({ queryKey: ['networks'], queryFn: fetchNetworks, enabled: role === 'kpspam' })
+  const bisaEdit =
+    role === 'editor' ||
+    role === 'admin' ||
+    (role === 'kpspam' && (networks.data ?? []).some((n) => n.desa_id === id))
   const [mengedit, setMengedit] = useState(false)
   const [pesan, setPesan] = useState<string | null>(null)
   const [konfirmasiKembali, setKonfirmasiKembali] = useState(false)
