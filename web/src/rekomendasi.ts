@@ -180,7 +180,7 @@ export function analisisRekomendasi(
         jenis: 'tekananTinggi',
         keparahan: kritis ? 'kritis' : 'peringatan',
         ambang: ambang.tekananMaksM,
-        penjelasan: `Tekanan junction ${node.id} ${fmt(tekanan)} m, di atas ambang ${fmt(ambang.tekananMaksM, 0)} m. Tekanan berlebih mempercepat kebocoran dan membebani sambungan; pertimbangkan PRV atau bak penahan tekanan.`,
+        penjelasan: `Tekanan junction ${node.id} ${fmt(tekanan)} m, di atas ambang ${fmt(ambang.tekananMaksM, 0)} m. Tekanan berlebih mempercepat kebocoran dan membebani sambungan; pertimbangkan PRV atau bak pelepas tekan (BPT).`,
       })
     }
   }
@@ -786,7 +786,7 @@ export function langkahManual(analisis: AnalisisRekomendasi): LangkahManual {
       return {
         judul: `Tekanan berlebih di ${id}: turunkan tekanannya bertahap`,
         langkah: [
-          `Pertimbangkan PRV pada pipa pengumpan menuju ${id} atau bak penahan tekanan, lalu simulasikan ulang.`,
+          `Pertimbangkan PRV pada pipa pengumpan menuju ${id} atau bak pelepas tekan (BPT), lalu simulasikan ulang.`,
           'Cek head reservoir sumber; turunkan hanya bila junction lain tetap di atas ambang tekanan minimum.',
           'Periksa apakah elevasi junction terlalu rendah dibanding data lapangan sebelum mengubah jaringan.',
         ],

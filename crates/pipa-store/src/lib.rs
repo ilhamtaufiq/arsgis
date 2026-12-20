@@ -22,6 +22,8 @@ pub use pokmas::{
     efektifkan, PokmasDetail, PokmasEfektif, PokmasInput, PokmasIsian, PokmasOverride, SumberPokmas,
 };
 
+mod kpspam;
+pub use kpspam::{AsetUnitRow, DashboardKpspam, FilterAsetUnit};
 mod scope;
 mod cakupan;
 mod cek_titik;
@@ -163,6 +165,10 @@ pub struct FeatureRow {
     pub elevasi_m: Option<f64>,
     pub tahun_bangun: Option<i16>,
     pub sumber_dana: Option<String>,
+    pub head_m: Option<f64>,
+    pub daya_kw: Option<f64>,
+    pub kedalaman_m: Option<f64>,
+    pub jenis_pompa: Option<String>,
     /// Kode aset unik, dibuat trigger database (migrasi 0014).
     pub kode_aset: String,
     /// Pekerjaan (nama paket) asal aset, NULL bila tidak ada.
@@ -332,6 +338,8 @@ impl Store {
                     kondisi, status, fungsi, \
                     kapasitas_m3::float8 AS kapasitas_m3, debit_lps::float8 AS debit_lps, \
                     elevasi_m::float8 AS elevasi_m, tahun_bangun, sumber_dana, \
+                    head_m::float8 AS head_m, daya_kw::float8 AS daya_kw, \
+                    kedalaman_m::float8 AS kedalaman_m, jenis_pompa, \
                     kode_aset, dusun_id, pekerjaan_id, \
                     (SELECT nama_paket FROM ref_pekerjaan rp WHERE rp.id = features.pekerjaan_id) AS pekerjaan_nama, \
                     CASE WHEN feature_type = 'sr' THEN EXISTS ( \
@@ -408,6 +416,10 @@ fn feature_from_row(r: &PgRow) -> Result<FeatureRow, StoreError> {
         elevasi_m: r.try_get("elevasi_m")?,
         tahun_bangun: r.try_get("tahun_bangun")?,
         sumber_dana: r.try_get("sumber_dana")?,
+        head_m: r.try_get("head_m")?,
+        daya_kw: r.try_get("daya_kw")?,
+        kedalaman_m: r.try_get("kedalaman_m")?,
+        jenis_pompa: r.try_get("jenis_pompa")?,
         kode_aset: r.try_get("kode_aset")?,
         pekerjaan_id: r.try_get("pekerjaan_id")?,
         pekerjaan_nama: r.try_get("pekerjaan_nama")?,

@@ -16,7 +16,7 @@ export type FeatureMeta = {
 }
 
 const ASET_ICON: Record<AsetBaru, string> = {
-  // Bak penahan tekanan: bak persegi dengan manometer di tengah.
+  // Bak Pelepas Tekan (BPT): bak persegi dengan manometer di tengah.
   bak_penahan_tekanan: '<rect x="5" y="5" width="14" height="14" rx="1.5"/><path d="M9 12h6M12 9v3"/>',
   // Menara air: tangki di atas rangka.
   menara_air: '<path d="M8 4h8l1.5 5h-11z"/><path d="M9 9l-2 11M15 9l2 11M12 9v11"/>',
@@ -28,6 +28,8 @@ const ASET_ICON: Record<AsetBaru, string> = {
   pompa: '<circle cx="12" cy="12" r="8"/><path d="M12 7v10M7 12h10"/>',
   // Meter induk: gauge setengah lingkaran dengan jarum.
   meter_induk: '<path d="M4 15a8 8 0 0 1 16 0"/><path d="M12 15l4-4M7 19h10"/>',
+  // Sumur bor: menara bor segitiga dengan pipa bor turun di tengah.
+  sumur_bor: '<path d="M6 21l6-17 6 17M8.5 14h7"/><path d="M12 10v8"/>',
 }
 
 const ASET_LABEL_BY_TYPE: Record<AsetBaru, string> = ASET_LABEL

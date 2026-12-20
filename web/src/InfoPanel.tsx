@@ -20,6 +20,20 @@ export function InfoPanel({ feature, onClose, bolehEdit = false }: Props) {
     ['Kondisi', p.kondisi],
     ['Status', p.status],
   ]
+  // Atribut kapasitas/debit dan atribut khusus pompa/sumur bor hanya untuk
+  // jenis yang relevan, supaya panel tidak menampilkan baris kosong lain.
+  if (['reservoir', 'bak_penahan_tekanan', 'menara_air'].includes(p.feature_type)) {
+    rows.push(['Kapasitas (m³)', p.kapasitas_m3 ?? null])
+  }
+  if (['bronkaptering', 'intake', 'pompa', 'meter_induk', 'sumur_bor'].includes(p.feature_type)) {
+    rows.push(['Debit (L/detik)', p.debit_lps ?? null])
+  }
+  if (p.feature_type === 'pompa') {
+    rows.push(['Head pompa (m)', p.head_m ?? null], ['Daya pompa (kW)', p.daya_kw ?? null])
+  }
+  if (p.feature_type === 'sumur_bor') {
+    rows.push(['Kedalaman sumur (m)', p.kedalaman_m ?? null], ['Jenis pompa', p.jenis_pompa ?? null])
+  }
   return (
     <aside className="info">
       <div className="info-head">

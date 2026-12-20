@@ -20,7 +20,7 @@ import { formatKm } from './format'
 // Label sumbu grafik yang lebih pendek dari label penuhnya. Tooltip tetap memakai label penuh.
 const LABEL_SUMBU: Record<string, string> = {
   intake: 'Intake',
-  bak_penahan_tekanan: 'Bak tekanan',
+  bak_penahan_tekanan: 'BPT',
   sr: 'SR',
   valve: 'Katup',
   tapping: 'Tapping',

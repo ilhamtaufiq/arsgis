@@ -10,13 +10,19 @@ describe('asetStyle', () => {
       expect(ASET_LABEL[k]).toBeTruthy()
       expect(ASET_COLOR[k]).toMatch(/^#[0-9a-f]{6}$/)
     }
-    expect(ASET_BARU).toHaveLength(6)
+    expect(ASET_BARU).toHaveLength(7)
   })
 
   it('warna aset baru berbeda dari warna jenis lama dan satu sama lain', () => {
     const warna = ASET_BARU.map((k) => ASET_COLOR[k])
     expect(new Set(warna).size).toBe(warna.length)
     for (const c of warna) expect(WARNA_LAMA).not.toContain(c)
+  })
+
+  it('label BPT adalah Bak Pelepas Tekan (BPT) dan sumur bor punya label sendiri', () => {
+    expect(ASET_LABEL.bak_penahan_tekanan).toBe('Bak Pelepas Tekan (BPT)')
+    expect(ASET_LABEL.sumur_bor).toBe('Sumur bor')
+    expect(isAsetBaru('sumur_bor')).toBe(true)
   })
 
   it('isAsetBaru hanya mengenali jenis baru', () => {

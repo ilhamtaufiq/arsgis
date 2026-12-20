@@ -63,7 +63,7 @@ type MapState = {
   hasilUkur: string | null
   editor: ModeEdit
   formulir: FormulirAset
-  /** Jenis fitur yang ditampilkan (filter "Jenis fitur"). Semua 13 jenis aktif secara default. */
+  /** Jenis fitur yang ditampilkan (filter "Jenis fitur"). Semua 14 jenis aktif secara default. */
   jenisAktif: FeatureType[]
   /** Desa hasil pencarian yang peta harus pusatkan, di luar pilihan unit. */
   desaFokusId: number | null

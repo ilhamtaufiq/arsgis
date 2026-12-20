@@ -18,6 +18,7 @@ export const JENIS_FITUR_SIMULASI: FeatureType[] = [
   'meter_induk',
   'tapping',
   'mata_air',
+  'sumur_bor',
 ]
 
 /**
@@ -150,13 +151,13 @@ export type ModelSimulasi = {
 const LABEL_BELUM: Record<string, string> = {
   valve: 'Katup (valve)',
   pompa: 'Pompa',
-  bak_penahan_tekanan: 'Bak penahan tekanan',
+  bak_penahan_tekanan: 'Bak Pelepas Tekan (BPT)',
   meter_induk: 'Meter induk',
   tapping: 'Tapping pipa',
   hidran_umum: 'Hidran umum',
 }
 
-const JENIS_SUMBER = new Set(['reservoir', 'intake', 'bronkaptering', 'mata_air'])
+const JENIS_SUMBER = new Set(['reservoir', 'intake', 'bronkaptering', 'mata_air', 'sumur_bor'])
 
 /** Jarak haversine meter antara dua titik [lng, lat]. */
 export function jarakM(a: [number, number], b: [number, number]): number {
@@ -194,7 +195,7 @@ type IdentitasJaringan = { networkId: number | null; unitSpamId: number | null; 
  * Susun model EPANET steady-state dari fitur satu jaringan.
  *
  * Junction diturunkan dari ujung pipa (snapping toleransi asumsi). Sumber
- * (reservoir/intake/bronkaptering/mata air/menara air) disambungkan ke
+ * (reservoir/intake/bronkaptering/mata air/sumur bor/menara air) disambungkan ke
  * junction terdekat dalam radius asumsi. SR menjadi demand di junction
  * terdekat. Pipa pada komponen yang tidak terhubung ke sumber dikeluarkan
  * dari model dan dilaporkan, bukan dijalankan diam-diam.
@@ -436,7 +437,7 @@ export function bangunModel(
   }
   if (jumlahSumber === 0 && pipes.length > 0) {
     kesalahan.push(
-      'Tidak ada sumber air (reservoir/intake/bronkaptering/mata air/menara air) yang tersambung ke jaringan. Simulasi butuh minimal satu sumber.',
+      'Tidak ada sumber air (reservoir/intake/bronkaptering/mata air/sumur bor/menara air) yang tersambung ke jaringan. Simulasi butuh minimal satu sumber.',
     )
   }
 

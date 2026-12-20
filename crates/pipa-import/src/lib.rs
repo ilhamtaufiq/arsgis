@@ -195,6 +195,12 @@ fn skip(out: &mut Preview, nama: Option<String>, alasan: &str) {
     out.skipped.push(Skipped { nama, alasan: alasan.to_string() });
 }
 
+/// Pola singkatan sumur bor: kata `SB` berdiri sendiri, atau `SB` diikuti nomor
+/// (`SB1`, `SB12`). Kata yang hanya diawali SB (`SBR`, `SBOR`) tidak cocok.
+fn pola_sb(kata: &str) -> bool {
+    kata == "SB" || (kata.len() > 2 && kata.starts_with("SB") && kata[2..].chars().all(|c| c.is_ascii_digit()))
+}
+
 /// Jenis titik dari kata kunci di nama. Nama yang tidak punya kata kunci mengembalikan None.
 ///
 /// Pencocokan per kata (dipisah tanda baca dan spasi), supaya singkatan lapangan ikut terbaca tetapi
@@ -216,11 +222,18 @@ fn jenis_titik(nama: Option<&str>) -> Option<FeatureType> {
     } else if has_prefix("TAPPING") {
         // Titik tapping pipa adalah sambungan pengambilan air dari pipa, bukan SR pelanggan.
         Some(FeatureType::Tapping)
+    } else if berurutan("SUMUR", "BOR")
+        || (words.iter().any(|w| pola_sb(w)) && !ada("SR") && !ada("POMPA") && !ada("PUMP"))
+    {
+        // "Sumur Bor" dan singkatan lapangan "SB 1"/"SB-2"/"SB3" adalah sumur bor.
+        // Pola SB tidak menang atas SR/pompa: "Pompa SB 1" adalah pompa di sumur
+        // bor itu, dan "SR" tidak pernah berarti sumur bor.
+        Some(FeatureType::SumurBor)
     } else if words.contains(&"SR") {
         // "SR 1" adalah titik pengambilan air ke pelanggan.
         Some(FeatureType::Sr)
     } else if words.contains(&"SUMUR") {
-        // "Sumur Bor" adalah sumber air, dicatat sebagai intake.
+        // "Sumur" tanpa kata "bor" tetap intake, seperti klasifikasi lama.
         Some(FeatureType::Intake)
     // Aturan di bawah ditambahkan setelah aturan lama supaya klasifikasi yang sudah ada tidak berubah.
     // Urutannya dari yang paling spesifik (frasa) ke yang paling umum (satu kata pendek).
@@ -364,9 +377,34 @@ mod tests {
         assert_eq!(jenis_titik(Some("tapping pipa 1 in")), Some(FeatureType::Tapping));
         // Kata SR di tengah nama tapping tidak mengubah jenisnya: awalan TAPPING yang menang.
         assert_eq!(jenis_titik(Some("Tapping SR 3")), Some(FeatureType::Tapping));
-        assert_eq!(jenis_titik(Some("Sumur Bor Eksisting")), Some(FeatureType::Intake));
+        // Sejak jenis sumur_bor ada, nama ini tidak lagi dicatat sebagai intake.
+        assert_eq!(jenis_titik(Some("Sumur Bor Eksisting")), Some(FeatureType::SumurBor));
         // Nama yang hanya mirip tidak ikut terklasifikasi.
         assert_eq!(jenis_titik(Some("SRIGALA 3")), None);
+    }
+
+    #[test]
+    fn sumur_bor_dari_frasa_dan_pola_sb() {
+        for nama in ["Sumur Bor 1", "SUMUR BOR EKSISTING", "sumur-bor kp. krajan", "SB 1", "SB-2", "SB3", "Kp. Krajan SB 12"] {
+            assert_eq!(jenis_titik(Some(nama)), Some(FeatureType::SumurBor), "{nama:?}");
+        }
+        // "Sumur" saja tetap intake; kata mirip SB tidak ikut terklasifikasi.
+        assert_eq!(jenis_titik(Some("Sumur 1")), Some(FeatureType::Intake));
+        for nama in ["SBR 1", "SBOR 2", "ASB 3"] {
+            assert_eq!(jenis_titik(Some(nama)), None, "{nama:?}");
+        }
+    }
+
+    #[test]
+    fn sumur_bor_tidak_mengalahkan_sr_dan_pompa() {
+        assert_eq!(jenis_titik(Some("SR 1")), Some(FeatureType::Sr));
+        assert_eq!(jenis_titik(Some("POMPA 1")), Some(FeatureType::Pompa));
+        // Pola SB kalah dari kata pompa/SR yang eksplisit.
+        assert_eq!(jenis_titik(Some("Pompa SB 1")), Some(FeatureType::Pompa));
+        assert_eq!(jenis_titik(Some("SR SB 2")), Some(FeatureType::Sr));
+        // Frasa lengkap "sumur bor" tetap sumur bor walaupun ada kata pompa
+        // (jenis pompa terpasang dicatat di atribut jenis_pompa).
+        assert_eq!(jenis_titik(Some("Sumur Bor Pompa Submersible")), Some(FeatureType::SumurBor));
     }
 
     #[test]

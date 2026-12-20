@@ -14,6 +14,7 @@ export type FeatureType =
   | 'meter_induk'
   | 'tapping'
   | 'mata_air'
+  | 'sumur_bor'
 
 export type Network = {
   id: number
@@ -41,6 +42,11 @@ export type FeatureProperties = {
   elevasi_m?: number | null
   tahun_bangun?: number | null
   sumber_dana?: string | null
+  // Atribut pompa dan sumur bor dari migrasi 0030.
+  head_m?: number | null
+  daya_kw?: number | null
+  kedalaman_m?: number | null
+  jenis_pompa?: string | null
   // Dari migrasi 0013-0014. `terlayani` hanya ada untuk jenis sr dan hanya untuk peran internal.
   kode_aset?: string | null
   dusun_id?: number | null

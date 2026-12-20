@@ -50,22 +50,24 @@ pub enum FeatureType {
     Reservoir,
     Sr,
     Bronkaptering,
-    /// Bak penahan tekanan (BPT).
+    /// Bak pelepas tekan (BPT). Nilai teks tetap `bak_penahan_tekanan`.
     BakPenahanTekanan,
     MenaraAir,
     HidranUmum,
-    /// Sumur atau mata air.
+    /// Bangunan penangkap air (intake). Sumur bor punya jenis sendiri sejak migrasi 0030.
     Intake,
     Pompa,
     MeterInduk,
     /// Titik sambungan pengambilan air dari pipa (tapping). Bukan data pelanggan; pelanggan tetap lewat SR.
     Tapping,
-    /// Mata air, sumber air alami. Berbeda dari `Intake` (sumur bor).
+    /// Mata air, sumber air alami. Berbeda dari `Intake` dan `SumurBor`.
     MataAir,
+    /// Sumur bor, sumber air tanah yang dibor. Data intake lama tidak dipindah ke jenis ini.
+    SumurBor,
 }
 
 impl FeatureType {
-    pub const ALL: [FeatureType; 13] = [
+    pub const ALL: [FeatureType; 14] = [
         FeatureType::Pipa,
         FeatureType::Valve,
         FeatureType::Reservoir,
@@ -79,6 +81,7 @@ impl FeatureType {
         FeatureType::MeterInduk,
         FeatureType::Tapping,
         FeatureType::MataAir,
+        FeatureType::SumurBor,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -96,6 +99,7 @@ impl FeatureType {
             FeatureType::MeterInduk => "meter_induk",
             FeatureType::Tapping => "tapping",
             FeatureType::MataAir => "mata_air",
+            FeatureType::SumurBor => "sumur_bor",
         }
     }
 
@@ -374,7 +378,7 @@ mod tests {
         assert_eq!(FeatureType::parse("bak_penahan_tekanan").unwrap(), FeatureType::BakPenahanTekanan);
         assert!(FeatureType::parse("BPT").is_err());
         assert!(FeatureType::parse("sumur").is_err());
-        assert_eq!(FeatureType::ALL.len(), 13);
+        assert_eq!(FeatureType::ALL.len(), 14);
     }
 
     #[test]
@@ -401,6 +405,19 @@ mod tests {
         // Pengunjung tanpa login boleh membaca mata air, sama seperti tapping.
         assert!(can_read_types(None, &[FeatureType::MataAir]));
         assert!(Role::Viewer.can_read(FeatureType::MataAir));
+    }
+
+    #[test]
+    fn sumur_bor_is_its_own_type_not_intake_or_customer_data() {
+        assert_eq!(FeatureType::parse("sumur_bor").unwrap(), FeatureType::SumurBor);
+        assert_eq!(FeatureType::SumurBor.as_str(), "sumur_bor");
+        assert!(!FeatureType::SumurBor.is_customer_data());
+        assert_ne!(FeatureType::SumurBor, FeatureType::Intake);
+        // Nama teks "sumur bor" dan "sumur" bukan jenis yang valid.
+        assert!(FeatureType::parse("sumur bor").is_err());
+        assert!(FeatureType::parse("sumur").is_err());
+        assert!(can_read_types(None, &[FeatureType::SumurBor]));
+        assert!(Role::Viewer.can_read(FeatureType::SumurBor));
     }
 
     #[test]

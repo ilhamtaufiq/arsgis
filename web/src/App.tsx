@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AsetFormPanel, AsetModeBar } from './AsetEditor'
 import { canSeeCustomerData, fetchFeatures, fetchMe, fetchNetworks, kpspamTanpaUnit } from './api'
@@ -16,18 +16,20 @@ import { DEFAULT_PIPE_FUNCTIONS, useMapStore } from './store'
 import { Combobox } from './components/Combobox'
 import { menuUntukUser } from './shell/menu'
 import { Tautan } from './shell/navigasi'
-import { Gauge, Home, LayoutDashboard, LocateFixed, Map as MapIcon, Settings, Upload, Users, Wrench } from 'lucide-react'
+import { Droplets, Gauge, Home, LayoutDashboard, LocateFixed, Map as MapIcon, Settings, Upload, Users, Wrench } from 'lucide-react'
 import { bboxTerlaluLebar as bboxMelewatiBatas } from './petaDasar'
 import { InfoCitraEsri, PemilihPetaDasar, usePilihanPetaDasar } from './PetaDasar'
 import { LAPISAN_DATA_AWAL, LapisanData, type LapisanDataAktif } from './LapisanData'
 import { fetchArtesis } from './artesis'
 import { muatToponimi } from './toponimi'
 import type { Bbox, FeatureType } from './types'
+import { bacaTautanPeta } from './kpspam/kpspamLogika'
 
 /** Ikon navigasi kiri peta per item menu; label teks tetap tampil di sampingnya. */
 const IKON_NAV: Record<string, typeof MapIcon> = {
   peta: MapIcon,
   dashboard: LayoutDashboard,
+  kpspam: Droplets,
   simulasi: Gauge,
   pelanggan: Users,
   om: Wrench,
@@ -78,6 +80,13 @@ export function App() {
   })
   const user = me.data ?? null
   const customerAllowed = canSeeCustomerData(user)
+  const setFocus = useMapStore((s) => s.setFocus)
+  // Deep-link dari dasbor KPSPAM: /peta?unit=<id>&aset=<id> mengunci unit
+  // dan menyorot asetnya. Unit di luar daftar yang boleh dilihat (mis. bukan
+  // unit tugas akun kpspam) diabaikan; backend tetap menolak datanya.
+  const [tautanAwal] = useState(() => bacaTautanPeta(window.location.search))
+  const tautanUnitDiterapkan = useRef(false)
+  const tautanAsetDiterapkan = useRef(false)
 
   // Peta dimulai tanpa unit dan tanpa cakupan SPM (nilai awal store): jaringan yang menonjol.
   const units = (networks.data ?? []).filter((n) => n.unit_spam_id !== null)
@@ -114,6 +123,21 @@ export function App() {
   )
 
   const handleBbox = (b: Bbox) => setBbox(b)
+
+  useEffect(() => {
+    if (tautanUnitDiterapkan.current || tautanAwal.unit === null || networks.isPending) return
+    tautanUnitDiterapkan.current = true
+    if (units.some((n) => n.id === tautanAwal.unit)) setNetwork(tautanAwal.unit)
+  }, [networks.isPending, setNetwork, tautanAwal.unit, units])
+
+  useEffect(() => {
+    if (tautanAsetDiterapkan.current || tautanAwal.aset === null || !features.data) return
+    const fitur = features.data.find((f) => f.id === tautanAwal.aset)
+    if (!fitur) return
+    tautanAsetDiterapkan.current = true
+    select(fitur)
+    setFocus(fitur)
+  }, [features.data, select, setFocus, tautanAwal.aset])
 
   // Petunjuk pembeda nama unit duplikat: kecamatan desa unit + jumlah fitur unit di area tampil.
   const kecamatanDesa = new Map((desaGeo.data?.features ?? []).map((f) => [f.properties.id, f.properties.kecamatan]))
@@ -186,7 +210,7 @@ export function App() {
           <nav className="peta-nav" aria-label="Navigasi utama">
             {menu.map((item) => {
               const href =
-                networkId !== null && (item.id === 'om' || item.id === 'impor')
+                networkId !== null && (item.id === 'om' || item.id === 'impor' || item.id === 'kpspam')
                   ? `${item.href}?unit=${networkId}`
                   : item.href
               const Ikon = IKON_NAV[item.id] ?? MapIcon

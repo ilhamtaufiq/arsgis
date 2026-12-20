@@ -14,6 +14,7 @@ const URUTAN: FeatureType[] = [
   'sr',
   'intake',
   'mata_air',
+  'sumur_bor',
   'pompa',
   'bak_penahan_tekanan',
   'menara_air',
