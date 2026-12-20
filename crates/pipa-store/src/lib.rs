@@ -33,6 +33,11 @@ pub use cakupan::{CakupanDesa, DusunCakupan, DusunRow, DusunTulis, SetDusunHasil
 mod pelanggan;
 pub use pelanggan::{FilterPelanggan, PelangganRow, PelangganTulis, SrPilihan};
 
+mod pelanggan_impor;
+pub use pelanggan_impor::{
+    BarisCommitImpor, DenganSrHasil, EksporPelangganRow, HasilCommitBaris, UnitPelanggan,
+};
+
 mod simulasi;
 pub use simulasi::{AsetEpanet, ImporEpanetHasil, SimulasiBaru, SimulasiTersimpan};
 // Modul O&M (Tahap C).

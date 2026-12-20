@@ -286,7 +286,12 @@ export function App() {
         ) : desaSelected ? (
           <DesaInfo desa={desaSelected} onClose={() => selectDesa(null)} />
         ) : (
-          <InfoPanel feature={selected} onClose={() => select(null)} bolehEdit={customerAllowed} />
+          <InfoPanel
+            feature={selected}
+            onClose={() => select(null)}
+            bolehEdit={customerAllowed}
+            pelangganSorotId={tautanAwal.pelanggan}
+          />
         )}
       </main>
     </div>

@@ -32,7 +32,7 @@ pub fn routes() -> Router<AppState> {
 /// - Tanpa unit, kpspam memakai unit tugas pertamanya; tanpa penugasan: 403
 ///   dengan pesan jelas, bukan daftar kosong yang membingungkan.
 /// - Tanpa unit, editor/admin: 400 karena mereka boleh semua unit dan harus memilih.
-fn pilih_unit(scope: &Scope, network_id: Option<i64>) -> Result<i64, ApiError> {
+pub(crate) fn pilih_unit(scope: &Scope, network_id: Option<i64>) -> Result<i64, ApiError> {
     match network_id {
         Some(id) => {
             scope.wajib_network(id)?;

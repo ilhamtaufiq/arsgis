@@ -20,19 +20,25 @@ export function bacaUnitParam(search: string): number | null {
   return Number.isInteger(id) && id > 0 ? id : null
 }
 
-/** Tautan ke peta existing dengan unit terkunci, dan aset tersorot bila disebut. */
-export function tautanPeta(unitId: number, asetId?: number): string {
-  return asetId === undefined ? `/peta?unit=${unitId}` : `/peta?unit=${unitId}&aset=${asetId}`
+/**
+ * Tautan ke peta existing dengan unit terkunci, aset tersorot bila disebut,
+ * dan pelanggan tersorot di panel SR bila disebut.
+ */
+export function tautanPeta(unitId: number, asetId?: number, pelangganId?: number): string {
+  let tautan = `/peta?unit=${unitId}`
+  if (asetId !== undefined) tautan += `&aset=${asetId}`
+  if (pelangganId !== undefined) tautan += `&pelanggan=${pelangganId}`
+  return tautan
 }
 
-/** Parameter deep-link peta: unit yang dikunci dan aset yang disorot. */
-export function bacaTautanPeta(search: string): { unit: number | null; aset: number | null } {
+/** Parameter deep-link peta: unit yang dikunci, aset dan pelanggan yang disorot. */
+export function bacaTautanPeta(search: string): { unit: number | null; aset: number | null; pelanggan: number | null } {
   const params = new URLSearchParams(search)
   const baca = (nama: string) => {
     const id = Number(params.get(nama))
     return Number.isInteger(id) && id > 0 ? id : null
   }
-  return { unit: baca('unit'), aset: baca('aset') }
+  return { unit: baca('unit'), aset: baca('aset'), pelanggan: baca('pelanggan') }
 }
 
 /** Label kelompok diameter pipa. Null berarti diameter ruas belum tercatat. */

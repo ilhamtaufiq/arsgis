@@ -48,9 +48,9 @@ describe('pilihUnitAwal', () => {
 
 describe('tautan peta', () => {
   it('membaca unit dan aset dari query string', () => {
-    expect(bacaTautanPeta('?unit=3&aset=42')).toEqual({ unit: 3, aset: 42 })
-    expect(bacaTautanPeta('?unit=abc')).toEqual({ unit: null, aset: null })
-    expect(bacaTautanPeta('')).toEqual({ unit: null, aset: null })
+    expect(bacaTautanPeta('?unit=3&aset=42&pelanggan=7')).toEqual({ unit: 3, aset: 42, pelanggan: 7 })
+    expect(bacaTautanPeta('?unit=abc')).toEqual({ unit: null, aset: null, pelanggan: null })
+    expect(bacaTautanPeta('')).toEqual({ unit: null, aset: null, pelanggan: null })
     expect(bacaUnitParam('?unit=7')).toBe(7)
     expect(bacaUnitParam('?unit=-1')).toBeNull()
   })
@@ -58,6 +58,7 @@ describe('tautan peta', () => {
   it('menyusun tautan peta dengan unit terkunci dan aset tersorot', () => {
     expect(tautanPeta(3)).toBe('/peta?unit=3')
     expect(tautanPeta(3, 42)).toBe('/peta?unit=3&aset=42')
+    expect(tautanPeta(3, 42, 7)).toBe('/peta?unit=3&aset=42&pelanggan=7')
   })
 })
 

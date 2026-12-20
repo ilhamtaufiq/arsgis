@@ -4,6 +4,7 @@
  */
 export const PESAN_SUKSES = {
   'pelanggan.simpan': 'Pelanggan tersimpan',
+  'pelanggan.impor': 'Impor pelanggan selesai',
   'dusun.simpan': 'Dusun tersimpan',
   'sr.pasang': 'Titik SR dipasang ke dusun',
   'gangguan.buat': 'Laporan gangguan tersimpan',

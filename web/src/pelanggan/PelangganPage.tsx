@@ -1,5 +1,5 @@
 import '../preflight.css'
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { canReadPelanggan, canSeeCustomerData, fetchMe, fetchNetworks, kpspamTanpaUnit, ROLE_LABEL, type User } from '../api'
 import { toastGalat, toastSukses } from '../components/shared/toast'
@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import {
   cakupanDesa,
   daftarDesa,
+  detailPelanggan,
   daftarDusun,
   daftarPelanggan,
   daftarSr,
@@ -28,6 +29,8 @@ import { formatPersen } from '../format'
 import { Combobox } from '../components/Combobox'
 import { daftarKecamatan, desaDiKecamatan, fieldBerubah, kePayload, LABEL_FIELD, validasiFormPelanggan, type FormPelanggan } from './pelangganLogika'
 import { ATRIBUSI_TOPONIMI, kampungDiDesa, muatToponimi } from '../toponimi'
+import { tautanPeta } from '../kpspam/kpspamLogika'
+import { ImporEksporPelanggan } from './ImporPelanggan'
 
 const nf = new Intl.NumberFormat('id-ID')
 
@@ -67,6 +70,16 @@ export function PelangganPage() {
   const daftarDesaPilihan = (desa.data ?? []).filter((d) => desaTugas === null || desaTugas.has(d.id))
   // 'semua' = tanpa filter desa (API daftar pelanggan mendukung desa_id kosong).
   // Default: Semua desa untuk yang boleh membaca pelanggan; desa pertama untuk yang hanya melihat cakupan.
+  // Tautan dari peta/dasbor: ?unit= memilih unit impor/ekspor, ?sr= membuka
+  // form pelanggan baru untuk SR itu, ?pelanggan= membuka form ubah pelanggan.
+  const [paramAwal] = useState(() => {
+    const q = new URLSearchParams(window.location.search)
+    const baca = (nama: string) => {
+      const id = Number(q.get(nama))
+      return Number.isInteger(id) && id > 0 ? id : null
+    }
+    return { unit: baca('unit'), sr: baca('sr'), pelanggan: baca('pelanggan') }
+  })
   const [pilihDesa, setPilihDesa] = useState<number | 'semua' | null>(null)
   const pilihan = pilihDesa ?? (bolehBaca ? 'semua' : (desa.data?.[0]?.id ?? null))
   const desaId = typeof pilihan === 'number' ? pilihan : null
@@ -114,7 +127,15 @@ export function PelangganPage() {
           </TabsList>
           {bolehBaca && (
             <TabsContent value="pelanggan">
-              <DaftarPelanggan key={String(pilihan)} desaId={desaId} bolehKelola={bolehKelola} />
+              <DaftarPelanggan
+                key={String(pilihan)}
+                desaId={desaId}
+                bolehKelola={bolehKelola}
+                user={user}
+                unitAwal={paramAwal.unit}
+                srAwal={paramAwal.sr}
+                pelangganAwal={paramAwal.pelanggan}
+              />
             </TabsContent>
           )}
           <TabsContent value="cakupan">
@@ -134,11 +155,39 @@ export function PelangganPage() {
 
 /* ---------- Daftar pelanggan ---------- */
 
-function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number | null; bolehKelola: boolean }) {
+function DaftarPelanggan({
+  desaId,
+  bolehKelola,
+  user,
+  unitAwal,
+  srAwal,
+  pelangganAwal,
+}: {
+  desaId: number | null
+  bolehKelola: boolean
+  user: User | null
+  unitAwal: number | null
+  srAwal: number | null
+  pelangganAwal: number | null
+}) {
   const [cari, setCari] = useState('')
   const [dusunId, setDusunId] = useState<number | null>(null)
   const [status, setStatus] = useState<StatusPelanggan | ''>('')
   const [editing, setEditing] = useState<Pelanggan | 'baru' | null>(null)
+  // Buka form dari tautan peta sekali saja: pelanggan existing untuk diubah,
+  // atau pelanggan baru yang SR-nya sudah dipilih.
+  const tautanDiterapkan = useRef(false)
+  useEffect(() => {
+    if (tautanDiterapkan.current || !bolehKelola) return
+    tautanDiterapkan.current = true
+    if (pelangganAwal !== null) {
+      detailPelanggan(pelangganAwal)
+        .then((p) => setEditing(p))
+        .catch((err) => toastGalat(err))
+    } else if (srAwal !== null) {
+      setEditing('baru')
+    }
+  }, [bolehKelola, pelangganAwal, srAwal])
   const dusun = useQuery({
     queryKey: ['dusun', desaId],
     queryFn: () => daftarDusun(desaId as number),
@@ -151,6 +200,7 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number | null; boleh
 
   return (
     <section className="flex flex-col gap-3">
+      <ImporEksporPelanggan user={user} bolehKelola={bolehKelola} unitAwal={unitAwal} />
       <div className="flex flex-wrap items-end gap-2">
         <div className="flex flex-col gap-1">
           <Label htmlFor="cari-pelanggan">Cari pelanggan</Label>
@@ -158,7 +208,7 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number | null; boleh
             id="cari-pelanggan"
             value={cari}
             onChange={(e) => setCari(e.target.value)}
-            placeholder="Cari nama atau nomor meter"
+            placeholder="Cari nama, nomor meter, atau nomor HP"
             className="h-11 w-72 max-w-full rounded-lg border-[#ddd6cb] bg-white"
           />
         </div>
@@ -211,6 +261,7 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number | null; boleh
           key={editing === 'baru' ? 'baru' : editing.id}
           desaId={desaId}
           awal={editing === 'baru' ? null : editing}
+          srAwal={editing === 'baru' ? srAwal : null}
           onSelesai={() => setEditing(null)}
         />
       )}
@@ -230,6 +281,8 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number | null; boleh
             <TableHead>Titik SR</TableHead>
             <TableHead>Desa / Kecamatan</TableHead>
             <TableHead>Dusun</TableHead>
+            <TableHead>No. HP</TableHead>
+            <TableHead>RT/RW</TableHead>
             <TableHead>Status</TableHead>
             {bolehKelola && <TableHead />}
           </TableRow>
@@ -243,6 +296,8 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number | null; boleh
               <TableCell className="font-mono text-xs">{p.kode_aset_sr}</TableCell>
               <TableCell>{p.desa_nama ? `${p.desa_nama} / ${p.kecamatan}` : 'Belum diisi'}</TableCell>
               <TableCell>{p.dusun ?? p.dusun_nama ?? 'Belum diisi'}</TableCell>
+              <TableCell>{p.no_hp ?? '–'}</TableCell>
+              <TableCell>{p.rt || p.rw ? `${p.rt ?? '–'}/${p.rw ?? '–'}` : '–'}</TableCell>
               <TableCell>
                 <span
                   className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -254,16 +309,24 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number | null; boleh
               </TableCell>
               {bolehKelola && (
                 <TableCell>
-                  <Button type="button" variant="outline" size="sm" onClick={() => setEditing(p)}>
-                    Ubah
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button type="button" variant="outline" size="sm" onClick={() => setEditing(p)}>
+                      Ubah
+                    </Button>
+                    <a
+                      className="inline-flex h-8 items-center rounded-lg border border-[#ddd6cb] bg-white px-3 text-sm font-medium hover:bg-[#fbfaf8]"
+                      href={tautanPeta(p.network_id, p.sr_feature_id, p.id)}
+                    >
+                      Lihat di peta
+                    </a>
+                  </div>
                 </TableCell>
               )}
             </TableRow>
           ))}
           {daftar.data?.length === 0 && (
             <TableRow>
-              <TableCell colSpan={bolehKelola ? 7 : 6}>
+              <TableCell colSpan={bolehKelola ? 10 : 9}>
                 <div className="flex flex-col items-center gap-3 py-8 text-center">
                   {cari.trim() !== '' || dusunId !== null || status !== '' ? (
                     <>
@@ -307,10 +370,13 @@ function DaftarPelanggan({ desaId, bolehKelola }: { desaId: number | null; boleh
 function FormPelanggan({
   desaId,
   awal,
+  srAwal,
   onSelesai,
 }: {
   desaId: number | null
   awal: Pelanggan | null
+  /** Titik SR dari tautan peta, untuk pelanggan baru. */
+  srAwal: number | null
   onSelesai: () => void
 }) {
   const qc = useQueryClient()
@@ -320,10 +386,13 @@ function FormPelanggan({
     nomorMeter: awal?.nomor_meter ?? '',
     golongan: awal?.golongan_tarif ?? 'rumah_tangga',
     status: awal?.status ?? 'aktif',
-    srId: awal?.sr_feature_id ?? null,
+    srId: awal?.sr_feature_id ?? srAwal,
     kecamatan: awal?.kecamatan ?? '',
     desaId: awal?.desa_id ?? desaId,
     dusun: awal?.dusun ?? '',
+    noHp: awal?.no_hp ?? '',
+    rt: awal?.rt ?? '',
+    rw: awal?.rw ?? '',
   })
   // Pilihan desa yang sudah diubah manual tidak ditimpa isian awal dari titik SR.
   const desaManual = useRef(awal?.desa_id != null)
@@ -453,6 +522,26 @@ function FormPelanggan({
                 Belum ada nama kampung RBI untuk desa ini; isi dusun manual.
               </p>
             ))}
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="pl-no-hp">Nomor HP (opsional)</Label>
+          <Input
+            id="pl-no-hp"
+            value={form.noHp}
+            placeholder="081234567890"
+            inputMode="tel"
+            onChange={(e) => setForm({ ...form, noHp: e.target.value })}
+          />
+        </div>
+        <div className="flex gap-3">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="pl-rt">RT (opsional)</Label>
+            <Input id="pl-rt" value={form.rt} placeholder="001" className="w-24" onChange={(e) => setForm({ ...form, rt: e.target.value })} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="pl-rw">RW (opsional)</Label>
+            <Input id="pl-rw" value={form.rw} placeholder="002" className="w-24" onChange={(e) => setForm({ ...form, rw: e.target.value })} />
+          </div>
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="pl-meter">Nomor meter (opsional)</Label>

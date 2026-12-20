@@ -4,10 +4,11 @@ import { AsetAksi } from './AsetEditor'
 import type { PipeFeature } from './types'
 import { formatPersen } from './format'
 import { OmAsetPanel } from './om/OmAsetPanel'
+import { SrPelangganPanel } from './pelanggan/SrPelangganPanel'
 
-type Props = { feature: PipeFeature | null; onClose: () => void; bolehEdit?: boolean }
+type Props = { feature: PipeFeature | null; onClose: () => void; bolehEdit?: boolean; pelangganSorotId?: number | null }
 
-export function InfoPanel({ feature, onClose, bolehEdit = false }: Props) {
+export function InfoPanel({ feature, onClose, bolehEdit = false, pelangganSorotId = null }: Props) {
   if (!feature) {
     return <aside className="info empty">Klik pipa atau titik di peta untuk melihat detailnya.</aside>
   }
@@ -56,6 +57,15 @@ export function InfoPanel({ feature, onClose, bolehEdit = false }: Props) {
         </p>
       )}
       {p.pekerjaan_nama && <p className="info-pekerjaan">Paket pekerjaan: {p.pekerjaan_nama}</p>}
+      {p.feature_type === 'sr' && bolehEdit && (
+        <SrPelangganPanel
+          key={`sr-pelanggan-${feature.id}`}
+          srId={feature.id}
+          networkId={p.network_id}
+          bolehKelola={bolehEdit}
+          pelangganSorotId={pelangganSorotId}
+        />
+      )}
       {bolehEdit && <AsetAksi key={feature.id} feature={feature} />}
       {p.feature_type !== 'sr' && <OmAsetPanel key={`om-${feature.id}`} featureId={feature.id} networkId={p.network_id} kondisi={p.kondisi} />}
     </aside>
