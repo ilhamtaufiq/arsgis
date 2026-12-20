@@ -899,7 +899,7 @@ class Penyusun {
     this.doc.setFillColor(...AKSEN)
     this.doc.circle(MARGIN + lebarArsgis + 3.2, y - 1.4, 1.7, 'F')
     this.aturFont(9, false, REDUP)
-    this.doc.text('WebGIS perpipaan SPAM', MARGIN, y + 7)
+    this.doc.text('Arumanis Geographic Information System', MARGIN, y + 7)
 
     y = 78
     this.aturFont(9, true, AKSEN)

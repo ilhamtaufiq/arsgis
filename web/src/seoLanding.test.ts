@@ -18,6 +18,13 @@ describe('SEO landing', () => {
     expect(indexHtml).toContain('"@type": "WebApplication"')
   })
 
+  it('identitas arsgis adalah Arumanis Geographic Information System', () => {
+    expect(indexHtml).toContain('<title>arsgis — Arumanis Geographic Information System</title>')
+    expect(indexHtml).toContain('property="og:title" content="arsgis — Arumanis Geographic Information System"')
+    expect(indexHtml).toContain('"alternateName": "Arumanis Geographic Information System"')
+    expect(indexHtml).not.toContain('WebGIS Perpipaan SPAM Kabupaten Cianjur</title>')
+  })
+
   it('robots.txt melarang rute aplikasi privat dan mencantumkan sitemap', () => {
     for (const rute of RUTE_PRIVAT) {
       expect(robots).toContain(`Disallow: ${rute}`)
