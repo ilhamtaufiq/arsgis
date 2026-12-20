@@ -26,6 +26,8 @@ mod kpspam;
 pub use kpspam::{AsetUnitRow, DashboardKpspam, FilterAsetUnit};
 mod keuangan;
 pub use keuangan::*;
+mod profil;
+pub use profil::*;
 mod scope;
 mod cakupan;
 mod cek_titik;
