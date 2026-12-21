@@ -470,6 +470,29 @@ impl Store {
         }))
     }
 
+    /// Buat/perbarui akun bayangan hasil masuk arumanis. Hanya menyentuh
+    /// baris yang penanda hash-nya sama (akun bayangan); akun lokal atau
+    /// kpspam dengan username sama tidak ditimpa. Mengembalikan false bila
+    /// username sudah dipakai akun bukan bayangan.
+    pub async fn upsert_pengguna_arumanis(
+        &self,
+        email: &str,
+        penanda_hash: &str,
+        role: &str,
+    ) -> Result<bool, StoreError> {
+        let hasil = sqlx::query(
+            "INSERT INTO users (username, password_hash, role, active) VALUES ($1, $2, $3, true) \
+             ON CONFLICT (username) DO UPDATE SET role = EXCLUDED.role, active = true \
+             WHERE users.password_hash = EXCLUDED.password_hash",
+        )
+        .bind(email)
+        .bind(penanda_hash)
+        .bind(role)
+        .execute(&self.pool)
+        .await?;
+        Ok(hasil.rows_affected() > 0)
+    }
+
     pub async fn create_user(
         &self,
         username: &str,
