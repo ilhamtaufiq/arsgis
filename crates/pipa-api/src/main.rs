@@ -1,5 +1,6 @@
 //! Server HTTP WebGIS perpipaan: API, autentikasi, dan penyajian frontend dari satu container.
 
+mod arumanis_auth;
 mod auth;
 mod demnas;
 mod otorisasi;
@@ -58,6 +59,9 @@ pub(crate) struct AppState {
     pub(crate) dokumen_dir: PathBuf,
     /// Layanan elevasi/hillshade DEMNAS BIG; tidak tersedia bila folder tile kosong.
     pub(crate) demnas: Arc<demnas::Demnas>,
+    /// Konfigurasi masuk dengan akun arumanis (validasi ke apiamis).
+    arumanis: arumanis_auth::KonfigArumanis,
+    pembatas_login: Arc<arumanis_auth::Pembatas>,
 }
 
 /// Pengguna dari cookie sesi, atau `None` untuk pengunjung tanpa login.
@@ -178,6 +182,54 @@ async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> Re
 
     let mut response =
         Json(json!({ "username": user.username, "role": role.as_str(), "network_ids": network_ids })).into_response();
+    let cookie = HeaderValue::from_str(&set_cookie_value(&token, state.cookie_secure))
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    response.headers_mut().insert(header::SET_COOKIE, cookie);
+    Ok(response)
+}
+
+#[derive(Deserialize)]
+struct LoginArumanisBody {
+    email: String,
+    password: String,
+}
+
+/// Masuk dengan akun arumanis: kredensial divalidasi ke apiamis, peran
+/// dipetakan paling sempit, akun bayangan lokal diperbarui, lalu cookie
+/// sesi arsgis diterbitkan. Pesan galat generik, tidak membocorkan
+/// keberadaan akun. Akun lokal/kpspam lama tidak disentuh.
+async fn login_arumanis(
+    State(state): State<AppState>,
+    Json(body): Json<LoginArumanisBody>,
+) -> Result<Response, ApiError> {
+    let email = body.email.trim().to_lowercase();
+    if email.is_empty() || body.password.is_empty() || !state.pembatas_login.boleh(&email) {
+        return Err(ApiError::unauthorized());
+    }
+    let (email_sah, roles) = match arumanis_auth::validasi(&state.arumanis, &email, &body.password).await {
+        arumanis_auth::HasilValidasi::Sah { email, roles } => (email, roles),
+        arumanis_auth::HasilValidasi::Ditolak => return Err(ApiError::unauthorized()),
+        arumanis_auth::HasilValidasi::Gangguan => {
+            return Err(ApiError(
+                StatusCode::BAD_GATEWAY,
+                "layanan akun arumanis sedang tidak terjangkau, coba lagi nanti".into(),
+            ));
+        }
+    };
+    let role = arumanis_auth::petakan_peran(&state.arumanis, &email_sah, &roles);
+    let tersimpan = state
+        .store
+        .upsert_pengguna_arumanis(&email_sah, arumanis_auth::PENANDA_ARUMANIS, role.as_str())
+        .await?;
+    if !tersimpan {
+        // Username sudah dipakai akun lokal/kpspam; jangan timpa.
+        tracing::warn!("masuk arumanis ditolak: email bentrok akun lokal");
+        return Err(ApiError::unauthorized());
+    }
+    let token = auth::issue_token(&email_sah, role, &state.jwt_secret)
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut response =
+        Json(json!({ "username": email_sah, "role": role.as_str(), "network_ids": [] })).into_response();
     let cookie = HeaderValue::from_str(&set_cookie_value(&token, state.cookie_secure))
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     response.headers_mut().insert(header::SET_COOKIE, cookie);
@@ -1097,6 +1149,7 @@ fn router(state: AppState, web_dist: PathBuf, basemap_dir: PathBuf) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/login-arumanis", post(login_arumanis))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/catalog", get(list_catalog))
@@ -1382,7 +1435,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dokumen_dir = PathBuf::from(env::var("DOKUMEN_DIR").unwrap_or_else(|_| "data/dokumen".into()));
     let demnas_dir = PathBuf::from(env::var("ARSGIS_DEMNAS_DIR").unwrap_or_else(|_| "/data/demnas".into()));
     let demnas = Arc::new(demnas::Demnas::buka(&demnas_dir));
-    let state = AppState { store, syncer, jwt_secret: jwt_secret()?, cookie_secure, foto_dir, dokumen_dir, demnas };
+    let state = AppState { store, syncer, jwt_secret: jwt_secret()?, cookie_secure, foto_dir, dokumen_dir, demnas, arumanis: arumanis_auth::KonfigArumanis::dari_env(), pembatas_login: Arc::new(arumanis_auth::Pembatas::default()) };
     let basemap_dir = PathBuf::from(env::var("BASEMAP_DIR").unwrap_or_else(|_| "data".into()));
     let app = router(state, web_dist, basemap_dir);
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
@@ -1457,6 +1510,8 @@ mod tests {
             demnas: Arc::new(demnas::Demnas::buka(std::path::Path::new(
                 "folder-tile-tidak-ada",
             ))),
+            arumanis: arumanis_auth::KonfigArumanis::dari_env(),
+            pembatas_login: Arc::new(arumanis_auth::Pembatas::default()),
         };
         let _app = router(
             state,

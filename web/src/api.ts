@@ -73,6 +73,18 @@ export async function login(username: string, password: string): Promise<User> {
   return (await res.json()) as User
 }
 
+/** Masuk dengan akun arumanis; kredensial divalidasi server arsgis ke apiamis. */
+export async function loginArumanis(email: string, password: string): Promise<User> {
+  const res = await fetch('/api/v1/auth/login-arumanis', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  })
+  if (res.status === 401) throw new Error('Email atau password arumanis salah.')
+  if (!res.ok) throw new Error('Layanan akun arumanis sedang tidak terjangkau, coba lagi nanti.')
+  return (await res.json()) as User
+}
+
 export async function logout(): Promise<void> {
   await fetch('/api/v1/auth/logout', { method: 'POST' })
 }

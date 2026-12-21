@@ -24,3 +24,4 @@ tracing-subscriber = { workspace = true }
 argon2 = { workspace = true }
 jsonwebtoken = { workspace = true }
 dotenvy = "0.15"
+reqwest = { workspace = true }

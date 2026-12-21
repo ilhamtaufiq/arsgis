@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { login } from './api'
+import { login, loginArumanis } from './api'
 
 // Hanya path di dalam aplikasi yang boleh dituju setelah masuk, supaya tidak bisa diarahkan ke situs lain.
 function aman(next: string | null): string {
@@ -11,6 +11,7 @@ function aman(next: string | null): string {
 export function LoginPage() {
   const queryClient = useQueryClient()
   const next = aman(new URLSearchParams(window.location.search).get('next'))
+  const [mode, setMode] = useState<'arumanis' | 'lokal'>('arumanis')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -21,7 +22,8 @@ export function LoginPage() {
     setBusy(true)
     setError(null)
     try {
-      await login(username.trim(), password)
+      if (mode === 'arumanis') await loginArumanis(username.trim(), password)
+      else await login(username.trim(), password)
       await queryClient.invalidateQueries({ queryKey: ['me'] })
       window.location.replace(next)
     } catch (err) {
@@ -36,11 +38,15 @@ export function LoginPage() {
       <form className="gate-card" onSubmit={handleSubmit}>
         <p className="gate-title">Masuk ke arsgis</p>
         <p className="gate-sub">Arumanis Geographic Information System</p>
-        <p className="gate-sub">Data sambungan rumah hanya untuk editor dan admin.</p>
+        <p className="gate-sub">
+          {mode === 'arumanis'
+            ? 'Satu akun untuk ekosistem arumanis. Gunakan email dan password arumanis Anda.'
+            : 'Akun lokal arsgis, untuk masa transisi dan akun KPSPAM.'}
+        </p>
 
         <label className="field">
-          <span>Username</span>
-          <input autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
+          <span>{mode === 'arumanis' ? 'Email arumanis' : 'Username'}</span>
+          <input autoFocus autoComplete={mode === 'arumanis' ? 'email' : 'username'} value={username} onChange={(e) => setUsername(e.target.value)} required />
         </label>
         <label className="field">
           <span>Password</span>
@@ -50,7 +56,14 @@ export function LoginPage() {
         {error && <p className="modal-error" role="alert">{error}</p>}
 
         <button type="submit" className="modal-submit" disabled={busy}>
-          {busy ? 'Memproses…' : 'Masuk'}
+          {busy ? 'Memproses…' : mode === 'arumanis' ? 'Masuk dengan akun arumanis' : 'Masuk'}
+        </button>
+        <button
+          type="button"
+          className="gate-back"
+          onClick={() => { setMode(mode === 'arumanis' ? 'lokal' : 'arumanis'); setError(null) }}
+        >
+          {mode === 'arumanis' ? 'Masuk dengan akun lokal arsgis' : 'Masuk dengan akun arumanis'}
         </button>
         <a href={next} className="gate-back">Kembali</a>
       </form>

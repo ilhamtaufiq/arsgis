@@ -130,6 +130,8 @@ Nama saja; nilai contoh ada di `.env.example`. Jangan commit `.env`.
 | `ARUMANIS_API_URL` | tidak | Bawaan `https://apiamis.cianjur.space/api` |
 | `ARUMANIS_API_KEY` | tidak | Kunci API layanan dari APIAMIS untuk unit SPAM, Pokmas, dan pekerjaan; menang atas `ARUMANIS_TOKEN` |
 | `ARUMANIS_TOKEN` | tidak | Cadangan berupa token akun Arumanis baca-saja; kedaluwarsa, tidak cocok untuk produksi |
+| `ARSGIS_ARUMANIS_ADMIN_EMAILS` | tidak | Email arumanis yang menjadi admin arsgis, pisah koma. Kosong berarti tidak ada; admin arumanis tidak otomatis admin arsgis |
+| `ARSGIS_ARUMANIS_EDITOR_ROLES` | tidak | Peran apiamis yang menjadi editor arsgis, pisah koma; bawaan `operator,pengawas`. Selain itu viewer |
 | `ARUMANIS_SYNC_MENIT` | tidak | Jeda sinkron berkala dalam menit, bawaan 60; `0` mematikan |
 | `ADMIN_USERNAME` | tidak | Username admin awal, bawaan `admin` |
 | `ADMIN_PASSWORD` | tidak | Bila diisi (minimal 10 karakter), admin awal dibuat saat startup bila belum ada; tidak mengubah password pengguna yang sudah ada |
