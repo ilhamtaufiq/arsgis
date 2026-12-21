@@ -208,7 +208,7 @@ export function LandingPage() {
           <img src="/favicon.svg" alt="" width="40" height="40" className="landing-logo" />
           <span className="landing-wordmark-teks">
             arsgis
-            <span>WebGIS perpipaan SPAM · Kabupaten Cianjur</span>
+            <span>Arumanis Geographic Information System</span>
           </span>
         </a>
         <nav className="landing-nav" aria-label="Utama">
@@ -364,7 +364,7 @@ export function LandingPage() {
             <p className="landing-footer-merek">
               <img src="/favicon.svg" alt="" width="30" height="30" className="landing-logo" />
               <strong>arsgis</strong>
-              <span>WebGIS perpipaan SPAM</span>
+              <span>Arumanis Geographic Information System</span>
             </p>
             <p>
               Bagian dari arumanis, project kolektif dengan sumber terbuka. Bukan kanal resmi Pemerintah

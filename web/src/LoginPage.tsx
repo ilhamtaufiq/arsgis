@@ -35,6 +35,7 @@ export function LoginPage() {
     <div className="gate">
       <form className="gate-card" onSubmit={handleSubmit}>
         <p className="gate-title">Masuk ke arsgis</p>
+        <p className="gate-sub">Arumanis Geographic Information System</p>
         <p className="gate-sub">Data sambungan rumah hanya untuk editor dan admin.</p>
 
         <label className="field">

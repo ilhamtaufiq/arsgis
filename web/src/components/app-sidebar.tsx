@@ -44,7 +44,7 @@ export function AppSidebar() {
           <img src="/favicon.svg" alt="" aria-hidden="true" className="size-9 shrink-0 rounded-[8px]" />
           <div className="min-w-0 group-data-[collapsible=icon]:hidden">
             <p className="text-base leading-tight font-semibold tracking-tight">arsgis</p>
-            <p className="truncate text-xs text-muted-foreground">WebGIS perpipaan <abbr title="Sistem Penyediaan Air Minum">SPAM</abbr></p>
+            <p className="text-xs leading-snug text-muted-foreground">Arumanis Geographic Information System</p>
           </div>
         </div>
       </SidebarHeader>

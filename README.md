@@ -1,6 +1,6 @@
-# arsgis
+# arsgis — Arumanis Geographic Information System
 
-WebGIS perpipaan SPAM (Sistem Penyediaan Air Minum) Kabupaten Cianjur: peta jaringan dan aset per unit SPAM, impor data lapangan, data pelanggan dan cakupan layanan, serta operasi dan pemeliharaan (O&M). Geometri jaringan dikelola di PostgreSQL + PostGIS milik arsgis sendiri, terpisah dari basis data APIAMIS; data desa, unit SPAM, dan capaian SPM disinkronkan baca-saja dari APIAMIS.
+**arsgis** (**Arumanis Geographic Information System**) adalah sistem informasi geografis untuk pemetaan jaringan perpipaan SPAM (Sistem Penyediaan Air Minum) Kabupaten Cianjur: peta jaringan dan aset per unit SPAM, impor data lapangan, data pelanggan dan cakupan layanan, serta operasi dan pemeliharaan (O&M). Geometri jaringan dikelola di PostgreSQL + PostGIS milik arsgis sendiri, terpisah dari basis data APIAMIS; data desa, unit SPAM, dan capaian SPM disinkronkan baca-saja dari APIAMIS.
 
 - Produksi: [arsgis.cianjur.space](https://arsgis.cianjur.space) — peta di [`/peta`](https://arsgis.cianjur.space/peta), masuk di `/masuk`
 - Repo terkait: lihat [tabel di bawah](#repo-terkait)
@@ -240,7 +240,7 @@ Baca [CONTRIBUTING.md](CONTRIBUTING.md) untuk alur branch, verifikasi lokal, dan
 | [arumanis](https://github.com/ilhamtaufiq/arumanis) | Portal utama dan dashboard arumanis+ | arumanis.cianjur.space |
 | [apiamis](https://github.com/ilhamtaufiq/apiamis) | Backend API dan sumber kebenaran data | apiamis.cianjur.space |
 | [arumanis-pengawasan](https://github.com/ilhamtaufiq/arumanis-pengawasan) | Panel pengawas lapangan | pengawasan.arumanis.cianjur.space |
-| [arsgis](https://github.com/ilhamtaufiq/arsgis) | WebGIS perpipaan SPAM | arsgis.cianjur.space |
+| [arsgis](https://github.com/ilhamtaufiq/arsgis) | Arumanis Geographic Information System — pemetaan jaringan perpipaan SPAM | arsgis.cianjur.space |
 
 ## Lisensi
 
