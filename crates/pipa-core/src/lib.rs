@@ -17,7 +17,12 @@ mod kode;
 pub use kode::{format_kode_aset, kode_desa};
 
 mod pelanggan;
-pub use pelanggan::{validasi_pelanggan, GolonganTarif, PelangganIsian, PelangganMasukan, StatusPelanggan};
+pub use pelanggan::{
+    validasi_pelanggan, validasi_pelanggan_baru, GolonganTarif, PelangganBaruIsian, PelangganBaruMasukan,
+    PelangganIsian, PelangganMasukan, StatusPelanggan,
+};
+
+pub mod pelanggan_csv;
 // Modul O&M (Tahap C). Dipisah dari aset agar tidak bercampur dengan aturan model aset.
 pub mod gangguan;
 pub mod impor;

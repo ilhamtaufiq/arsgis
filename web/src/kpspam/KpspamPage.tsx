@@ -152,6 +152,9 @@ export function KpspamPage() {
               />
             </div>
           )}
+          <Button asChild variant="outline" className="min-h-11">
+            <a href={`/pelanggan?unit=${unitId}`}>Impor / ekspor pelanggan</a>
+          </Button>
           <Button asChild className="min-h-11 bg-[#b8431f] text-white hover:bg-[#9c3818]">
             <a href={tautanPeta(unitId)}>Buka peta jaringan</a>
           </Button>

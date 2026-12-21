@@ -33,6 +33,8 @@ import {
 import { geometriPindah } from './asetEditing'
 import { ATRIBUSI_ELEVASI, ambilElevasi, ambilElevasiSumber, labelSumberElevasi, type SumberElevasi } from './elevasi'
 import { useMapStore } from './store'
+import { GOLONGAN, tambahPelangganDenganSr, type Pelanggan } from './pelanggan/pelangganApi'
+import { kePayloadBaru, validasiFormPelanggan, type FormPelanggan } from './pelanggan/pelangganLogika'
 import type { PipeFeature } from './types'
 import './aset.css'
 
@@ -79,6 +81,23 @@ function FormulirIsi({
   const [statusElevasi, setStatusElevasi] = useState<'diam' | 'memuat' | 'gagal'>('diam')
   const [coba, setCoba] = useState(false)
   const [galat, setGalat] = useState<string | null>(null)
+  // Tambah titik SR bisa sekalian mencatat pelanggannya dalam satu transaksi.
+  const [catatPelanggan, setCatatPelanggan] = useState(false)
+  const [formPelanggan, setFormPelanggan] = useState<FormPelanggan>({
+    nama: '',
+    alamat: '',
+    nomorMeter: '',
+    golongan: 'rumah_tangga',
+    status: 'aktif',
+    srId: null,
+    kecamatan: '',
+    desaId: null,
+    dusun: '',
+    noHp: '',
+    rt: '',
+    rw: '',
+  })
+  const denganPelanggan = formulir.kind === 'buat' && jenis === 'sr' && catatPelanggan
   const galatIsian = useMemo(() => validasiAset(jenis, nilai), [jenis, nilai])
   const wajib = new Set(wajibUntuk(jenis))
 
@@ -119,17 +138,23 @@ function FormulirIsi({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const simpan = useMutation({
+  const simpan = useMutation<PipeFeature | Pelanggan, Error, void>({
     mutationFn: () => {
       if (formulir.kind === 'buat') {
         if (networkId === null) throw new AsetApiError(400, 'Pilih unit SPAM tujuan di header dulu.')
+        if (denganPelanggan && formulir.geometry.type === 'Point') {
+          const [lng, lat] = formulir.geometry.coordinates
+          return tambahPelangganDenganSr(kePayloadBaru(formPelanggan, networkId, lat, lng))
+        }
         return buatAset(buatPayload(jenis, formulir.geometry, nilai, networkId))
       }
       return ubahAset(formulir.feature.id, ubahPayload(jenis, awal, nilai))
     },
     onSuccess: (data) => {
       segarkan(qc)
-      toastSukses(formulir.kind === 'buat' ? 'aset.tambah' : 'aset.ubah')
+      qc.invalidateQueries({ queryKey: ['pelanggan'] })
+      qc.invalidateQueries({ queryKey: ['sr-pelanggan'] })
+      toastSukses(denganPelanggan ? 'pelanggan.simpan' : formulir.kind === 'buat' ? 'aset.tambah' : 'aset.ubah')
       setFormulir(null)
       if (adalahFitur(data)) select(data)
     },
@@ -140,7 +165,13 @@ function FormulirIsi({
     e.preventDefault()
     setCoba(true)
     setGalat(null)
-    if (Object.keys(galatIsian).length > 0) return
+    if (denganPelanggan) {
+      const salah = validasiFormPelanggan(formPelanggan, false)
+      if (salah) {
+        setGalat(salah)
+        return
+      }
+    } else if (Object.keys(galatIsian).length > 0) return
     if (formulir.kind === 'ubah' && Object.keys(ubahPayload(jenis, awal, nilai)).length === 0) {
       setGalat('Tidak ada perubahan untuk disimpan.')
       return
@@ -222,6 +253,107 @@ function FormulirIsi({
             </div>
           )
         })}
+
+        {formulir.kind === 'buat' && jenis === 'sr' && (
+          <div className="aset-field">
+            <label>
+              <input
+                type="checkbox"
+                checked={catatPelanggan}
+                onChange={(e) => setCatatPelanggan(e.target.checked)}
+              />{' '}
+              Sekalian catat pelanggan titik SR ini
+            </label>
+            <span className="panel-muted">
+              Titik SR dan pelanggan disimpan dalam satu transaksi; gagal satu, batal semua.
+            </span>
+          </div>
+        )}
+        {denganPelanggan && (
+          <>
+            <div className="aset-field">
+              <label htmlFor={`${judulId}-pl-nama`}>Nama pelanggan *</label>
+              <input
+                id={`${judulId}-pl-nama`}
+                type="text"
+                value={formPelanggan.nama}
+                onChange={(e) => setFormPelanggan({ ...formPelanggan, nama: e.target.value })}
+              />
+            </div>
+            <div className="aset-field">
+              <label htmlFor={`${judulId}-pl-alamat`}>Alamat</label>
+              <input
+                id={`${judulId}-pl-alamat`}
+                type="text"
+                value={formPelanggan.alamat}
+                onChange={(e) => setFormPelanggan({ ...formPelanggan, alamat: e.target.value })}
+              />
+            </div>
+            <div className="aset-field">
+              <label htmlFor={`${judulId}-pl-dusun`}>Dusun</label>
+              <input
+                id={`${judulId}-pl-dusun`}
+                type="text"
+                value={formPelanggan.dusun}
+                onChange={(e) => setFormPelanggan({ ...formPelanggan, dusun: e.target.value })}
+              />
+            </div>
+            <div className="aset-field">
+              <label htmlFor={`${judulId}-pl-rt`}>RT / RW</label>
+              <span className="btn-row">
+                <input
+                  id={`${judulId}-pl-rt`}
+                  type="text"
+                  placeholder="RT, misalnya 001"
+                  value={formPelanggan.rt}
+                  onChange={(e) => setFormPelanggan({ ...formPelanggan, rt: e.target.value })}
+                />
+                <input
+                  id={`${judulId}-pl-rw`}
+                  type="text"
+                  aria-label="RW"
+                  placeholder="RW, misalnya 002"
+                  value={formPelanggan.rw}
+                  onChange={(e) => setFormPelanggan({ ...formPelanggan, rw: e.target.value })}
+                />
+              </span>
+            </div>
+            <div className="aset-field">
+              <label htmlFor={`${judulId}-pl-no-hp`}>Nomor HP</label>
+              <input
+                id={`${judulId}-pl-no-hp`}
+                type="text"
+                inputMode="tel"
+                placeholder="081234567890"
+                value={formPelanggan.noHp}
+                onChange={(e) => setFormPelanggan({ ...formPelanggan, noHp: e.target.value })}
+              />
+            </div>
+            <div className="aset-field">
+              <label htmlFor={`${judulId}-pl-meter`}>Nomor meter</label>
+              <input
+                id={`${judulId}-pl-meter`}
+                type="text"
+                value={formPelanggan.nomorMeter}
+                onChange={(e) => setFormPelanggan({ ...formPelanggan, nomorMeter: e.target.value })}
+              />
+            </div>
+            <div className="aset-field">
+              <label htmlFor={`${judulId}-pl-golongan`}>Golongan tarif *</label>
+              <select
+                id={`${judulId}-pl-golongan`}
+                value={formPelanggan.golongan}
+                onChange={(e) => setFormPelanggan({ ...formPelanggan, golongan: e.target.value })}
+              >
+                {GOLONGAN.map((g) => (
+                  <option key={g.value} value={g.value}>
+                    {g.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </>
+        )}
 
         {galat && <p role="alert" className="panel-error">{galat}</p>}
 

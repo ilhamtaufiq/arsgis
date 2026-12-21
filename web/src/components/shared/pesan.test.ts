@@ -36,6 +36,7 @@ describe('pesanSukses', () => {
         'gangguan.status',
         'jadwal.selesai',
         'jadwal.tambah',
+        'pelanggan.impor',
         'pelanggan.simpan',
         'perbaikan.catat',
         'rehab.simpan',

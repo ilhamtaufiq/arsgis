@@ -12,8 +12,8 @@ use crate::{RiwayatAset, Store, StoreError};
 /// Pelanggan beserta SR, dusun, dan desa tempat SR berada. Kolom SR ikut supaya pencarian dan tampilan
 /// tidak perlu lookup kedua.
 const PELANGGAN_SELECT: &str = "SELECT p.id, p.nama, p.alamat, p.nomor_meter, p.golongan_tarif, p.status, \
-    p.sr_feature_id, f.kode_aset AS kode_aset_sr, f.dusun_id, du.nama AS dusun_nama, \
-    p.desa_id, rd.nama AS desa_nama, rd.kecamatan, p.dusun, n.desa_id AS sr_desa_id, \
+    p.sr_feature_id, f.network_id, f.kode_aset AS kode_aset_sr, f.dusun_id, du.nama AS dusun_nama, \
+    p.desa_id, rd.nama AS desa_nama, rd.kecamatan, p.dusun, p.no_hp, p.rt, p.rw, n.desa_id AS sr_desa_id, \
     to_char(p.created_at, 'YYYY-MM-DD') AS created_at \
     FROM pelanggan p \
     JOIN features f ON f.id = p.sr_feature_id \
@@ -33,6 +33,8 @@ pub struct PelangganRow {
     pub golongan_tarif: String,
     pub status: String,
     pub sr_feature_id: i64,
+    /// Unit pemilik titik SR; untuk tautan peta dan ekspor per unit.
+    pub network_id: i64,
     pub kode_aset_sr: String,
     pub dusun_id: Option<i64>,
     pub dusun_nama: Option<String>,
@@ -42,16 +44,20 @@ pub struct PelangganRow {
     pub kecamatan: Option<String>,
     /// Dusun teks bebas dari form pelanggan.
     pub dusun: Option<String>,
+    pub no_hp: Option<String>,
+    pub rt: Option<String>,
+    pub rw: Option<String>,
     /// Desa jaringan titik SR, untuk isian awal pilihan desa.
     pub sr_desa_id: Option<i64>,
     pub created_at: String,
 }
 
-/// Filter daftar pelanggan. Semua opsional. `q` mencari nama dan nomor meter, tidak peka huruf besar-kecil.
+/// Filter daftar pelanggan. Semua opsional. `q` mencari nama, nomor meter, dan nomor HP, tidak peka huruf besar-kecil.
 /// Titik SR untuk pilihan di form pelanggan.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SrPilihan {
     pub id: i64,
+    pub network_id: i64,
     pub kode_aset: String,
     pub nama: Option<String>,
     pub dusun_id: Option<i64>,
@@ -92,6 +98,9 @@ fn snapshot(
     sr_feature_id: i64,
     desa_id: Option<i64>,
     dusun: Option<&str>,
+    no_hp: Option<&str>,
+    rt: Option<&str>,
+    rw: Option<&str>,
 ) -> Value {
     json!({
         "nama": nama,
@@ -102,6 +111,9 @@ fn snapshot(
         "sr_feature_id": sr_feature_id,
         "desa_id": desa_id,
         "dusun": dusun,
+        "no_hp": no_hp,
+        "rt": rt,
+        "rw": rw,
     })
 }
 
@@ -115,6 +127,9 @@ fn snapshot_isian(i: &PelangganIsian) -> Value {
         i.sr_feature_id,
         i.desa_id,
         i.dusun.as_deref(),
+        i.no_hp.as_deref(),
+        i.rt.as_deref(),
+        i.rw.as_deref(),
     )
 }
 
@@ -123,7 +138,7 @@ fn escape_like(s: &str) -> String {
     s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
 }
 
-fn nomor_meter_dipakai(e: &sqlx::Error) -> bool {
+pub(crate) fn nomor_meter_dipakai(e: &sqlx::Error) -> bool {
     matches!(e, sqlx::Error::Database(db) if db.code().as_deref() == Some("23505")
         && db.constraint() == Some(CONSTRAINT_NOMOR_METER))
 }
@@ -147,6 +162,7 @@ fn baris_pelanggan(r: &sqlx::postgres::PgRow) -> Result<PelangganRow, StoreError
         golongan_tarif: r.try_get("golongan_tarif")?,
         status: r.try_get("status")?,
         sr_feature_id: r.try_get("sr_feature_id")?,
+        network_id: r.try_get("network_id")?,
         kode_aset_sr: r.try_get("kode_aset_sr")?,
         dusun_id: r.try_get("dusun_id")?,
         dusun_nama: r.try_get("dusun_nama")?,
@@ -154,19 +170,74 @@ fn baris_pelanggan(r: &sqlx::postgres::PgRow) -> Result<PelangganRow, StoreError
         desa_nama: r.try_get("desa_nama")?,
         kecamatan: r.try_get("kecamatan")?,
         dusun: r.try_get("dusun")?,
+        no_hp: r.try_get("no_hp")?,
+        rt: r.try_get("rt")?,
+        rw: r.try_get("rw")?,
         sr_desa_id: r.try_get("sr_desa_id")?,
         created_at: r.try_get("created_at")?,
     })
 }
 
+/// Kegagalan memasukkan pelanggan dalam transaksi pemanggil.
+pub(crate) enum InsertPelangganGalat {
+    NomorMeterDipakai,
+    Store(StoreError),
+}
+
+/// Masukkan pelanggan beserta riwayat `tambah` dalam transaksi pemanggil.
+/// Dipakai tambah biasa, transaksi titik SR baru + pelanggan, dan impor CSV,
+/// supaya ketiganya menulis bentuk data dan riwayat yang sama.
+pub(crate) async fn insert_pelanggan_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    isian: &PelangganIsian,
+    oleh: &str,
+) -> Result<i64, InsertPelangganGalat> {
+    let id: i64 = match sqlx::query_scalar(
+        "INSERT INTO pelanggan (nama, alamat, nomor_meter, golongan_tarif, status, sr_feature_id, desa_id, dusun, no_hp, rt, rw) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
+    )
+    .bind(&isian.nama)
+    .bind(&isian.alamat)
+    .bind(&isian.nomor_meter)
+    .bind(isian.golongan_tarif.as_str())
+    .bind(isian.status.as_str())
+    .bind(isian.sr_feature_id)
+    .bind(isian.desa_id)
+    .bind(&isian.dusun)
+    .bind(&isian.no_hp)
+    .bind(&isian.rt)
+    .bind(&isian.rw)
+    .fetch_one(&mut **tx)
+    .await
+    {
+        Ok(id) => id,
+        Err(e) if nomor_meter_dipakai(&e) => return Err(InsertPelangganGalat::NomorMeterDipakai),
+        Err(e) => return Err(InsertPelangganGalat::Store(e.into())),
+    };
+    sqlx::query(
+        "INSERT INTO pelanggan_riwayat (pelanggan_id, aksi, diubah_oleh, sesudah) VALUES ($1, 'tambah', $2, $3)",
+    )
+    .bind(id)
+    .bind(oleh)
+    .bind(snapshot_isian(isian))
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| InsertPelangganGalat::Store(e.into()))?;
+    Ok(id)
+}
+
 impl Store {
     /// Daftar pelanggan, diurutkan menurut nama. Filter dan batas baris dari `FilterPelanggan`.
     pub async fn list_pelanggan(&self, f: &FilterPelanggan) -> Result<Vec<PelangganRow>, StoreError> {
-        let pola = f.q.as_deref().map(str::trim).filter(|q| !q.is_empty()).map(|q| format!("%{}%", escape_like(q)));
+        let pola =
+            f.q.as_deref()
+                .map(str::trim)
+                .filter(|q| !q.is_empty())
+                .map(|q| format!("%{}%", escape_like(q)));
         let limit = f.limit.clamp(1, MAKS_BARIS_DAFTAR);
         let rows = sqlx::query(&format!(
             "{PELANGGAN_SELECT} \
-             WHERE ($1::text IS NULL OR p.nama ILIKE $1 OR p.nomor_meter ILIKE $1) \
+             WHERE ($1::text IS NULL OR p.nama ILIKE $1 OR p.nomor_meter ILIKE $1 OR p.no_hp ILIKE $1) \
                AND ($2::bigint IS NULL OR COALESCE(p.desa_id, n.desa_id) = $2) \
                AND ($3::bigint IS NULL OR f.dusun_id = $3) \
                AND ($4::text IS NULL OR p.status = $4) \
@@ -185,8 +256,10 @@ impl Store {
     }
 
     pub async fn get_pelanggan(&self, id: i64) -> Result<Option<PelangganRow>, StoreError> {
-        let row =
-            sqlx::query(&format!("{PELANGGAN_SELECT} WHERE p.id = $1")).bind(id).fetch_optional(&self.pool).await?;
+        let row = sqlx::query(&format!("{PELANGGAN_SELECT} WHERE p.id = $1"))
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
         row.as_ref().map(baris_pelanggan).transpose()
     }
 
@@ -200,9 +273,12 @@ impl Store {
         q: Option<&str>,
         scope: Option<&[i64]>,
     ) -> Result<Vec<SrPilihan>, StoreError> {
-        let pola = q.map(str::trim).filter(|q| !q.is_empty()).map(|q| format!("%{}%", escape_like(q)));
+        let pola = q
+            .map(str::trim)
+            .filter(|q| !q.is_empty())
+            .map(|q| format!("%{}%", escape_like(q)));
         let rows = sqlx::query(
-            "SELECT f.id, f.kode_aset, f.nama, f.dusun_id, du.nama AS dusun_nama, n.desa_id \
+            "SELECT f.id, f.network_id, f.kode_aset, f.nama, f.dusun_id, du.nama AS dusun_nama, n.desa_id \
              FROM features f \
              JOIN networks n ON n.id = f.network_id \
              LEFT JOIN dusun du ON du.id = f.dusun_id \
@@ -224,6 +300,7 @@ impl Store {
             .map(|r| {
                 Ok(SrPilihan {
                     id: r.try_get("id")?,
+                    network_id: r.try_get("network_id")?,
                     kode_aset: r.try_get("kode_aset")?,
                     nama: r.try_get("nama")?,
                     dusun_id: r.try_get("dusun_id")?,
@@ -240,34 +317,11 @@ impl Store {
         if !sr_ada(&mut tx, isian.sr_feature_id).await? {
             return Ok(PelangganTulis::SrTidakValid);
         }
-        let id: i64 = match sqlx::query_scalar(
-            "INSERT INTO pelanggan (nama, alamat, nomor_meter, golongan_tarif, status, sr_feature_id, desa_id, dusun) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
-        )
-        .bind(&isian.nama)
-        .bind(&isian.alamat)
-        .bind(&isian.nomor_meter)
-        .bind(isian.golongan_tarif.as_str())
-        .bind(isian.status.as_str())
-        .bind(isian.sr_feature_id)
-        .bind(isian.desa_id)
-        .bind(&isian.dusun)
-        .fetch_one(&mut *tx)
-        .await
-        {
+        let id = match insert_pelanggan_tx(&mut tx, isian, oleh).await {
             Ok(id) => id,
-            Err(e) if nomor_meter_dipakai(&e) => return Ok(PelangganTulis::NomorMeterDipakai),
-            Err(e) => return Err(e.into()),
+            Err(InsertPelangganGalat::NomorMeterDipakai) => return Ok(PelangganTulis::NomorMeterDipakai),
+            Err(InsertPelangganGalat::Store(e)) => return Err(e),
         };
-
-        sqlx::query(
-            "INSERT INTO pelanggan_riwayat (pelanggan_id, aksi, diubah_oleh, sesudah) VALUES ($1, 'tambah', $2, $3)",
-        )
-        .bind(id)
-        .bind(oleh)
-        .bind(snapshot_isian(isian))
-        .execute(&mut *tx)
-        .await?;
         tx.commit().await?;
         Ok(match self.get_pelanggan(id).await? {
             Some(row) => PelangganTulis::Berhasil(row),
@@ -284,7 +338,7 @@ impl Store {
     ) -> Result<PelangganTulis, StoreError> {
         let mut tx = self.pool.begin().await?;
         let Some(now) = sqlx::query(
-            "SELECT nama, alamat, nomor_meter, golongan_tarif, status, sr_feature_id, desa_id, dusun \
+            "SELECT nama, alamat, nomor_meter, golongan_tarif, status, sr_feature_id, desa_id, dusun, no_hp, rt, rw \
              FROM pelanggan WHERE id = $1 FOR UPDATE",
         )
         .bind(id)
@@ -304,6 +358,9 @@ impl Store {
         let status_lama: String = now.try_get("status")?;
         let desa_lama: Option<i64> = now.try_get("desa_id")?;
         let dusun_lama: Option<String> = now.try_get("dusun")?;
+        let no_hp_lama: Option<String> = now.try_get("no_hp")?;
+        let rt_lama: Option<String> = now.try_get("rt")?;
+        let rw_lama: Option<String> = now.try_get("rw")?;
         let sebelum = snapshot(
             &nama_lama,
             alamat_lama.as_deref(),
@@ -313,11 +370,14 @@ impl Store {
             sr_lama,
             desa_lama,
             dusun_lama.as_deref(),
+            no_hp_lama.as_deref(),
+            rt_lama.as_deref(),
+            rw_lama.as_deref(),
         );
 
         if let Err(e) = sqlx::query(
             "UPDATE pelanggan SET nama = $2, alamat = $3, nomor_meter = $4, golongan_tarif = $5, status = $6, \
-             sr_feature_id = $7, desa_id = $8, dusun = $9 WHERE id = $1",
+             sr_feature_id = $7, desa_id = $8, dusun = $9, no_hp = $10, rt = $11, rw = $12 WHERE id = $1",
         )
         .bind(id)
         .bind(&isian.nama)
@@ -328,6 +388,9 @@ impl Store {
         .bind(isian.sr_feature_id)
         .bind(isian.desa_id)
         .bind(&isian.dusun)
+        .bind(&isian.no_hp)
+        .bind(&isian.rt)
+        .bind(&isian.rw)
         .execute(&mut *tx)
         .await
         {
@@ -355,6 +418,45 @@ impl Store {
             Some(row) => PelangganTulis::Berhasil(row),
             None => return Err(StoreError::Data(format!("pelanggan {id} hilang setelah diubah"))),
         })
+    }
+
+    /// Titik SR beserta pelanggan yang terhubung padanya, untuk panel detail
+    /// SR di peta. None bila titik itu bukan SR aktif. Pelanggan bisa lebih
+    /// dari satu pada satu SR (model existing mengizinkan); urut nama.
+    pub async fn pelanggan_dari_sr(
+        &self,
+        sr_feature_id: i64,
+    ) -> Result<Option<(SrPilihan, Vec<PelangganRow>)>, StoreError> {
+        let Some(sr) = sqlx::query(
+            "SELECT f.id, f.network_id, f.kode_aset, f.nama, f.dusun_id, du.nama AS dusun_nama, n.desa_id \
+             FROM features f \
+             JOIN networks n ON n.id = f.network_id \
+             LEFT JOIN dusun du ON du.id = f.dusun_id \
+             WHERE f.id = $1 AND f.feature_type = 'sr' AND f.deleted_at IS NULL",
+        )
+        .bind(sr_feature_id)
+        .fetch_optional(&self.pool)
+        .await?
+        else {
+            return Ok(None);
+        };
+        let sr = SrPilihan {
+            id: sr.try_get("id")?,
+            network_id: sr.try_get("network_id")?,
+            kode_aset: sr.try_get("kode_aset")?,
+            nama: sr.try_get("nama")?,
+            dusun_id: sr.try_get("dusun_id")?,
+            dusun_nama: sr.try_get("dusun_nama")?,
+            desa_id: sr.try_get("desa_id")?,
+        };
+        let rows = sqlx::query(&format!(
+            "{PELANGGAN_SELECT} WHERE p.sr_feature_id = $1 ORDER BY p.nama, p.id"
+        ))
+        .bind(sr_feature_id)
+        .fetch_all(&self.pool)
+        .await?;
+        let pelanggan = rows.iter().map(baris_pelanggan).collect::<Result<Vec<_>, _>>()?;
+        Ok(Some((sr, pelanggan)))
     }
 
     /// Riwayat satu pelanggan, terbaru di atas. None bila pelanggan tidak ada.
@@ -418,6 +520,9 @@ mod tests {
             sr_feature_id: sr,
             desa_id: None,
             dusun: None,
+            no_hp: None,
+            rt: None,
+            rw: None,
         })
         .unwrap()
     }
@@ -460,7 +565,15 @@ mod tests {
 
         // Dusun: nama unik per desa, tanpa membedakan huruf besar-kecil.
         let dusun = match store
-            .tambah_dusun(12, &DusunIsian { nama: "Cibodas".into(), jumlah_rumah: 10, jumlah_jiwa: 40 }, "op1")
+            .tambah_dusun(
+                12,
+                &DusunIsian {
+                    nama: "Cibodas".into(),
+                    jumlah_rumah: 10,
+                    jumlah_jiwa: 40,
+                },
+                "op1",
+            )
             .await
             .unwrap()
         {
@@ -469,43 +582,86 @@ mod tests {
         };
         assert_eq!(
             store
-                .tambah_dusun(12, &DusunIsian { nama: "cibodas".into(), jumlah_rumah: 1, jumlah_jiwa: 1 }, "op1")
+                .tambah_dusun(
+                    12,
+                    &DusunIsian {
+                        nama: "cibodas".into(),
+                        jumlah_rumah: 1,
+                        jumlah_jiwa: 1
+                    },
+                    "op1"
+                )
                 .await
                 .unwrap(),
             DusunTulis::NamaDipakai
         );
         assert_eq!(
             store
-                .tambah_dusun(99, &DusunIsian { nama: "X".into(), jumlah_rumah: 1, jumlah_jiwa: 1 }, "op1")
+                .tambah_dusun(
+                    99,
+                    &DusunIsian {
+                        nama: "X".into(),
+                        jumlah_rumah: 1,
+                        jumlah_jiwa: 1
+                    },
+                    "op1"
+                )
                 .await
                 .unwrap(),
             DusunTulis::DesaTidakAda
         );
         // SR desa lain tidak boleh dipasang ke dusun desa ini.
         let dusun_desa13 = match store
-            .tambah_dusun(13, &DusunIsian { nama: "Lain".into(), jumlah_rumah: 1, jumlah_jiwa: 1 }, "op1")
+            .tambah_dusun(
+                13,
+                &DusunIsian {
+                    nama: "Lain".into(),
+                    jumlah_rumah: 1,
+                    jumlah_jiwa: 1,
+                },
+                "op1",
+            )
             .await
             .unwrap()
         {
             DusunTulis::Berhasil(d) => d,
             other => panic!("{other:?}"),
         };
-        assert_eq!(store.set_dusun_sr(sr1, Some(dusun_desa13.id)).await.unwrap(), SetDusunHasil::DusunBedaDesa);
-        assert_eq!(store.set_dusun_sr(sr1, Some(dusun.id)).await.unwrap(), SetDusunHasil::Berhasil);
-        assert_eq!(store.set_dusun_sr(sr2, Some(dusun.id)).await.unwrap(), SetDusunHasil::Berhasil);
+        assert_eq!(
+            store.set_dusun_sr(sr1, Some(dusun_desa13.id)).await.unwrap(),
+            SetDusunHasil::DusunBedaDesa
+        );
+        assert_eq!(
+            store.set_dusun_sr(sr1, Some(dusun.id)).await.unwrap(),
+            SetDusunHasil::Berhasil
+        );
+        assert_eq!(
+            store.set_dusun_sr(sr2, Some(dusun.id)).await.unwrap(),
+            SetDusunHasil::Berhasil
+        );
 
         // Pelanggan: tambah, nomor meter unik, SR harus ada.
-        let p1 = match store.tambah_pelanggan(&isian("Siti Aminah", Some("M-1"), sr1), "op1").await.unwrap() {
+        let p1 = match store
+            .tambah_pelanggan(&isian("Siti Aminah", Some("M-1"), sr1), "op1")
+            .await
+            .unwrap()
+        {
             PelangganTulis::Berhasil(p) => p,
             other => panic!("{other:?}"),
         };
         assert_eq!(p1.dusun_nama.as_deref(), Some("Cibodas"));
         assert_eq!(
-            store.tambah_pelanggan(&isian("Budi", Some("M-1"), sr2), "op1").await.unwrap(),
+            store
+                .tambah_pelanggan(&isian("Budi", Some("M-1"), sr2), "op1")
+                .await
+                .unwrap(),
             PelangganTulis::NomorMeterDipakai
         );
         assert_eq!(
-            store.tambah_pelanggan(&isian("Budi", None, 999_999), "op1").await.unwrap(),
+            store
+                .tambah_pelanggan(&isian("Budi", None, 999_999), "op1")
+                .await
+                .unwrap(),
             PelangganTulis::SrTidakValid
         );
 
@@ -516,8 +672,14 @@ mod tests {
         assert_eq!(tanpa_dusun.jumlah_sr, 0);
 
         // Putus: status putus tidak lagi dihitung sebagai terlayani, dan riwayat mencatat perubahan.
-        let putus = PelangganIsian { status: StatusPelanggan::Putus, ..isian("Siti Aminah", Some("M-1"), sr1) };
-        assert!(matches!(store.ubah_pelanggan(p1.id, &putus, "op1").await.unwrap(), PelangganTulis::Berhasil(_)));
+        let putus = PelangganIsian {
+            status: StatusPelanggan::Putus,
+            ..isian("Siti Aminah", Some("M-1"), sr1)
+        };
+        assert!(matches!(
+            store.ubah_pelanggan(p1.id, &putus, "op1").await.unwrap(),
+            PelangganTulis::Berhasil(_)
+        ));
         let per = store.cakupan_desa(12).await.unwrap().per_dusun;
         assert_eq!(per[0].sr_terlayani, 0);
         let riwayat = store.riwayat_pelanggan(p1.id).await.unwrap().unwrap();
@@ -526,13 +688,24 @@ mod tests {
         assert_eq!(riwayat[0].diubah_oleh, "op1");
 
         // Ubah tanpa perubahan tidak menambah riwayat.
-        assert!(matches!(store.ubah_pelanggan(p1.id, &putus, "op1").await.unwrap(), PelangganTulis::Berhasil(_)));
+        assert!(matches!(
+            store.ubah_pelanggan(p1.id, &putus, "op1").await.unwrap(),
+            PelangganTulis::Berhasil(_)
+        ));
         assert_eq!(store.riwayat_pelanggan(p1.id).await.unwrap().unwrap().len(), 2);
 
         // Pencarian nama dan filter status.
-        let cari = FilterPelanggan { q: Some("siti".into()), limit: 10, ..Default::default() };
+        let cari = FilterPelanggan {
+            q: Some("siti".into()),
+            limit: 10,
+            ..Default::default()
+        };
         assert_eq!(store.list_pelanggan(&cari).await.unwrap().len(), 1);
-        let aktif = FilterPelanggan { status: Some(StatusPelanggan::Aktif), limit: 10, ..Default::default() };
+        let aktif = FilterPelanggan {
+            status: Some(StatusPelanggan::Aktif),
+            limit: 10,
+            ..Default::default()
+        };
         assert!(store.list_pelanggan(&aktif).await.unwrap().is_empty());
     }
 
@@ -544,9 +717,45 @@ mod tests {
 
     #[test]
     fn snapshot_stabil_untuk_perbandingan_riwayat() {
-        let a = snapshot("Siti", None, Some("M1"), "sosial", "aktif", 5, None, None);
-        let b = snapshot("Siti", None, Some("M1"), "sosial", "aktif", 5, None, None);
-        let c = snapshot("Siti", None, Some("M1"), "sosial", "putus", 5, None, None);
+        let a = snapshot(
+            "Siti",
+            None,
+            Some("M1"),
+            "sosial",
+            "aktif",
+            5,
+            None,
+            None,
+            Some("081234567890"),
+            Some("001"),
+            None,
+        );
+        let b = snapshot(
+            "Siti",
+            None,
+            Some("M1"),
+            "sosial",
+            "aktif",
+            5,
+            None,
+            None,
+            Some("081234567890"),
+            Some("001"),
+            None,
+        );
+        let c = snapshot(
+            "Siti",
+            None,
+            Some("M1"),
+            "sosial",
+            "putus",
+            5,
+            None,
+            None,
+            Some("081234567890"),
+            Some("001"),
+            None,
+        );
         assert_eq!(a, b);
         assert_ne!(a, c);
     }

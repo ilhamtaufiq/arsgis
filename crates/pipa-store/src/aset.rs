@@ -138,7 +138,7 @@ pub(crate) fn fitur_dari_baris(r: &PgRow) -> Result<FiturLengkap, StoreError> {
 }
 
 /// Hasil pemeriksaan batas desa untuk satu unit.
-enum BatasCek {
+pub(crate) enum BatasCek {
     TidakAda,
     BukanUnit,
     TanpaBatas(String),
@@ -149,7 +149,7 @@ enum BatasCek {
 /// Geometri harus tertutup (`ST_Covers`) oleh poligon desa unit. Titik di tepi batas dihitung dalam.
 /// Garis harus seluruhnya di dalam, tidak cukup separuh. Berbeda dengan impor, yang masih menerima pipa
 /// transmisi yang melintasi desa tetangga.
-async fn cek_batas(
+pub(crate) async fn cek_batas(
     tx: &mut Transaction<'_, Postgres>,
     network_id: i64,
     geometry: &Value,
@@ -183,7 +183,7 @@ async fn cek_batas(
 }
 
 /// Menerjemahkan hasil `cek_batas` menjadi penolakan, atau None bila geometri boleh disimpan.
-fn tolak_bila_di_luar(cek: BatasCek) -> Option<AsetError> {
+pub(crate) fn tolak_bila_di_luar(cek: BatasCek) -> Option<AsetError> {
     match cek {
         BatasCek::Dalam => None,
         BatasCek::TidakAda | BatasCek::BukanUnit => Some(AsetError::Aturan(vec![
