@@ -5,6 +5,7 @@ mod demnas;
 mod otorisasi;
 mod keuangan_routes;
 mod kpspam_routes;
+mod profil_routes;
 mod pelanggan_routes;
 mod simulasi_routes;
 mod om_routes;
@@ -52,6 +53,9 @@ pub(crate) struct AppState {
     cookie_secure: bool,
     /// Folder foto laporan gangguan (Tahap C).
     pub(crate) foto_dir: PathBuf,
+    /// Folder berkas dokumen profil KPSPAM. Tidak disajikan statis publik;
+    /// unduhan lewat endpoint terautentikasi ter-scope unit.
+    pub(crate) dokumen_dir: PathBuf,
     /// Layanan elevasi/hillshade DEMNAS BIG; tidak tersedia bila folder tile kosong.
     pub(crate) demnas: Arc<demnas::Demnas>,
 }
@@ -1138,6 +1142,7 @@ fn router(state: AppState, web_dist: PathBuf, basemap_dir: PathBuf) -> Router {
         .route("/api/v1/pekerjaan", get(list_pekerjaan))
         .merge(kpspam_routes::routes())
         .merge(keuangan_routes::routes())
+        .merge(profil_routes::routes())
         .merge(pelanggan_routes::router())
         .merge(simulasi_routes::routes())
         // Operasi dan pemeliharaan (Tahap C): gangguan, perbaikan, jadwal perawatan, dan rehabilitasi.
@@ -1374,9 +1379,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     syncer.spawn_schedule();
 
     let foto_dir = PathBuf::from(env::var("FOTO_DIR").unwrap_or_else(|_| "data/foto".into()));
+    let dokumen_dir = PathBuf::from(env::var("DOKUMEN_DIR").unwrap_or_else(|_| "data/dokumen".into()));
     let demnas_dir = PathBuf::from(env::var("ARSGIS_DEMNAS_DIR").unwrap_or_else(|_| "/data/demnas".into()));
     let demnas = Arc::new(demnas::Demnas::buka(&demnas_dir));
-    let state = AppState { store, syncer, jwt_secret: jwt_secret()?, cookie_secure, foto_dir, demnas };
+    let state = AppState { store, syncer, jwt_secret: jwt_secret()?, cookie_secure, foto_dir, dokumen_dir, demnas };
     let basemap_dir = PathBuf::from(env::var("BASEMAP_DIR").unwrap_or_else(|_| "data".into()));
     let app = router(state, web_dist, basemap_dir);
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
@@ -1447,6 +1453,7 @@ mod tests {
             jwt_secret: b"rahasia-uji-smoke-test-rute-32-karakter".to_vec(),
             cookie_secure: false,
             foto_dir: PathBuf::from("data/foto"),
+            dokumen_dir: PathBuf::from("data/dokumen"),
             demnas: Arc::new(demnas::Demnas::buka(std::path::Path::new(
                 "folder-tile-tidak-ada",
             ))),

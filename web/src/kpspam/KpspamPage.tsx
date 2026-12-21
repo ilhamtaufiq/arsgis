@@ -1,7 +1,7 @@
 import '../preflight.css'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { canManageKeuangan, canReadKeuangan, canSeeCustomerData, fetchMe, fetchNetworks, kpspamTanpaUnit } from '../api'
+import { canManageKeuangan, canManageProfil, canReadKeuangan, canReadProfil, canSeeCustomerData, fetchMe, fetchNetworks, kpspamTanpaUnit } from '../api'
 import { Combobox } from '@/components/Combobox'
 import { StatusState } from '@/components/shared/StatusState'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,8 @@ import { navigate, usePathname } from '../shell/navigasi'
 import type { FeatureType } from '../types'
 import { fetchAsetUnit, fetchDashboardKpspam, type AsetUnit } from './kpspamApi'
 import { KeuanganPanel } from './KeuanganPanel'
+import { ProfilPanel } from './ProfilPanel'
+import { fetchKelengkapanProfil } from './profilApi'
 import {
   atributUtamaAset,
   bacaUnitParam,
@@ -44,7 +46,9 @@ export function KpspamPage() {
   // (baca-saja) dan editor (baca-saja untuk keuangan).
   const bolehDasbor = canSeeCustomerData(user)
   const boleh = canReadKeuangan(user)
-  const [tab, setTab] = useState<'ringkasan' | 'keuangan' | null>(null)
+  // Tab Profil hanya kpspam, admin, dan editor (baca-saja); bendahara tidak.
+  const bolehProfil = canReadProfil(user)
+  const [tab, setTab] = useState<'ringkasan' | 'keuangan' | 'profil' | null>(null)
   const tabAktif = tab ?? (bolehDasbor ? 'ringkasan' : 'keuangan')
   // Daftar jaringan akun kpspam sudah tersaring backend ke unit tugasnya.
   const units = (networks.data ?? []).filter((n) => n.unit_spam_id !== null)
@@ -57,6 +61,13 @@ export function KpspamPage() {
     enabled: bolehDasbor && tabAktif === 'ringkasan' && unitId !== null,
   })
   const data = dashboard.data
+
+  // Kelengkapan profil untuk panel Perlu dilengkapi di beranda unit terpilih.
+  const kelengkapanProfil = useQuery({
+    queryKey: ['profil-ringkas', unitId],
+    queryFn: () => fetchKelengkapanProfil(unitId!),
+    enabled: bolehProfil && tabAktif === 'ringkasan' && unitId !== null,
+  })
 
   // Saringan daftar aset. Halaman kembali ke 1 setiap saringan atau unit berubah.
   const [cari, setCari] = useState('')
@@ -200,10 +211,34 @@ export function KpspamPage() {
         >
           Keuangan
         </button>
+        {bolehProfil && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tabAktif === 'profil'}
+            className={`min-h-11 rounded-full border px-4 text-sm ${
+              tabAktif === 'profil'
+                ? 'border-[#b8431f] bg-[#b8431f] text-white'
+                : 'border-border bg-card hover:border-[#b8431f]'
+            }`}
+            onClick={() => setTab('profil')}
+          >
+            Profil
+          </button>
+        )}
       </div>
 
       {tabAktif === 'keuangan' && (
         <KeuanganPanel unitId={unitId} namaUnit={data?.nama ?? namaUnit ?? ''} bolehKelola={canManageKeuangan(user)} />
+      )}
+
+      {tabAktif === 'profil' && bolehProfil && (
+        <ProfilPanel
+          unitId={unitId}
+          namaUnit={data?.nama ?? namaUnit ?? ''}
+          bolehKelola={canManageProfil(user)}
+          onBukaKeuangan={() => setTab('keuangan')}
+        />
       )}
 
       {tabAktif === 'ringkasan' && dashboard.isError && (
@@ -296,6 +331,30 @@ export function KpspamPage() {
                     jumlah={perlu.gangguan_terbuka}
                     aksi={<a className="font-medium text-[#b8431f] underline-offset-2 hover:underline" href={`/om?unit=${unitId}`}>Tangani gangguan</a>}
                   />
+                  {bolehProfil && kelengkapanProfil.data && (
+                    <li className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border pb-2 last:border-0 last:pb-0">
+                      <span>
+                        Kelengkapan profil:{' '}
+                        <strong className="tabular-nums">{kelengkapanProfil.data.persen}%</strong>
+                        {kelengkapanProfil.data.belum_lengkap.length > 0 && (
+                          <span className="text-muted-foreground">
+                            {' '}— belum: {kelengkapanProfil.data.belum_lengkap.join(', ')}
+                          </span>
+                        )}
+                      </span>
+                      {kelengkapanProfil.data.persen < 100 ? (
+                        <button
+                          type="button"
+                          className="min-h-11 font-medium text-[#b8431f] underline-offset-2 hover:underline"
+                          onClick={() => setTab('profil')}
+                        >
+                          Lengkapi profil
+                        </button>
+                      ) : (
+                        <span className="text-muted-foreground">Lengkap</span>
+                      )}
+                    </li>
+                  )}
                 </ul>
               </CardContent>
             </Card>

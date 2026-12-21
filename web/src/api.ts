@@ -40,6 +40,16 @@ export function canManageKeuangan(user: User | null): boolean {
   return user?.role === 'kpspam' || user?.role === 'admin'
 }
 
+/** Boleh membaca profil KPSPAM. Editor baca-saja; bendahara tanpa akses profil. */
+export function canReadProfil(user: User | null): boolean {
+  return canSeeCustomerData(user)
+}
+
+/** Boleh mengubah profil KPSPAM: hanya kpspam (unit tugas) dan admin. */
+export function canManageProfil(user: User | null): boolean {
+  return user?.role === 'kpspam' || user?.role === 'admin'
+}
+
 /** Boleh membaca daftar dan detail pelanggan. Bendahara ikut, tetapi tidak mengubah. */
 export function canReadPelanggan(user: User | null): boolean {
   return canSeeCustomerData(user) || user?.role === 'bendahara'

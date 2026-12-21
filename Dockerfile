@@ -28,8 +28,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --home-dir /app app \
- && mkdir -p /app/web /app/data /data/basemap /data/foto /data/demnas \
- && chown app /data/basemap /data/foto
+ && mkdir -p /app/web /app/data /data/basemap /data/foto /data/dokumen /data/demnas \
+ && chown app /data/basemap /data/foto /data/dokumen
 WORKDIR /app
 COPY --from=api /usr/local/bin/pipa-api /app/pipa-api
 COPY --from=web /src/web/dist /app/web/dist
@@ -40,6 +40,7 @@ ENV PORT=8080 \
     WEB_DIST=/app/web/dist \
     BASEMAP_DIR=/data/basemap \
     FOTO_DIR=/data/foto \
+    DOKUMEN_DIR=/data/dokumen \
     ARSGIS_DEMNAS_DIR=/data/demnas \
     COOKIE_SECURE=true \
     RUST_LOG=pipa_api=info,tower_http=info

@@ -24,6 +24,7 @@ pub use pelanggan::{
 
 pub mod pelanggan_csv;
 pub mod keuangan;
+pub mod profil;
 // Modul O&M (Tahap C). Dipisah dari aset agar tidak bercampur dengan aturan model aset.
 pub mod gangguan;
 pub mod impor;
@@ -242,6 +243,14 @@ pub enum Izin {
     /// Hanya admin dan akun kpspam (unit tugasnya); editor dan bendahara
     /// tidak mengubah keuangan walaupun editor mengelola data lain.
     KelolaKeuangan,
+    /// Membaca profil KPSPAM satu unit: profil pengelola, dokumen khusus dan
+    /// kelembagaan (termasuk unduhan berkas), RPAM dan audit, alokasi biaya
+    /// OP, dan informasi SDM. Editor membaca semua unit; akun kpspam unit
+    /// tugasnya. Bendahara, viewer, dan kepala desa tidak punya akses profil.
+    BacaProfil,
+    /// Mengubah profil KPSPAM. Hanya admin dan akun kpspam (unit tugasnya);
+    /// editor baca-saja untuk profil walaupun editor mengelola data lain.
+    KelolaProfil,
 }
 
 impl Role {
@@ -270,8 +279,8 @@ impl Role {
         use Izin::*;
         match (self, izin) {
             (Role::Admin, _) => true,
-            (Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | KelolaKeuangan) => true,
-            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan) => true,
+            (Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | KelolaKeuangan | BacaProfil | KelolaProfil) => true,
+            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | BacaProfil) => true,
             (Role::Bendahara, BacaDataPelanggan | BacaCakupan | BacaKeuangan) => true,
             (Role::KepalaDesa | Role::Viewer, BacaCakupan) => true,
             _ => false,
@@ -551,6 +560,25 @@ mod tests {
         assert!(Role::Kpspam.can_read(FeatureType::Sr));
         assert_eq!(Role::parse("kpspam").unwrap(), Role::Kpspam);
         assert_eq!(catalog_roles(Some(Role::Kpspam)), ["anon", "viewer", "editor"]);
+    }
+
+    #[test]
+    fn izin_profil_hanya_kpspam_admin_dan_editor_baca_saja() {
+        use Izin::*;
+        // Kpspam mengelola profil unit tugasnya, admin semua unit.
+        for r in [Role::Kpspam, Role::Admin] {
+            assert!(r.punya(BacaProfil), "{r:?}");
+            assert!(r.punya(KelolaProfil), "{r:?}");
+        }
+        // Editor membaca profil semua unit, tidak mengubah.
+        assert!(Role::Editor.punya(BacaProfil));
+        assert!(!Role::Editor.punya(KelolaProfil));
+        // Bendahara, kepala desa, dan viewer tanpa akses profil sama sekali,
+        // walaupun bendahara membaca keuangan.
+        for r in [Role::Bendahara, Role::KepalaDesa, Role::Viewer] {
+            assert!(!r.punya(BacaProfil), "{r:?}");
+            assert!(!r.punya(KelolaProfil), "{r:?}");
+        }
     }
 
     #[test]
