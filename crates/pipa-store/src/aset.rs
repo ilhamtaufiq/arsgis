@@ -16,7 +16,9 @@ use crate::{Store, StoreError};
 /// Kolom fitur dalam urutan yang dibaca `fitur_dari_baris`. Geometri diambil sebagai GeoJSON.
 pub(crate) const FITUR_COLS: &str = "id, network_id, feature_type, nama, diameter_mm, material, tahun_pasang, kondisi, \
     status, fungsi, kapasitas_m3::float8 AS kapasitas_m3, debit_lps::float8 AS debit_lps, \
-    elevasi_m::float8 AS elevasi_m, tahun_bangun, sumber_dana, kode_aset, pekerjaan_id, \
+    elevasi_m::float8 AS elevasi_m, tahun_bangun, sumber_dana, \
+    head_m::float8 AS head_m, daya_kw::float8 AS daya_kw, \
+    kedalaman_m::float8 AS kedalaman_m, jenis_pompa, kode_aset, pekerjaan_id, \
     (SELECT nama_paket FROM ref_pekerjaan rp WHERE rp.id = features.pekerjaan_id) AS pekerjaan_nama, \
     ST_AsGeoJSON(geom)::text AS geometry";
 
@@ -92,6 +94,10 @@ pub fn fitur_geojson(f: &FiturLengkap) -> Value {
             "elevasi_m": a.elevasi_m,
             "tahun_bangun": a.tahun_bangun,
             "sumber_dana": a.sumber_dana,
+            "head_m": a.head_m,
+            "daya_kw": a.daya_kw,
+            "kedalaman_m": a.kedalaman_m,
+            "jenis_pompa": a.jenis_pompa,
             "kode_aset": f.kode_aset,
             "pekerjaan_id": f.pekerjaan_id,
             "pekerjaan_nama": f.pekerjaan_nama,
@@ -123,6 +129,10 @@ pub(crate) fn fitur_dari_baris(r: &PgRow) -> Result<FiturLengkap, StoreError> {
             elevasi_m: r.try_get("elevasi_m")?,
             tahun_bangun: r.try_get("tahun_bangun")?,
             sumber_dana: r.try_get("sumber_dana")?,
+            head_m: r.try_get("head_m")?,
+            daya_kw: r.try_get("daya_kw")?,
+            kedalaman_m: r.try_get("kedalaman_m")?,
+            jenis_pompa: r.try_get("jenis_pompa")?,
         },
     })
 }
@@ -237,9 +247,10 @@ impl Store {
         // kode_aset tidak diisi di sini. Trigger `features_isi_kode_aset` (migrasi 0014) membuatnya dalam statement ini.
         let row = sqlx::query(&format!(
             "INSERT INTO features (network_id, feature_type, geom, nama, diameter_mm, material, tahun_pasang, \
-                kondisi, status, kapasitas_m3, debit_lps, elevasi_m, tahun_bangun, sumber_dana) \
+                kondisi, status, kapasitas_m3, debit_lps, elevasi_m, tahun_bangun, sumber_dana, \
+                head_m, daya_kw, kedalaman_m, jenis_pompa) \
              VALUES ($1, $2, ST_SetSRID(ST_GeomFromGeoJSON($3), 4326), $4, $5, $6, $7, $8, COALESCE($9, 'aktif'), \
-                $10, $11, $12, $13, $14) \
+                $10, $11, $12, $13, $14, $15, $16, $17, $18) \
              RETURNING {FITUR_COLS}"
         ))
         .bind(baru.network_id)
@@ -256,6 +267,10 @@ impl Store {
         .bind(a.elevasi_m)
         .bind(a.tahun_bangun)
         .bind(&a.sumber_dana)
+        .bind(a.head_m)
+        .bind(a.daya_kw)
+        .bind(a.kedalaman_m)
+        .bind(&a.jenis_pompa)
         .fetch_one(&mut *tx)
         .await?;
         let fitur = fitur_dari_baris(&row)?;
@@ -333,8 +348,9 @@ impl Store {
         let sesudah_baris = sqlx::query(&format!(
             "UPDATE features SET nama = $2, diameter_mm = $3, material = $4, tahun_pasang = $5, kondisi = $6, \
                 status = COALESCE($7, 'aktif'), kapasitas_m3 = $8, debit_lps = $9, elevasi_m = $10, \
-                tahun_bangun = $11, sumber_dana = $12, \
-                geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($13), 4326), geom) \
+                tahun_bangun = $11, sumber_dana = $12, head_m = $13, daya_kw = $14, \
+                kedalaman_m = $15, jenis_pompa = $16, \
+                geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($17), 4326), geom) \
              WHERE id = $1 \
              RETURNING {FITUR_COLS}"
         ))
@@ -350,6 +366,10 @@ impl Store {
         .bind(gabungan.elevasi_m)
         .bind(gabungan.tahun_bangun)
         .bind(&gabungan.sumber_dana)
+        .bind(gabungan.head_m)
+        .bind(gabungan.daya_kw)
+        .bind(gabungan.kedalaman_m)
+        .bind(&gabungan.jenis_pompa)
         .bind(geometry_baru.as_ref().map(Value::to_string))
         .fetch_one(&mut *tx)
         .await?;

@@ -4,7 +4,7 @@ import type { FeatureType } from './types'
 
 const SEMUA: FeatureType[] = [
   'pipa', 'valve', 'reservoir', 'sr', 'bronkaptering', 'bak_penahan_tekanan',
-  'menara_air', 'hidran_umum', 'intake', 'pompa', 'meter_induk', 'tapping', 'mata_air',
+  'menara_air', 'hidran_umum', 'intake', 'pompa', 'meter_induk', 'tapping', 'mata_air', 'sumur_bor',
 ]
 
 describe('ikon jenis fitur', () => {
@@ -45,6 +45,21 @@ describe('ikon jenis fitur', () => {
     expect(FEATURE_META.mata_air.icon).not.toBe(FEATURE_META.intake.icon)
     expect(warnaFitur('mata_air', false)).toBe(FEATURE_META.mata_air.color)
     expect(ikonHtml('mata_air', null, 20)).toContain(`background:${FEATURE_META.mata_air.color}`)
+  })
+
+  it('sumur bor punya label, warna, dan ikon sendiri, berbeda dari intake dan pompa', () => {
+    expect(FEATURE_META.sumur_bor.label).toBe('Sumur bor')
+    expect(FEATURE_META.sumur_bor.color).toMatch(/^#[0-9a-f]{6}$/i)
+    for (const lain of SEMUA.filter((t) => t !== 'sumur_bor')) {
+      expect(FEATURE_META.sumur_bor.color, lain).not.toBe(FEATURE_META[lain].color)
+    }
+    expect(FEATURE_META.sumur_bor.icon).not.toBe(FEATURE_META.intake.icon)
+    expect(FEATURE_META.sumur_bor.icon).not.toBe(FEATURE_META.pompa.icon)
+    expect(ikonHtml('sumur_bor', null, 20)).toContain(`background:${FEATURE_META.sumur_bor.color}`)
+  })
+
+  it('label BPT adalah Bak Pelepas Tekan (BPT)', () => {
+    expect(FEATURE_META.bak_penahan_tekanan.label).toBe('Bak Pelepas Tekan (BPT)')
   })
 
   it('jenis lain tidak terpengaruh status cakupan', () => {

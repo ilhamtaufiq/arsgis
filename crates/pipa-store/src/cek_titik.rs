@@ -14,7 +14,7 @@ pub const RADIUS_CEK_M: f64 = 2_000.0;
 pub const JARAK_DEKAT_M: f64 = 100.0;
 
 /// Jenis aset yang dianggap sumber air untuk cek titik.
-const JENIS_SUMBER: [&str; 5] = ["reservoir", "intake", "mata_air", "bronkaptering", "menara_air"];
+const JENIS_SUMBER: [&str; 6] = ["reservoir", "intake", "mata_air", "bronkaptering", "menara_air", "sumur_bor"];
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct DesaTitik {

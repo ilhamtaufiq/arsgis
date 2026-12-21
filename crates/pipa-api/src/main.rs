@@ -3,6 +3,7 @@
 mod auth;
 mod demnas;
 mod otorisasi;
+mod kpspam_routes;
 mod pelanggan_routes;
 mod simulasi_routes;
 mod om_routes;
@@ -268,6 +269,10 @@ async fn features_geojson(
                     "elevasi_m": f.elevasi_m,
                     "tahun_bangun": f.tahun_bangun,
                     "sumber_dana": f.sumber_dana,
+                    "head_m": f.head_m,
+                    "daya_kw": f.daya_kw,
+                    "kedalaman_m": f.kedalaman_m,
+                    "jenis_pompa": f.jenis_pompa,
                     "kode_aset": f.kode_aset,
                     "pekerjaan_id": f.pekerjaan_id,
                     "pekerjaan_nama": f.pekerjaan_nama,
@@ -1128,6 +1133,7 @@ fn router(state: AppState, web_dist: PathBuf, basemap_dir: PathBuf) -> Router {
         .route("/api/v1/imports/{id}/commit", post(commit_import))
         .route("/api/v1/imports/{id}/batal", post(batal_import))
         .route("/api/v1/pekerjaan", get(list_pekerjaan))
+        .merge(kpspam_routes::routes())
         .merge(pelanggan_routes::router())
         .merge(simulasi_routes::routes())
         // Operasi dan pemeliharaan (Tahap C): gangguan, perbaikan, jadwal perawatan, dan rehabilitasi.

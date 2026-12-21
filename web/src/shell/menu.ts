@@ -1,6 +1,6 @@
 import { canReadPelanggan, canSeeCustomerData, type User } from '../api'
 
-export type IdMenu = 'peta' | 'dashboard' | 'simulasi' | 'pelanggan' | 'om' | 'impor' | 'admin'
+export type IdMenu = 'peta' | 'dashboard' | 'kpspam' | 'simulasi' | 'pelanggan' | 'om' | 'impor' | 'admin'
 
 export type ItemMenu = {
   id: IdMenu
@@ -13,6 +13,7 @@ export type ItemMenu = {
 /** Semua item menu, urutan tampil. Hak akses dicek di `menuUntukUser`. */
 export const SEMUA_MENU: readonly ItemMenu[] = [
   { id: 'dashboard', judul: 'Dasbor', href: '/dashboard' },
+  { id: 'kpspam', judul: 'KPSPAM', href: '/kpspam', keterangan: 'Dasbor unit SPAM untuk pengelola KPSPAM' },
   { id: 'peta', judul: 'Peta', href: '/peta' },
   { id: 'simulasi', judul: 'Simulasi', href: '/simulasi', keterangan: 'Simulasi hidrolik EPANET' },
   { id: 'pelanggan', judul: 'Pelanggan', href: '/pelanggan' },
@@ -29,6 +30,10 @@ export function menuUntukUser(user: User | null): ItemMenu[] {
   if (!user) return []
   return SEMUA_MENU.filter((item) => {
     switch (item.id) {
+      case 'kpspam':
+        // Dasbor unit hanya untuk pengelola data: kpspam (unit tugasnya),
+        // editor, dan admin (semua unit). Sama dengan backend.
+        return canSeeCustomerData(user)
       case 'pelanggan':
         return canReadPelanggan(user)
       case 'simulasi':

@@ -143,6 +143,7 @@ export const SEMUA_JENIS_FITUR: FeatureType[] = [
   'meter_induk',
   'tapping',
   'mata_air',
+  'sumur_bor',
 ]
 
 /**

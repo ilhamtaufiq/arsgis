@@ -42,7 +42,7 @@ function segarkan(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['riwayat'] })
 }
 
-const NUMERIK = new Set<Field>(['diameter_mm', 'tahun_pasang', 'tahun_bangun', 'kapasitas_m3', 'debit_lps', 'elevasi_m'])
+const NUMERIK = new Set<Field>(['diameter_mm', 'tahun_pasang', 'tahun_bangun', 'kapasitas_m3', 'debit_lps', 'elevasi_m', 'head_m', 'daya_kw', 'kedalaman_m'])
 
 /** Form atribut untuk fitur baru (dari klik di peta) atau fitur yang sudah ada. Tampil di tepi kiri. */
 export function AsetFormPanel() {
@@ -288,7 +288,7 @@ function IsianField({
       {...common}
       type="text"
       inputMode={NUMERIK.has(field) ? 'decimal' : undefined}
-      maxLength={field === 'nama' ? 100 : undefined}
+      maxLength={field === 'nama' || field === 'jenis_pompa' ? 100 : undefined}
     />
   )
 }

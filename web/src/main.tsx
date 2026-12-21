@@ -15,6 +15,7 @@ const LandingPage = lazy(() => import('./LandingPage').then((m) => ({ default: m
 const LoginPage = lazy(() => import('./LoginPage').then((m) => ({ default: m.LoginPage })))
 const MapPage = lazy(() => import('./App').then((m) => ({ default: m.App })))
 const DashboardPage = lazy(() => import('./Dashboard').then((m) => ({ default: m.DashboardPage })))
+const KpspamPage = lazy(() => import('./kpspam/KpspamPage').then((m) => ({ default: m.KpspamPage })))
 const AdminPage = lazy(() => import('./Admin').then((m) => ({ default: m.AdminPage })))
 const ImporPage = lazy(() => import('./ImporPage').then((m) => ({ default: m.ImporPage })))
 const DesaDetailPage = lazy(() => import('./DesaDetailPage').then((m) => ({ default: m.DesaDetailPage })))
@@ -44,6 +45,7 @@ function Rute() {
   // Peta berlayar penuh tanpa sidebar. Navigasi ke halaman lain lewat tombol Dashboard di peta.
   if (path === '/peta') return berGerbang('Peta jaringan', <MapPage />)
   if (path === '/dashboard') return berGerbang('Dasbor', <DashboardPage />, { title: 'Dasbor' })
+  if (path === '/kpspam') return berGerbang('KPSPAM', <KpspamPage />, { title: 'KPSPAM' })
   if (path === '/pelanggan') return berGerbang('Pelanggan dan cakupan', <PelangganPage />, { title: 'Pelanggan' })
   if (path === '/impor') return berGerbang('Impor data', <ImporPage />, { title: 'Impor data' })
   if (path === '/om') return berGerbang('Operasi & Pemeliharaan', <OmPage />, { title: 'Operasi & Pemeliharaan' })

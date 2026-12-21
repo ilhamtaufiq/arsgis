@@ -127,6 +127,11 @@ describe('klasifikasi dan diameter meniru backend', () => {
     expect(kategoriTitik('SR 40')).toBe('sr')
     expect(kategoriTitik('Kran Umum 2')).toBe('sr')
     expect(kategoriTitik('POMPA 1')).toBe('pompa')
+    // Pola SB adalah sumber sumur bor, tetapi tidak mengalahkan SR/pompa.
+    expect(kategoriTitik('SB 1')).toBe('reservoir')
+    expect(kategoriTitik('SB-2')).toBe('reservoir')
+    expect(kategoriTitik('Pompa SB 1')).toBe('pompa')
+    expect(kategoriTitik('SR SB 2')).toBe('sr')
     expect(kategoriTitik('Valve Utama')).toBe('katup')
     expect(kategoriTitik('BJKASIH 10')).toBe('junction')
     expect(kategoriTitik('SRIGALA 3')).toBe('junction')

@@ -16,7 +16,7 @@ export const LABEL_JENIS: Record<FeatureType, string> = {
   ...ASET_LABEL,
 }
 
-/** Tiga belas jenis fitur. Daftar ini dipakai form aset, jadi jenis baru harus ditambah di sini juga. */
+/** Empat belas jenis fitur. Daftar ini dipakai form aset, jadi jenis baru harus ditambah di sini juga. */
 export const JENIS_SEMUA: FeatureType[] = [
   'pipa',
   'valve',
@@ -29,6 +29,7 @@ export const JENIS_SEMUA: FeatureType[] = [
   'hidran_umum',
   'intake',
   'mata_air',
+  'sumur_bor',
   'pompa',
   'meter_induk',
 ]
@@ -54,6 +55,10 @@ export type Field =
   | 'elevasi_m'
   | 'tahun_bangun'
   | 'sumber_dana'
+  | 'head_m'
+  | 'daya_kw'
+  | 'kedalaman_m'
+  | 'jenis_pompa'
 
 /** Semua isian form dalam bentuk teks, supaya input kosong dan angka setengah jadi bisa ditampung. */
 export type NilaiForm = Record<Field, string>
@@ -70,6 +75,10 @@ export const LABEL_FIELD: Record<Field, string> = {
   elevasi_m: 'Elevasi (m)',
   tahun_bangun: 'Tahun bangun',
   sumber_dana: 'Sumber dana',
+  head_m: 'Head pompa (m)',
+  daya_kw: 'Daya pompa (kW)',
+  kedalaman_m: 'Kedalaman sumur (m)',
+  jenis_pompa: 'Jenis pompa',
 }
 
 /** Atribut kapasitas atau debit untuk tiap jenis aset. Jenis yang tidak tercantum tidak punya keduanya. */
@@ -81,10 +90,11 @@ export const ATRIBUT_KAPASITAS: Partial<Record<FeatureType, 'kapasitas_m3' | 'de
   intake: 'debit_lps',
   pompa: 'debit_lps',
   meter_induk: 'debit_lps',
+  sumur_bor: 'debit_lps',
 }
 
 const NUMERIK_BULAT: Field[] = ['diameter_mm', 'tahun_pasang', 'tahun_bangun']
-const NUMERIK: Field[] = ['kapasitas_m3', 'debit_lps', 'elevasi_m']
+const NUMERIK: Field[] = ['kapasitas_m3', 'debit_lps', 'elevasi_m', 'head_m', 'daya_kw', 'kedalaman_m']
 const TAHUN_MIN = 1900
 
 export const NILAI_KOSONG: NilaiForm = {
@@ -99,6 +109,10 @@ export const NILAI_KOSONG: NilaiForm = {
   elevasi_m: '',
   tahun_bangun: '',
   sumber_dana: '',
+  head_m: '',
+  daya_kw: '',
+  kedalaman_m: '',
+  jenis_pompa: '',
 }
 
 /** Pipa digambar sebagai garis; semua jenis lain adalah titik. */
@@ -112,9 +126,13 @@ export function fieldUntuk(jenis: FeatureType): Field[] {
     return ['nama', 'diameter_mm', 'material', 'tahun_pasang', 'kondisi', 'status', 'sumber_dana']
   }
   const kapasitas = ATRIBUT_KAPASITAS[jenis]
+  // Atribut khusus jenis: pompa punya head dan daya, sumur bor kedalaman dan jenis pompa.
+  const khusus: Field[] =
+    jenis === 'pompa' ? ['head_m', 'daya_kw'] : jenis === 'sumur_bor' ? ['kedalaman_m', 'jenis_pompa'] : []
   return [
     'nama',
     ...(kapasitas ? [kapasitas] : []),
+    ...khusus,
     'tahun_bangun',
     'tahun_pasang',
     'elevasi_m',
@@ -156,6 +174,7 @@ export function validasiAset(
   if (nilai.nama.trim().length > 100) galat.nama = 'Nama maksimal 100 karakter.'
   if (nilai.status.trim().length > 50) galat.status = 'Status maksimal 50 karakter.'
   if (nilai.sumber_dana.trim().length > 100) galat.sumber_dana = 'Sumber dana maksimal 100 karakter.'
+  if (nilai.jenis_pompa.trim().length > 100) galat.jenis_pompa = 'Jenis pompa maksimal 100 karakter.'
 
   if (nilai.material && !(MATERIAL as readonly string[]).includes(nilai.material)) {
     galat.material = 'Material tidak dikenal.'
@@ -183,6 +202,15 @@ export function validasiAset(
 
   const elevasi = bacaAngka(nilai.elevasi_m)
   if (!elevasi.ok) galat.elevasi_m = 'Elevasi harus berupa angka.'
+
+  // Rentang sama dengan validasi backend (pipa-core).
+  for (const [f, maks] of [['head_m', 1000], ['daya_kw', 10000], ['kedalaman_m', 1000]] as const) {
+    const a = bacaAngka(nilai[f])
+    if (!a.ok) galat[f] = `${LABEL_FIELD[f]} harus berupa angka.`
+    else if (a.nilai !== null && (a.nilai <= 0 || a.nilai > maks)) {
+      galat[f] = `${LABEL_FIELD[f]} harus lebih dari 0 dan paling besar ${maks}.`
+    }
+  }
 
   return galat
 }
@@ -213,6 +241,10 @@ export function nilaiDari(p: FeatureProperties): NilaiForm {
     elevasi_m: teks(p.elevasi_m),
     tahun_bangun: teks(p.tahun_bangun),
     sumber_dana: teks(p.sumber_dana),
+    head_m: teks(p.head_m),
+    daya_kw: teks(p.daya_kw),
+    kedalaman_m: teks(p.kedalaman_m),
+    jenis_pompa: teks(p.jenis_pompa),
   }
 }
 
@@ -260,6 +292,10 @@ export const LABEL_KOLOM: Record<string, string> = {
   elevasi_m: 'Elevasi (m)',
   tahun_bangun: 'Tahun bangun',
   sumber_dana: 'Sumber dana',
+  head_m: 'Head pompa (m)',
+  daya_kw: 'Daya pompa (kW)',
+  kedalaman_m: 'Kedalaman sumur (m)',
+  jenis_pompa: 'Jenis pompa',
   fungsi: 'Fungsi',
   geometry: 'Lokasi',
 }

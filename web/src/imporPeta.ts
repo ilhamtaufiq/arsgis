@@ -432,7 +432,7 @@ export function parseBerkasPeta(namaFile: string, bytes: Uint8Array): HasilParse
 /**
  * Kategori titik dari kata kunci nama, meniru jenis_titik di
  * crates/pipa-import (urutan aturan sama) lalu dipetakan ke elemen EPANET:
- * bronkaptering/intake/mata air/sumur menjadi reservoir, menara/BPT menjadi
+ * bronkaptering/intake/mata air/sumur bor menjadi reservoir, menara/BPT menjadi
  * tangki, SR/hidran menjadi junction ber-demand, pompa/katup menjadi
  * junction bertanda (di EPANET keduanya link).
  */
@@ -447,6 +447,10 @@ export function kategoriTitik(nama: string | null): KategoriTitik {
   if (upper.includes('VALVE') || ada('KATUP')) return 'katup'
   if (upper.includes('RESERVOIR') || ada('RV') || ada('INTAKE')) return 'reservoir'
   if (awalan('TAPPING')) return 'junction'
+  // Frasa "sumur bor" dan pola SB adalah sumber, sama seperti backend;
+  // pola SB tidak menang atas SR/pompa yang eksplisit.
+  if (berurutan('SUMUR', 'BOR')) return 'reservoir'
+  if (words.some((w) => w === 'SB' || /^SB\d+$/.test(w)) && !ada('SR') && !ada('POMPA') && !ada('PUMP')) return 'reservoir'
   if (ada('SR')) return 'sr'
   if (ada('SUMUR')) return 'reservoir'
   if (berurutan('MATA', 'AIR')) return 'reservoir'

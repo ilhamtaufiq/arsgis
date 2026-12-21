@@ -19,16 +19,25 @@ describe('menuUntukUser', () => {
     expect(idMenu('bendahara')).toEqual(['dashboard', 'peta', 'simulasi', 'pelanggan', 'om'])
   })
 
-  it('editor melihat Pelanggan dan Impor, tanpa Admin', () => {
-    expect(idMenu('editor')).toEqual(['dashboard', 'peta', 'simulasi', 'pelanggan', 'om', 'impor'])
+  it('editor melihat KPSPAM, Pelanggan, dan Impor, tanpa Admin', () => {
+    expect(idMenu('editor')).toEqual(['dashboard', 'kpspam', 'peta', 'simulasi', 'pelanggan', 'om', 'impor'])
   })
 
-  it('kpspam melihat Dasbor, Peta, Pelanggan, O&M, dan Impor tanpa Simulasi dan Admin', () => {
-    expect(idMenu('kpspam')).toEqual(['dashboard', 'peta', 'pelanggan', 'om', 'impor'])
+  it('kpspam melihat Dasbor, KPSPAM, Peta, Pelanggan, O&M, dan Impor tanpa Simulasi dan Admin', () => {
+    expect(idMenu('kpspam')).toEqual(['dashboard', 'kpspam', 'peta', 'pelanggan', 'om', 'impor'])
   })
 
   it('admin melihat semua item', () => {
-    expect(idMenu('admin')).toEqual(['dashboard', 'peta', 'simulasi', 'pelanggan', 'om', 'impor', 'admin'])
+    expect(idMenu('admin')).toEqual(['dashboard', 'kpspam', 'peta', 'simulasi', 'pelanggan', 'om', 'impor', 'admin'])
+  })
+
+  it('menu KPSPAM tidak tampil untuk viewer, kepala desa, dan bendahara', () => {
+    for (const role of ['viewer', 'kepala_desa', 'bendahara'] as const) {
+      expect(idMenu(role)).not.toContain('kpspam')
+    }
+    const item = menuUntukUser(pengguna('kpspam')).find((i) => i.id === 'kpspam')
+    expect(item?.judul).toBe('KPSPAM')
+    expect(item?.href).toBe('/kpspam')
   })
 
   it('label Impor memakai "Impor data"', () => {
@@ -42,6 +51,7 @@ describe('itemAktif', () => {
   it('menandai item sesuai path', () => {
     expect(itemAktif('/peta')).toBe('peta')
     expect(itemAktif('/dashboard')).toBe('dashboard')
+    expect(itemAktif('/kpspam')).toBe('kpspam')
     expect(itemAktif('/simulasi')).toBe('simulasi')
     expect(itemAktif('/pelanggan')).toBe('pelanggan')
     expect(itemAktif('/om')).toBe('om')

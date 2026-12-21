@@ -18,6 +18,7 @@ const JENIS_TITIK: { value: string; label: string }[] = [
   { value: 'valve', label: 'Katup (valve)' },
   { value: 'reservoir', label: 'Reservoir' },
   { value: 'bronkaptering', label: 'Bronkaptering' },
+  { value: 'sumur_bor', label: 'Sumur bor' },
 ]
 
 /** Halaman impor KML atau KMZ untuk editor dan admin: pilih unit dan paket, unggah, pratinjau laporan, lalu simpan. Di bawahnya ada riwayat impor dan aset terhapus. */

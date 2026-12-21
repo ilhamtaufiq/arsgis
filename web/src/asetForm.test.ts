@@ -27,8 +27,8 @@ const TITIK_VALID = (jenis: FeatureType): NilaiForm => ({
 })
 
 describe('aturan jenis', () => {
-  it('ada tiga belas jenis dan pipa satu-satunya garis', () => {
-    expect(JENIS_SEMUA).toHaveLength(13)
+  it('ada empat belas jenis dan pipa satu-satunya garis', () => {
+    expect(JENIS_SEMUA).toHaveLength(14)
     const garis = JENIS_SEMUA.filter((j) => geometriUntuk(j) === 'LineString')
     expect(garis).toEqual(['pipa'])
   })
@@ -50,6 +50,29 @@ describe('aturan jenis', () => {
     expect(ATRIBUT_KAPASITAS.mata_air).toBeUndefined()
     expect(validasiAset('mata_air', { ...NILAI_KOSONG }, TAHUN).nama).toBeTruthy()
     expect(validasiAset('mata_air', TITIK_VALID('mata_air'), TAHUN)).toEqual({})
+  })
+
+  it('sumur bor adalah titik wajib nama dan debit, dengan kedalaman dan jenis pompa', () => {
+    expect(JENIS_SEMUA).toContain('sumur_bor')
+    expect(LABEL_JENIS.sumur_bor).toBe('Sumur bor')
+    expect(geometriUntuk('sumur_bor')).toBe('Point')
+    expect(wajibUntuk('sumur_bor')).toEqual(['nama', 'debit_lps'])
+    expect(ATRIBUT_KAPASITAS.sumur_bor).toBe('debit_lps')
+    expect(fieldUntuk('sumur_bor')).toContain('kedalaman_m')
+    expect(fieldUntuk('sumur_bor')).toContain('jenis_pompa')
+    expect(fieldUntuk('sumur_bor')).not.toContain('head_m')
+    expect(validasiAset('sumur_bor', TITIK_VALID('sumur_bor'), TAHUN)).toEqual({})
+  })
+
+  it('pompa punya field head dan daya, jenis lain tidak', () => {
+    expect(fieldUntuk('pompa')).toContain('head_m')
+    expect(fieldUntuk('pompa')).toContain('daya_kw')
+    expect(fieldUntuk('reservoir')).not.toContain('head_m')
+    expect(fieldUntuk('pipa')).not.toContain('kedalaman_m')
+  })
+
+  it('label BPT adalah Bak Pelepas Tekan (BPT)', () => {
+    expect(LABEL_JENIS.bak_penahan_tekanan).toBe('Bak Pelepas Tekan (BPT)')
   })
 
   it('pipa wajib diameter dan material, bukan nama', () => {
@@ -124,6 +147,15 @@ describe('validasiAset', () => {
     expect(validasiAset('intake', { ...TITIK_VALID('intake'), elevasi_m: 'tinggi' }, TAHUN).elevasi_m).toBeTruthy()
   })
 
+  it('head, daya, dan kedalaman harus positif dalam rentang wajar', () => {
+    expect(validasiAset('pompa', { ...TITIK_VALID('pompa'), head_m: '60', daya_kw: '7,5' }, TAHUN)).toEqual({})
+    expect(validasiAset('pompa', { ...TITIK_VALID('pompa'), head_m: '0' }, TAHUN).head_m).toBeTruthy()
+    expect(validasiAset('pompa', { ...TITIK_VALID('pompa'), daya_kw: '-1' }, TAHUN).daya_kw).toBeTruthy()
+    expect(validasiAset('sumur_bor', { ...TITIK_VALID('sumur_bor'), kedalaman_m: '80', jenis_pompa: 'submersible' }, TAHUN)).toEqual({})
+    expect(validasiAset('sumur_bor', { ...TITIK_VALID('sumur_bor'), kedalaman_m: '1500' }, TAHUN).kedalaman_m).toBeTruthy()
+    expect(validasiAset('sumur_bor', { ...TITIK_VALID('sumur_bor'), jenis_pompa: 'x'.repeat(101) }, TAHUN).jenis_pompa).toBeTruthy()
+  })
+
   it('batas panjang nama dan sumber dana', () => {
     expect(validasiAset('valve', { ...TITIK_VALID('valve'), nama: 'x'.repeat(101) }, TAHUN).nama).toBeTruthy()
     expect(validasiAset('valve', { ...TITIK_VALID('valve'), sumber_dana: 'x'.repeat(101) }, TAHUN).sumber_dana).toBeTruthy()
@@ -181,6 +213,32 @@ describe('buatPayload', () => {
     const body = buatPayload('intake', { type: 'Point', coordinates: [0, 0] }, { ...TITIK_VALID('intake'), debit_lps: '2,5', elevasi_m: '-3,5' }, 1)
     expect(body.debit_lps).toBe(2.5)
     expect(body.elevasi_m).toBe(-3.5)
+  })
+})
+
+describe('payload atribut pompa dan sumur bor', () => {
+  it('buat sumur bor mengirim debit, kedalaman, dan jenis pompa', () => {
+    const body = buatPayload(
+      'sumur_bor',
+      { type: 'Point', coordinates: [107.14, -6.82] },
+      { ...TITIK_VALID('sumur_bor'), nama: 'SB 1', debit_lps: '3,5', kedalaman_m: '80', jenis_pompa: ' submersible ', head_m: '60' },
+      3,
+    )
+    expect(body).toEqual({
+      network_id: 3,
+      feature_type: 'sumur_bor',
+      geometry: { type: 'Point', coordinates: [107.14, -6.82] },
+      nama: 'SB 1',
+      debit_lps: 3.5,
+      kedalaman_m: 80,
+      jenis_pompa: 'submersible',
+    })
+  })
+
+  it('ubah pompa hanya mengirim head dan daya yang berubah', () => {
+    const awal = { ...TITIK_VALID('pompa'), head_m: '60', daya_kw: '7.5' }
+    expect(ubahPayload('pompa', awal, { ...awal, daya_kw: '11' })).toEqual({ daya_kw: 11 })
+    expect(ubahPayload('pompa', awal, { ...awal, head_m: '' })).toEqual({ head_m: null })
   })
 })
 

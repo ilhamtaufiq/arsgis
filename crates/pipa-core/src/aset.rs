@@ -44,7 +44,7 @@ impl Atribut {
 ///
 /// - `pipa`: diameter dan material.
 /// - `reservoir`, `bak_penahan_tekanan`, `menara_air`: kapasitas_m3 (volume tampung).
-/// - `intake`, `pompa`, `valve`: debit_lps (debit air yang dilayani atau dilewatkan).
+/// - `intake`, `pompa`, `valve`, `sumur_bor`: debit_lps (debit air yang dilayani atau dilewatkan).
 /// - `hidran_umum`, `meter_induk`, `sr`, `bronkaptering`, `tapping`, `mata_air`: nama.
 pub fn atribut_wajib(t: FeatureType) -> &'static [Atribut] {
     match t {
@@ -52,7 +52,7 @@ pub fn atribut_wajib(t: FeatureType) -> &'static [Atribut] {
         FeatureType::Reservoir | FeatureType::BakPenahanTekanan | FeatureType::MenaraAir => {
             &[Atribut::KapasitasM3]
         }
-        FeatureType::Intake | FeatureType::Pompa | FeatureType::Valve => &[Atribut::DebitLps],
+        FeatureType::Intake | FeatureType::Pompa | FeatureType::Valve | FeatureType::SumurBor => &[Atribut::DebitLps],
         FeatureType::HidranUmum
         | FeatureType::MeterInduk
         | FeatureType::Sr
@@ -93,6 +93,14 @@ pub struct AtributAset {
     pub elevasi_m: Option<f64>,
     pub tahun_bangun: Option<i16>,
     pub sumber_dana: Option<String>,
+    /// Head pompa (meter). Hanya untuk `pompa`.
+    pub head_m: Option<f64>,
+    /// Daya pompa (kW). Hanya untuk `pompa`.
+    pub daya_kw: Option<f64>,
+    /// Kedalaman sumur bor (meter). Hanya untuk `sumur_bor`.
+    pub kedalaman_m: Option<f64>,
+    /// Jenis pompa terpasang di sumur bor, teks bebas terbatas. Hanya untuk `sumur_bor`.
+    pub jenis_pompa: Option<String>,
 }
 
 fn bersih(s: Option<String>) -> Option<String> {
@@ -107,6 +115,7 @@ impl AtributAset {
         self.kondisi = bersih(self.kondisi);
         self.status = bersih(self.status);
         self.sumber_dana = bersih(self.sumber_dana);
+        self.jenis_pompa = bersih(self.jenis_pompa);
         self
     }
 
@@ -148,6 +157,14 @@ pub struct AtributPatch {
     pub tahun_bangun: Option<Option<i16>>,
     #[serde(default, deserialize_with = "isi_atau_kosong")]
     pub sumber_dana: Option<Option<String>>,
+    #[serde(default, deserialize_with = "isi_atau_kosong")]
+    pub head_m: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "isi_atau_kosong")]
+    pub daya_kw: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "isi_atau_kosong")]
+    pub kedalaman_m: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "isi_atau_kosong")]
+    pub jenis_pompa: Option<Option<String>>,
 }
 
 /// Membedakan "tidak ada" (None di luar) dari "null" (Some(None)).
@@ -195,6 +212,18 @@ impl AtributPatch {
         if let Some(v) = self.sumber_dana {
             a.sumber_dana = v;
         }
+        if let Some(v) = self.head_m {
+            a.head_m = v;
+        }
+        if let Some(v) = self.daya_kw {
+            a.daya_kw = v;
+        }
+        if let Some(v) = self.kedalaman_m {
+            a.kedalaman_m = v;
+        }
+        if let Some(v) = self.jenis_pompa {
+            a.jenis_pompa = v;
+        }
     }
 
     /// True bila patch menyentuh kondisi. Kondisi lama yang berbentuk teks bebas hanya diperiksa
@@ -235,6 +264,42 @@ pub fn periksa_atribut(t: FeatureType, a: &AtributAset) -> Result<(), AsetError>
     if let Some(e) = a.elevasi_m {
         if !e.is_finite() {
             masukan.push("elevasi_m harus bilangan".to_string());
+        }
+    }
+    // Atribut pompa dan sumur bor (migrasi 0030): rentang wajar positif dan
+    // hanya untuk jenisnya. Kolom ini baru, jadi data lama tidak bisa ikut
+    // tertolak saat aset lain diubah. Atribut lama (kapasitas/debit) tetap
+    // longgar seperti sebelumnya supaya data existing tidak berubah perilaku.
+    for (nilai, nama, maks) in [
+        (a.head_m, "head_m", 1000.0),
+        (a.daya_kw, "daya_kw", 10000.0),
+        (a.kedalaman_m, "kedalaman_m", 1000.0),
+    ] {
+        if let Some(v) = nilai {
+            if !v.is_finite() || v <= 0.0 || v > maks {
+                masukan.push(format!("{nama} harus bilangan lebih dari 0 dan paling besar {maks}"));
+            }
+        }
+    }
+    if let Some(j) = a.jenis_pompa.as_deref() {
+        if j.chars().count() > 100 {
+            masukan.push("jenis_pompa maksimal 100 karakter".to_string());
+        }
+    }
+    if t != FeatureType::Pompa {
+        if a.head_m.is_some() {
+            masukan.push("head_m hanya untuk pompa".to_string());
+        }
+        if a.daya_kw.is_some() {
+            masukan.push("daya_kw hanya untuk pompa".to_string());
+        }
+    }
+    if t != FeatureType::SumurBor {
+        if a.kedalaman_m.is_some() {
+            masukan.push("kedalaman_m hanya untuk sumur_bor".to_string());
+        }
+        if a.jenis_pompa.is_some() {
+            masukan.push("jenis_pompa hanya untuk sumur_bor".to_string());
         }
     }
     if !masukan.is_empty() {
@@ -358,11 +423,82 @@ mod tests {
         assert!(periksa_atribut(FeatureType::Intake, &debit).is_ok());
         assert!(periksa_atribut(FeatureType::Pompa, &debit).is_ok());
         assert!(periksa_atribut(FeatureType::Valve, &debit).is_ok());
+        assert!(periksa_atribut(FeatureType::SumurBor, &debit).is_ok());
+        assert!(periksa_atribut(FeatureType::SumurBor, &kapasitas).is_err());
 
         // Tertukar: reservoir butuh kapasitas, bukan debit.
         assert!(periksa_atribut(FeatureType::Reservoir, &debit).is_err());
         assert!(periksa_atribut(FeatureType::Pompa, &kapasitas).is_err());
         assert!(periksa_atribut(FeatureType::Valve, &kapasitas).is_err());
+    }
+
+    #[test]
+    fn atribut_pompa_dan_sumur_bor_valid() {
+        let pompa = AtributAset {
+            debit_lps: Some(5.0),
+            head_m: Some(60.0),
+            daya_kw: Some(7.5),
+            ..Default::default()
+        };
+        assert!(periksa_atribut(FeatureType::Pompa, &pompa).is_ok());
+        let sumur = AtributAset {
+            debit_lps: Some(3.0),
+            kedalaman_m: Some(80.0),
+            jenis_pompa: Some("submersible".into()),
+            ..Default::default()
+        };
+        assert!(periksa_atribut(FeatureType::SumurBor, &sumur).is_ok());
+        // Atribut baru opsional: tanpa head/daya/kedalaman tetap lolos.
+        assert!(periksa_atribut(FeatureType::Pompa, &AtributAset { debit_lps: Some(5.0), ..Default::default() }).is_ok());
+    }
+
+    #[test]
+    fn atribut_pompa_dan_sumur_bor_di_luar_rentang_ditolak() {
+        for (jenis, atribut) in [
+            (FeatureType::Pompa, AtributAset { debit_lps: Some(5.0), head_m: Some(0.0), ..Default::default() }),
+            (FeatureType::Pompa, AtributAset { debit_lps: Some(5.0), head_m: Some(1001.0), ..Default::default() }),
+            (FeatureType::Pompa, AtributAset { debit_lps: Some(5.0), daya_kw: Some(-1.0), ..Default::default() }),
+            (FeatureType::Pompa, AtributAset { debit_lps: Some(5.0), daya_kw: Some(f64::NAN), ..Default::default() }),
+            (FeatureType::SumurBor, AtributAset { debit_lps: Some(3.0), kedalaman_m: Some(0.0), ..Default::default() }),
+            (FeatureType::SumurBor, AtributAset { debit_lps: Some(3.0), kedalaman_m: Some(1500.0), ..Default::default() }),
+            (
+                FeatureType::SumurBor,
+                AtributAset { debit_lps: Some(3.0), jenis_pompa: Some("x".repeat(101)), ..Default::default() },
+            ),
+        ] {
+            assert!(
+                matches!(periksa_atribut(jenis, &atribut), Err(AsetError::Masukan(_))),
+                "{jenis:?} {atribut:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn atribut_pompa_dan_sumur_bor_hanya_untuk_jenisnya() {
+        // head/daya di sumur bor dan kedalaman/jenis_pompa di pompa sama-sama ditolak.
+        let sumur = AtributAset { debit_lps: Some(3.0), head_m: Some(60.0), ..Default::default() };
+        assert!(matches!(periksa_atribut(FeatureType::SumurBor, &sumur), Err(AsetError::Masukan(_))));
+        let pompa = AtributAset { debit_lps: Some(5.0), kedalaman_m: Some(80.0), ..Default::default() };
+        assert!(matches!(periksa_atribut(FeatureType::Pompa, &pompa), Err(AsetError::Masukan(_))));
+        let pipa = AtributAset { diameter_mm: Some(110), material: Some("PVC".into()), daya_kw: Some(7.5), ..Default::default() };
+        assert!(matches!(periksa_atribut(FeatureType::Pipa, &pipa), Err(AsetError::Masukan(_))));
+        let reservoir = AtributAset { kapasitas_m3: Some(50.0), jenis_pompa: Some("submersible".into()), ..Default::default() };
+        assert!(matches!(periksa_atribut(FeatureType::Reservoir, &reservoir), Err(AsetError::Masukan(_))));
+    }
+
+    #[test]
+    fn patch_atribut_baru_membedakan_tidak_ada_dan_null() {
+        let patch: AtributPatch =
+            serde_json::from_value(json!({ "head_m": null, "kedalaman_m": 80.0, "jenis_pompa": " submersible " }))
+                .unwrap();
+        assert_eq!(patch.head_m, Some(None));
+        assert_eq!(patch.kedalaman_m, Some(Some(80.0)));
+        let mut a = AtributAset { head_m: Some(60.0), ..Default::default() };
+        patch.terapkan(&mut a);
+        let a = a.normalisasi();
+        assert_eq!(a.head_m, None);
+        assert_eq!(a.kedalaman_m, Some(80.0));
+        assert_eq!(a.jenis_pompa.as_deref(), Some("submersible"));
     }
 
     #[test]
