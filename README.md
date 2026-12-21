@@ -166,7 +166,7 @@ Semua di bawah `/api/v1`, kecuali `/healthz` dan `/basemap/*`. Ringkas per kelom
 | Kelompok | Endpoint |
 | --- | --- |
 | Sistem | `GET /healthz` (termasuk ping basis data), `GET /basemap/*` (PMTiles, range request) |
-| Autentikasi | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` |
+| Autentikasi | `POST /auth/login` (akun lokal/KPSPAM), `POST /auth/sso` (tukar kode handoff arumanis), `POST /auth/logout`, `GET /auth/me` |
 | Elevasi dan air tanah | `GET /demnas/status`, `POST /elevasi` (batch titik, DEMNAS), `GET /demnas/hillshade/{z}/{x}/{y}.png`, GeoJSON statis `/data/artesis-cat.geojson` dan `/data/artesis-konservasi.geojson` |
 | Peta dan aset | `GET /catalog`, `GET /networks`, `GET /features/geojson?bbox=w,s,e,n&types=...`, `GET /networks/{id}/geojson`, `POST /features`, `PATCH` dan `DELETE /features/{id}`, `GET /features/{id}/riwayat`, `GET /features/terhapus`, `POST /features/{id}/pulihkan`, `GET /cek-titik` |
 | Desa dan cakupan | `GET /desa`, `GET /desa/geojson`, `GET /desa/{id}`, `GET`/`PUT`/`DELETE /desa/{id}/pokmas`, `GET /desa/{id}/cakupan`, `GET`/`POST /desa/{id}/dusun`, `PUT /dusun/{id}` |
