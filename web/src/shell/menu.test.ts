@@ -15,8 +15,8 @@ describe('menuUntukUser', () => {
     expect(idMenu('kepala_desa')).toEqual(['dashboard', 'peta', 'simulasi', 'om'])
   })
 
-  it('bendahara melihat Pelanggan tanpa Impor', () => {
-    expect(idMenu('bendahara')).toEqual(['dashboard', 'peta', 'simulasi', 'pelanggan', 'om'])
+  it('bendahara melihat KPSPAM (tab Keuangan baca-saja) dan Pelanggan tanpa Impor', () => {
+    expect(idMenu('bendahara')).toEqual(['dashboard', 'kpspam', 'peta', 'simulasi', 'pelanggan', 'om'])
   })
 
   it('editor melihat KPSPAM, Pelanggan, dan Impor, tanpa Admin', () => {
@@ -31,8 +31,8 @@ describe('menuUntukUser', () => {
     expect(idMenu('admin')).toEqual(['dashboard', 'kpspam', 'peta', 'simulasi', 'pelanggan', 'om', 'impor', 'admin'])
   })
 
-  it('menu KPSPAM tidak tampil untuk viewer, kepala desa, dan bendahara', () => {
-    for (const role of ['viewer', 'kepala_desa', 'bendahara'] as const) {
+  it('menu KPSPAM tidak tampil untuk viewer dan kepala desa', () => {
+    for (const role of ['viewer', 'kepala_desa'] as const) {
       expect(idMenu(role)).not.toContain('kpspam')
     }
     const item = menuUntukUser(pengguna('kpspam')).find((i) => i.id === 'kpspam')

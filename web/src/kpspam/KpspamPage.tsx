@@ -1,7 +1,7 @@
 import '../preflight.css'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { canSeeCustomerData, fetchMe, fetchNetworks, kpspamTanpaUnit } from '../api'
+import { canManageKeuangan, canReadKeuangan, canSeeCustomerData, fetchMe, fetchNetworks, kpspamTanpaUnit } from '../api'
 import { Combobox } from '@/components/Combobox'
 import { StatusState } from '@/components/shared/StatusState'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,7 @@ import { formatAngka, formatKm, formatTanggal } from '../format'
 import { navigate, usePathname } from '../shell/navigasi'
 import type { FeatureType } from '../types'
 import { fetchAsetUnit, fetchDashboardKpspam, type AsetUnit } from './kpspamApi'
+import { KeuanganPanel } from './KeuanganPanel'
 import {
   atributUtamaAset,
   bacaUnitParam,
@@ -39,7 +40,12 @@ export function KpspamPage() {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
   const networks = useQuery({ queryKey: ['networks'], queryFn: fetchNetworks })
   const user = me.data ?? null
-  const boleh = canSeeCustomerData(user)
+  // Dasbor jaringan hanya pengelola data; tab Keuangan juga bendahara
+  // (baca-saja) dan editor (baca-saja untuk keuangan).
+  const bolehDasbor = canSeeCustomerData(user)
+  const boleh = canReadKeuangan(user)
+  const [tab, setTab] = useState<'ringkasan' | 'keuangan' | null>(null)
+  const tabAktif = tab ?? (bolehDasbor ? 'ringkasan' : 'keuangan')
   // Daftar jaringan akun kpspam sudah tersaring backend ke unit tugasnya.
   const units = (networks.data ?? []).filter((n) => n.unit_spam_id !== null)
   const unitId = pilihUnitAwal(units, bacaUnitParam(window.location.search))
@@ -48,7 +54,7 @@ export function KpspamPage() {
   const dashboard = useQuery({
     queryKey: ['kpspam-dashboard', unitId],
     queryFn: () => fetchDashboardKpspam(unitId!),
-    enabled: boleh && unitId !== null,
+    enabled: bolehDasbor && tabAktif === 'ringkasan' && unitId !== null,
   })
   const data = dashboard.data
 
@@ -74,7 +80,7 @@ export function KpspamPage() {
     queryKey: ['kpspam-aset', unitId, cariTunda, jenis, kondisi, page],
     queryFn: () =>
       fetchAsetUnit(unitId!, { q: cariTunda || undefined, jenis: jenis || undefined, kondisi: kondisi || undefined, page, limit: 50 }),
-    enabled: boleh && unitId !== null,
+    enabled: bolehDasbor && tabAktif === 'ringkasan' && unitId !== null,
     placeholderData: (prev) => prev,
   })
 
@@ -96,7 +102,7 @@ export function KpspamPage() {
       <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-5 p-4 md:p-6">
         <StatusState
           tipe="gagal"
-          judul="Halaman ini khusus pengelola KPSPAM, editor, dan admin"
+          judul="Halaman ini khusus pengelola KPSPAM, editor, bendahara, dan admin"
           deskripsi="Akun ini tidak punya akses ke dasbor unit SPAM."
         />
       </main>
@@ -152,16 +158,55 @@ export function KpspamPage() {
               />
             </div>
           )}
-          <Button asChild variant="outline" className="min-h-11">
-            <a href={`/pelanggan?unit=${unitId}`}>Impor / ekspor pelanggan</a>
-          </Button>
-          <Button asChild className="min-h-11 bg-[#b8431f] text-white hover:bg-[#9c3818]">
-            <a href={tautanPeta(unitId)}>Buka peta jaringan</a>
-          </Button>
+          {bolehDasbor && (
+            <>
+              <Button asChild variant="outline" className="min-h-11">
+                <a href={`/pelanggan?unit=${unitId}`}>Impor / ekspor pelanggan</a>
+              </Button>
+              <Button asChild className="min-h-11 bg-[#b8431f] text-white hover:bg-[#9c3818]">
+                <a href={tautanPeta(unitId)}>Buka peta jaringan</a>
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
-      {dashboard.isError && (
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Tab KPSPAM">
+        {bolehDasbor && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tabAktif === 'ringkasan'}
+            className={`min-h-11 rounded-full border px-4 text-sm ${
+              tabAktif === 'ringkasan'
+                ? 'border-[#b8431f] bg-[#b8431f] text-white'
+                : 'border-border bg-card hover:border-[#b8431f]'
+            }`}
+            onClick={() => setTab('ringkasan')}
+          >
+            Ringkasan Unit
+          </button>
+        )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tabAktif === 'keuangan'}
+          className={`min-h-11 rounded-full border px-4 text-sm ${
+            tabAktif === 'keuangan'
+              ? 'border-[#b8431f] bg-[#b8431f] text-white'
+              : 'border-border bg-card hover:border-[#b8431f]'
+          }`}
+          onClick={() => setTab('keuangan')}
+        >
+          Keuangan
+        </button>
+      </div>
+
+      {tabAktif === 'keuangan' && (
+        <KeuanganPanel unitId={unitId} namaUnit={data?.nama ?? namaUnit ?? ''} bolehKelola={canManageKeuangan(user)} />
+      )}
+
+      {tabAktif === 'ringkasan' && dashboard.isError && (
         <StatusState
           tipe="gagal"
           judul="Dasbor unit gagal dimuat"
@@ -173,9 +218,9 @@ export function KpspamPage() {
           }
         />
       )}
-      {dashboard.isPending && <StatusState tipe="memuat" judul="Memuat ringkasan unit" />}
+      {tabAktif === 'ringkasan' && dashboard.isPending && <StatusState tipe="memuat" judul="Memuat ringkasan unit" />}
 
-      {data && perlu && (
+      {tabAktif === 'ringkasan' && data && perlu && (
         <>
           <section aria-label="Ringkasan unit" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <KartuKpi judul="Panjang pipa existing" nilai={formatKm(data.pipa_panjang_m / 1000)} keterangan={`${formatAngka(data.pipa_jumlah)} ruas pipa`} />
@@ -327,6 +372,7 @@ export function KpspamPage() {
         </>
       )}
 
+      {tabAktif === 'ringkasan' && (
       <section ref={daftarRef} aria-label="Daftar aset unit" className="grid scroll-mt-4 gap-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -422,6 +468,7 @@ export function KpspamPage() {
           </>
         )}
       </section>
+      )}
     </main>
   )
 }

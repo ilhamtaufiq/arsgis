@@ -1,4 +1,4 @@
-import { canReadPelanggan, canSeeCustomerData, type User } from '../api'
+import { canReadKeuangan, canReadPelanggan, canSeeCustomerData, type User } from '../api'
 
 export type IdMenu = 'peta' | 'dashboard' | 'kpspam' | 'simulasi' | 'pelanggan' | 'om' | 'impor' | 'admin'
 
@@ -31,9 +31,9 @@ export function menuUntukUser(user: User | null): ItemMenu[] {
   return SEMUA_MENU.filter((item) => {
     switch (item.id) {
       case 'kpspam':
-        // Dasbor unit hanya untuk pengelola data: kpspam (unit tugasnya),
-        // editor, dan admin (semua unit). Sama dengan backend.
-        return canSeeCustomerData(user)
+        // Dasbor unit untuk pengelola data; bendahara ikut melihat tab
+        // Keuangan baca-saja. Sama dengan backend.
+        return canReadKeuangan(user)
       case 'pelanggan':
         return canReadPelanggan(user)
       case 'simulasi':

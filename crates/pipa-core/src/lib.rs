@@ -23,6 +23,7 @@ pub use pelanggan::{
 };
 
 pub mod pelanggan_csv;
+pub mod keuangan;
 // Modul O&M (Tahap C). Dipisah dari aset agar tidak bercampur dengan aturan model aset.
 pub mod gangguan;
 pub mod impor;
@@ -233,6 +234,14 @@ pub enum Izin {
     BacaCakupan,
     /// Mengelola pengguna dan katalog layer.
     KelolaPengguna,
+    /// Membaca keuangan KPSPAM satu unit: tarif, bacaan, tagihan, pembayaran,
+    /// kas, dan laporan. Editor dan bendahara hanya membaca; akun kpspam
+    /// membaca unit tugasnya.
+    BacaKeuangan,
+    /// Mengubah keuangan KPSPAM: tarif, bacaan, tagihan, pembayaran, dan kas.
+    /// Hanya admin dan akun kpspam (unit tugasnya); editor dan bendahara
+    /// tidak mengubah keuangan walaupun editor mengelola data lain.
+    KelolaKeuangan,
 }
 
 impl Role {
@@ -261,8 +270,9 @@ impl Role {
         use Izin::*;
         match (self, izin) {
             (Role::Admin, _) => true,
-            (Role::Editor | Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan) => true,
-            (Role::Bendahara, BacaDataPelanggan | BacaCakupan) => true,
+            (Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | KelolaKeuangan) => true,
+            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan) => true,
+            (Role::Bendahara, BacaDataPelanggan | BacaCakupan | BacaKeuangan) => true,
             (Role::KepalaDesa | Role::Viewer, BacaCakupan) => true,
             _ => false,
         }
