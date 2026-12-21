@@ -38,6 +38,8 @@ services:
       ARUMANIS_API_KEY: ${ARUMANIS_API_KEY:-}
       ARUMANIS_TOKEN: ${ARUMANIS_TOKEN:-}
       ARUMANIS_SYNC_MENIT: ${ARUMANIS_SYNC_MENIT:-60}
+      ARSGIS_ARUMANIS_ADMIN_EMAILS: ${ARSGIS_ARUMANIS_ADMIN_EMAILS:-}
+      ARSGIS_ARUMANIS_EDITOR_ROLES: ${ARSGIS_ARUMANIS_EDITOR_ROLES:-operator,pengawas}
       RUST_LOG: ${RUST_LOG:-pipa_api=info,tower_http=info}
       FOTO_DIR: /data/foto
       DOKUMEN_DIR: /data/dokumen

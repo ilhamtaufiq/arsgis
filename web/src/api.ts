@@ -73,14 +73,14 @@ export async function login(username: string, password: string): Promise<User> {
   return (await res.json()) as User
 }
 
-/** Masuk dengan akun arumanis; kredensial divalidasi server arsgis ke apiamis. */
-export async function loginArumanis(email: string, password: string): Promise<User> {
-  const res = await fetch('/api/v1/auth/login-arumanis', {
+/** Tukar kode handoff SSO arumanis menjadi sesi arsgis. */
+export async function loginSso(code: string): Promise<User> {
+  const res = await fetch('/api/v1/auth/sso', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ code }),
   })
-  if (res.status === 401) throw new Error('Email atau password arumanis salah.')
+  if (res.status === 401) throw new Error('Kode masuk arumanis tidak sah atau sudah kedaluwarsa. Coba masuk lagi dari portal arumanis.')
   if (!res.ok) throw new Error('Layanan akun arumanis sedang tidak terjangkau, coba lagi nanti.')
   return (await res.json()) as User
 }

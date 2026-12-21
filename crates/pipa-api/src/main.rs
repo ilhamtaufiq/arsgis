@@ -189,24 +189,23 @@ async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> Re
 }
 
 #[derive(Deserialize)]
-struct LoginArumanisBody {
-    email: String,
-    password: String,
+struct LoginSsoBody {
+    code: String,
 }
 
-/// Masuk dengan akun arumanis: kredensial divalidasi ke apiamis, peran
-/// dipetakan paling sempit, akun bayangan lokal diperbarui, lalu cookie
-/// sesi arsgis diterbitkan. Pesan galat generik, tidak membocorkan
-/// keberadaan akun. Akun lokal/kpspam lama tidak disentuh.
-async fn login_arumanis(
+/// Masuk SSO arumanis: kode handoff dari portal ditukar server-side ke
+/// apiamis, peran dipetakan paling sempit, akun bayangan lokal diperbarui,
+/// lalu cookie sesi arsgis diterbitkan. Pesan galat generik. Akun
+/// lokal/kpspam lama tidak disentuh.
+async fn login_sso(
     State(state): State<AppState>,
-    Json(body): Json<LoginArumanisBody>,
+    Json(body): Json<LoginSsoBody>,
 ) -> Result<Response, ApiError> {
-    let email = body.email.trim().to_lowercase();
-    if email.is_empty() || body.password.is_empty() || !state.pembatas_login.boleh(&email) {
+    let code = body.code.trim();
+    if code.is_empty() || code.len() > 128 || !state.pembatas_login.boleh(code) {
         return Err(ApiError::unauthorized());
     }
-    let (email_sah, roles) = match arumanis_auth::validasi(&state.arumanis, &email, &body.password).await {
+    let (email_sah, roles) = match arumanis_auth::tukar_kode(&state.arumanis, code).await {
         arumanis_auth::HasilValidasi::Sah { email, roles } => (email, roles),
         arumanis_auth::HasilValidasi::Ditolak => return Err(ApiError::unauthorized()),
         arumanis_auth::HasilValidasi::Gangguan => {
@@ -223,7 +222,7 @@ async fn login_arumanis(
         .await?;
     if !tersimpan {
         // Username sudah dipakai akun lokal/kpspam; jangan timpa.
-        tracing::warn!("masuk arumanis ditolak: email bentrok akun lokal");
+        tracing::warn!("masuk SSO arumanis ditolak: email bentrok akun lokal");
         return Err(ApiError::unauthorized());
     }
     let token = auth::issue_token(&email_sah, role, &state.jwt_secret)
@@ -1149,7 +1148,7 @@ fn router(state: AppState, web_dist: PathBuf, basemap_dir: PathBuf) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/api/v1/auth/login", post(login))
-        .route("/api/v1/auth/login-arumanis", post(login_arumanis))
+        .route("/api/v1/auth/sso", post(login_sso))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/catalog", get(list_catalog))

@@ -1,8 +1,11 @@
-//! Masuk dengan akun arumanis: kredensial divalidasi server-side ke apiamis
-//! (`POST {ARUMANIS_API_URL}/auth/login`, kontrak yang sama dengan frontend
-//! arumanis), lalu arsgis menerbitkan cookie sesinya sendiri. Kata sandi
-//! arumanis tidak pernah disimpan di arsgis; akun bayangan lokal memakai
-//! penanda hash yang tidak bisa dipakai masuk lewat jalur lokal.
+//! Masuk dengan akun arumanis memakai SSO handoff yang sama seperti
+//! arumanis-pengawasan: pengguna masuk di portal arumanis, portal membuat
+//! kode handoff sekali pakai (`POST /auth/handoff` di apiamis) dan
+//! mengarahkan pengguna ke arsgis dengan `?code=...`. Backend arsgis
+//! menukar kode itu server-side (`POST {ARUMANIS_API_URL}/auth/handoff/exchange`)
+//! lalu menerbitkan cookie sesinya sendiri. Kata sandi arumanis tidak
+//! pernah melewati arsgis; akun bayangan lokal memakai penanda hash yang
+//! tidak bisa dipakai masuk lewat jalur lokal.
 //!
 //! Pemetaan peran (paling sempit secara bawaan):
 //! - email pada `ARSGIS_ARUMANIS_ADMIN_EMAILS` -> admin arsgis;
@@ -68,30 +71,62 @@ pub fn petakan_peran(konfig: &KonfigArumanis, email: &str, roles: &[String]) -> 
 }
 
 #[derive(Debug, Deserialize)]
-struct LoginApiamis {
-    user: PenggunaApiamis,
-}
-
-#[derive(Debug, Deserialize)]
 struct PenggunaApiamis {
     email: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "peran_fleksibel")]
     roles: Vec<String>,
 }
 
-/// Hasil validasi kredensial ke apiamis.
+/// Peran apiamis datang sebagai daftar string atau daftar objek `{name}`
+/// (bentuk yang dipakai pengawasan); terima keduanya.
+fn peran_fleksibel<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Peran {
+        Nama(String),
+        Objek { name: String },
+    }
+    let daftar = Vec::<Peran>::deserialize(deserializer)?;
+    Ok(daftar
+        .into_iter()
+        .map(|p| match p {
+            Peran::Nama(n) => n,
+            Peran::Objek { name } => name,
+        })
+        .collect())
+}
+
+/// Ambil pengguna dari jawaban exchange apiamis, yang bisa berbentuk
+/// `{user: {...}}` maupun terbungkus envelope `{data: {user: {...}}}`.
+fn pengguna_dari_jawaban(body: &serde_json::Value) -> Option<PenggunaApiamis> {
+    let calon = [
+        body.get("user"),
+        body.get("data").and_then(|d| d.get("user")),
+        body.get("data"),
+        Some(body),
+    ];
+    calon
+        .into_iter()
+        .flatten()
+        .find_map(|v| serde_json::from_value::<PenggunaApiamis>(v.clone()).ok())
+}
+
+/// Hasil penukaran kode handoff ke apiamis.
 pub enum HasilValidasi {
-    /// Kredensial benar; email dan peran dari apiamis.
+    /// Kode sah; email dan peran dari apiamis.
     Sah { email: String, roles: Vec<String> },
-    /// Kredensial salah (apiamis menjawab 401/403/422).
+    /// Kode tidak sah/kedaluwarsa (apiamis menjawab 401/403/422).
     Ditolak,
     /// apiamis tidak terjangkau / menjawab tidak terduga.
     Gangguan,
 }
 
-/// Validasi email+password ke apiamis. Password hanya diteruskan dalam
-/// permintaan ini, tidak disimpan dan tidak dicatat ke log.
-pub async fn validasi(konfig: &KonfigArumanis, email: &str, password: &str) -> HasilValidasi {
+/// Tukar kode handoff SSO ke apiamis. Kode hanya diteruskan dalam
+/// permintaan ini dan tidak dicatat ke log.
+pub async fn tukar_kode(konfig: &KonfigArumanis, code: &str) -> HasilValidasi {
     let klien = match reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
@@ -99,36 +134,43 @@ pub async fn validasi(konfig: &KonfigArumanis, email: &str, password: &str) -> H
         Ok(k) => k,
         Err(_) => return HasilValidasi::Gangguan,
     };
-    let url = format!("{}/auth/login", konfig.base_url);
+    let url = format!("{}/auth/handoff/exchange", konfig.base_url);
     let resp = klien
         .post(&url)
         .header("accept", "application/json")
-        .json(&serde_json::json!({ "email": email, "password": password }))
+        .json(&serde_json::json!({ "code": code }))
         .send()
         .await;
     let resp = match resp {
         Ok(r) => r,
         Err(e) => {
-            tracing::warn!(error = %e.without_url(), "apiamis tidak terjangkau untuk login arumanis");
+            tracing::warn!(error = %e.without_url(), "apiamis tidak terjangkau untuk SSO arumanis");
             return HasilValidasi::Gangguan;
         }
     };
     match resp.status().as_u16() {
-        200 => match resp.json::<LoginApiamis>().await {
-            Ok(body) if body.user.email.trim().eq_ignore_ascii_case(email.trim()) => {
-                HasilValidasi::Sah { email: body.user.email.trim().to_lowercase(), roles: body.user.roles }
-            }
-            _ => HasilValidasi::Gangguan,
+        200 => match resp.json::<serde_json::Value>().await {
+            Ok(body) => match pengguna_dari_jawaban(&body) {
+                Some(u) if !u.email.trim().is_empty() => HasilValidasi::Sah {
+                    email: u.email.trim().to_lowercase(),
+                    roles: u.roles,
+                },
+                _ => {
+                    tracing::warn!("jawaban exchange apiamis tidak memuat pengguna");
+                    HasilValidasi::Gangguan
+                }
+            },
+            Err(_) => HasilValidasi::Gangguan,
         },
         401 | 403 | 422 => HasilValidasi::Ditolak,
         kode => {
-            tracing::warn!(kode, "apiamis menjawab tidak terduga untuk login arumanis");
+            tracing::warn!(kode, "apiamis menjawab tidak terduga untuk SSO arumanis");
             HasilValidasi::Gangguan
         }
     }
 }
 
-/// Pembatas percobaan masuk per email: maks 10 per 5 menit. Di memori proses;
+/// Pembatas percobaan tukar kode per kode: maks 10 per 5 menit. Di memori proses;
 /// cukup untuk menahan tebakan kata sandi tanpa tabel baru.
 pub struct Pembatas {
     percobaan: Mutex<HashMap<String, Vec<Instant>>>,
@@ -178,6 +220,19 @@ mod tests {
         assert_eq!(petakan_peran(&k, "a@contoh.id", &["pengawas".into()]), Role::Editor);
         assert_eq!(petakan_peran(&k, "a@contoh.id", &["user".into()]), Role::Viewer);
         assert_eq!(petakan_peran(&k, "a@contoh.id", &[]), Role::Viewer);
+    }
+
+    #[test]
+    fn jawaban_exchange_peran_objek_dan_envelope() {
+        // Bentuk pengawasan: roles objek {name}; ini yang membuat jalur
+        // kata sandi PR #51 gagal parse dan menjawab 502.
+        let body = serde_json::json!({"user": {"email": "A@Contoh.id", "roles": [{"id": 1, "name": "operator"}]}});
+        let u = pengguna_dari_jawaban(&body).expect("pengguna terbaca");
+        assert_eq!(u.roles, vec!["operator".to_string()]);
+        let body = serde_json::json!({"data": {"user": {"email": "b@contoh.id", "roles": ["pengawas"]}}});
+        let u = pengguna_dari_jawaban(&body).expect("envelope terbaca");
+        assert_eq!(u.email, "b@contoh.id");
+        assert!(pengguna_dari_jawaban(&serde_json::json!({"message": "x"})).is_none());
     }
 
     #[test]

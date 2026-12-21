@@ -41,7 +41,8 @@ function Rute() {
   const path = normalisasiPath(usePathname())
 
   if (path === '/') return <LandingPage />
-  if (path === '/masuk') return <LoginPage />
+  // /login dan /auth/callback menerima kode handoff SSO dari portal arumanis.
+  if (path === '/masuk' || path === '/login' || path === '/auth/callback') return <LoginPage />
   // Peta berlayar penuh tanpa sidebar. Navigasi ke halaman lain lewat tombol Dashboard di peta.
   if (path === '/peta') return berGerbang('Peta jaringan', <MapPage />)
   if (path === '/dashboard') return berGerbang('Dasbor', <DashboardPage />, { title: 'Dasbor' })
