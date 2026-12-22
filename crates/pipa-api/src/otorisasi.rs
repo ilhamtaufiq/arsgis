@@ -243,6 +243,11 @@ syarat! {
     /// unggah hasil ke staging, commit. Editor/admin semua unit,
     /// kpspam unit tugas; bendahara/viewer/kepala desa tanpa akses.
     LapanganKelola => KelolaLapangan,
+    /// Membaca neraca air dan dasbor target internal (agregat per
+    /// sistem/desa/kecamatan; bendahara baca-saja, kpspam unit tugas).
+    NeracaBaca => BacaNeraca,
+    /// Mengatur asumsi neraca dan target capaian (hanya admin).
+    TargetNeracaKelola => KelolaTargetNeraca,
 }
 
 #[cfg(test)]
