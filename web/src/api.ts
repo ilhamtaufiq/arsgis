@@ -51,6 +51,22 @@ export function canManageProfil(user: User | null): boolean {
 }
 
 /** Boleh membaca daftar dan detail pelanggan. Bendahara ikut, tetapi tidak mengubah. */
+/**
+ * Boleh membaca model SIMAMAD dan kinerja periodik. Bendahara baca-saja;
+ * viewer dan kepala desa tanpa akses, sama seperti profil dan keuangan.
+ */
+export function canReadSimamad(user: User | null): boolean {
+  return canSeeCustomerData(user) || user?.role === 'bendahara'
+}
+
+/**
+ * Boleh mengubah model SIMAMAD: editor dan admin semua unit, kpspam unit
+ * tugasnya. Berbeda dari profil/keuangan yang editornya baca-saja.
+ */
+export function canManageSimamad(user: User | null): boolean {
+  return canSeeCustomerData(user)
+}
+
 export function canReadPelanggan(user: User | null): boolean {
   return canSeeCustomerData(user) || user?.role === 'bendahara'
 }

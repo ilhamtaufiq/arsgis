@@ -28,6 +28,8 @@ mod keuangan;
 pub use keuangan::*;
 mod profil;
 pub use profil::*;
+mod simamad;
+pub use simamad::*;
 mod scope;
 mod cakupan;
 mod cek_titik;

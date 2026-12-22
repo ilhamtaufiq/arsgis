@@ -25,6 +25,7 @@ pub use pelanggan::{
 pub mod pelanggan_csv;
 pub mod keuangan;
 pub mod profil;
+pub mod simamad;
 // Modul O&M (Tahap C). Dipisah dari aset agar tidak bercampur dengan aturan model aset.
 pub mod gangguan;
 pub mod impor;
@@ -251,6 +252,19 @@ pub enum Izin {
     /// Mengubah profil KPSPAM. Hanya admin dan akun kpspam (unit tugasnya);
     /// editor baca-saja untuk profil walaupun editor mengelola data lain.
     KelolaProfil,
+    /// Membaca model SIMAMAD dan kinerja periodik satu sistem: identitas
+    /// SIMSPAM/Kemendagri, kinerja triwulan, kualitas air, dan sumber air.
+    /// Seluruhnya agregat per sistem, tanpa data pelanggan perorangan.
+    /// Bendahara ikut membaca (agregat iuran dan biaya O/M), sama seperti
+    /// keuangan; viewer dan kepala desa tidak punya akses, sama seperti
+    /// profil dan keuangan.
+    BacaSimamad,
+    /// Mengubah model SIMAMAD dan kinerja periodik. Editor dan admin semua
+    /// unit (operator Dinas mengisi data sistem yang belum punya akun
+    /// pengelola), akun kpspam hanya unit tugasnya. Berbeda dari profil dan
+    /// keuangan yang editornya baca-saja, karena data ini data pengelolaan
+    /// sistem seperti aset dan pelanggan.
+    KelolaSimamad,
 }
 
 impl Role {
@@ -279,9 +293,9 @@ impl Role {
         use Izin::*;
         match (self, izin) {
             (Role::Admin, _) => true,
-            (Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | KelolaKeuangan | BacaProfil | KelolaProfil) => true,
-            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | BacaProfil) => true,
-            (Role::Bendahara, BacaDataPelanggan | BacaCakupan | BacaKeuangan) => true,
+            (Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | KelolaKeuangan | BacaProfil | KelolaProfil | BacaSimamad | KelolaSimamad) => true,
+            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | BacaProfil | BacaSimamad | KelolaSimamad) => true,
+            (Role::Bendahara, BacaDataPelanggan | BacaCakupan | BacaKeuangan | BacaSimamad) => true,
             (Role::KepalaDesa | Role::Viewer, BacaCakupan) => true,
             _ => false,
         }
@@ -578,6 +592,24 @@ mod tests {
         for r in [Role::Bendahara, Role::KepalaDesa, Role::Viewer] {
             assert!(!r.punya(BacaProfil), "{r:?}");
             assert!(!r.punya(KelolaProfil), "{r:?}");
+        }
+    }
+
+    #[test]
+    fn izin_simamad_editor_admin_kpspam_mengelola_bendahara_membaca() {
+        use Izin::*;
+        for r in [Role::Editor, Role::Kpspam, Role::Admin] {
+            assert!(r.punya(BacaSimamad), "{r:?}");
+            assert!(r.punya(KelolaSimamad), "{r:?}");
+        }
+        // Bendahara membaca agregat SIMAMAD seperti keuangan, tidak mengubah.
+        assert!(Role::Bendahara.punya(BacaSimamad));
+        assert!(!Role::Bendahara.punya(KelolaSimamad));
+        // Viewer dan kepala desa tanpa akses, sama seperti profil/keuangan;
+        // data perorangan memang tidak ada di model ini.
+        for r in [Role::KepalaDesa, Role::Viewer] {
+            assert!(!r.punya(BacaSimamad), "{r:?}");
+            assert!(!r.punya(KelolaSimamad), "{r:?}");
         }
     }
 
