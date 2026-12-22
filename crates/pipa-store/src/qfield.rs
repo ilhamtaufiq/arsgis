@@ -25,6 +25,7 @@ use pipa_core::qfield::{
     PaketLapangan, KOLOM_FITUR, LAYER_BATAS_DESA, LAYER_DAPAT_DIUBAH, LAYER_INFO_PAKET,
     LAYER_PIPA, VERSI_SKEMA_PAKET,
 };
+use pipa_core::interop::MetadataLayer;
 use pipa_core::verifikasi::batas_akurasi_m;
 use pipa_core::Role;
 use serde::Serialize;
@@ -393,20 +394,56 @@ fn envelope_layer<'a>(geometries: impl Iterator<Item = &'a Value>) -> Option<[f6
     gabungan
 }
 
-/// Tulis paket sebagai GeoPackage sungguhan dan kembalikan bytes-nya.
-/// Berkas sementara di folder temp sistem, dihapus sesudah dibaca.
+/// Tulis paket lapangan sebagai GeoPackage sungguhan dan kembalikan
+/// bytes-nya. Berkas sementara di folder temp sistem, dihapus sesudah
+/// dibaca.
 pub async fn tulis_gpkg(paket: &PaketLapangan) -> Result<Vec<u8>, StoreError> {
+    let layer_fitur: Vec<(&str, Vec<&FiturLapangan>)> = LAYER_DAPAT_DIUBAH
+        .iter()
+        .map(|layer| (*layer, paket.fitur.iter().filter(|f| f.layer == *layer).collect()))
+        .collect();
+    let batas: Vec<&BatasDesaPaket> = paket.batas_desa.iter().collect();
+    tulis_gpkg_umum(
+        &layer_fitur,
+        &batas,
+        Some(&paket.info),
+        &[],
+        &paket.info.dibuat_pada,
+    )
+    .await
+}
+
+/// Penulis GeoPackage umum, dipakai paket lapangan tahap 3 dan ekspor
+/// layer terverifikasi tahap 5 (`interop`). Layer yang ditulis persis
+/// `layer_fitur` ditambah `batas_desa`; pemanggil tahap 5 tidak
+/// menyertakan layer `sr`, jadi titik SR tidak ada di berkasnya sama
+/// sekali. `metadata` ditulis sebagai tabel atribut `metadata_layer`
+/// bila tidak kosong.
+pub(crate) async fn tulis_gpkg_umum(
+    layer_fitur: &[(&str, Vec<&FiturLapangan>)],
+    batas: &[&BatasDesaPaket],
+    info: Option<&InfoPaket>,
+    metadata: &[MetadataLayer],
+    dibuat_pada: &str,
+) -> Result<Vec<u8>, StoreError> {
     let path = berkas_sementara();
-    let hasil = tulis_gpkg_ke(paket, &path).await;
+    let hasil = tulis_gpkg_ke(layer_fitur, batas, info, metadata, dibuat_pada, &path).await;
     let bytes = match hasil {
-        Ok(()) => std::fs::read(&path).map_err(|e| StoreError::Data(format!("paket GeoPackage tidak terbaca: {e}"))),
+        Ok(()) => std::fs::read(&path).map_err(|e| StoreError::Data(format!("GeoPackage tidak terbaca: {e}"))),
         Err(e) => Err(e),
     };
     hapus_berkas_sementara(&path);
     bytes
 }
 
-async fn tulis_gpkg_ke(paket: &PaketLapangan, path: &PathBuf) -> Result<(), StoreError> {
+async fn tulis_gpkg_ke(
+    layer_fitur: &[(&str, Vec<&FiturLapangan>)],
+    batas: &[&BatasDesaPaket],
+    info: Option<&InfoPaket>,
+    metadata: &[MetadataLayer],
+    dibuat_pada: &str,
+    path: &PathBuf,
+) -> Result<(), StoreError> {
     let opsi = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true);
@@ -415,13 +452,17 @@ async fn tulis_gpkg_ke(paket: &PaketLapangan, path: &PathBuf) -> Result<(), Stor
         .connect_with(opsi)
         .await
         .map_err(|e| StoreError::Data(format!("GeoPackage tidak bisa dibuat: {e}")))?;
-    let hasil = tulis_gpkg_isi(paket, &pool).await;
+    let hasil = tulis_gpkg_isi(layer_fitur, batas, info, metadata, dibuat_pada, &pool).await;
     pool.close().await;
     hasil
 }
 
 async fn tulis_gpkg_isi(
-    paket: &PaketLapangan,
+    layer_fitur: &[(&str, Vec<&FiturLapangan>)],
+    batas_daftar: &[&BatasDesaPaket],
+    info_paket: Option<&InfoPaket>,
+    metadata: &[MetadataLayer],
+    dibuat_pada: &str,
     pool: &sqlx::SqlitePool,
 ) -> Result<(), StoreError> {
     let gagal = |e: sqlx::Error| StoreError::Data(format!("GeoPackage gagal ditulis: {e}"));
@@ -477,10 +518,7 @@ async fn tulis_gpkg_isi(
         .map(|(nama, tipe)| format!("\"{nama}\" {tipe}"))
         .collect::<Vec<_>>()
         .join(", ");
-    let mut layer_isi: Vec<(&str, Vec<&FiturLapangan>)> = LAYER_DAPAT_DIUBAH
-        .iter()
-        .map(|layer| (*layer, paket.fitur.iter().filter(|f| f.layer == *layer).collect()))
-        .collect();
+    let mut layer_isi: Vec<(&str, Vec<&FiturLapangan>)> = layer_fitur.to_vec();
     layer_isi.push((LAYER_BATAS_DESA, Vec::new()));
 
     for (layer, fitur_layer) in &layer_isi {
@@ -492,7 +530,7 @@ async fn tulis_gpkg_isi(
         .await
         .map_err(gagal)?;
         let envelope = if *layer == LAYER_BATAS_DESA {
-            paket.batas_desa.as_ref().and_then(|b| envelope_geometri(&b.geometry))
+            envelope_layer(batas_daftar.iter().map(|b| &b.geometry))
         } else {
             envelope_layer(fitur_layer.iter().filter_map(|f| f.geometry.as_ref()))
         };
@@ -510,7 +548,7 @@ async fn tulis_gpkg_isi(
         )
         .bind(layer)
         .bind(keterangan)
-        .bind(&paket.info.dibuat_pada)
+        .bind(dibuat_pada)
         .bind(envelope.map(|e| e[0]))
         .bind(envelope.map(|e| e[2]))
         .bind(envelope.map(|e| e[1]))
@@ -530,7 +568,7 @@ async fn tulis_gpkg_isi(
         .map_err(gagal)?;
 
         if *layer == LAYER_BATAS_DESA {
-            if let Some(batas) = &paket.batas_desa {
+            for batas in batas_daftar {
                 let geometry = geometri_untuk_layer(layer, &batas.geometry);
                 let blob = geometri_ke_blob_gpkg(&geometry)
                     .map_err(|e| StoreError::Data(format!("batas desa gagal ditulis: {e}")))?;
@@ -574,6 +612,7 @@ async fn tulis_gpkg_isi(
 
     // Tabel atribut keterangan paket (identitas SIMAMAD dan status
     // verifikasi saat ekspor), bukan layer spasial.
+    if let Some(info) = info_paket {
     sqlx::query(
         "CREATE TABLE info_paket (\
             fid INTEGER PRIMARY KEY AUTOINCREMENT, versi_skema INTEGER, \
@@ -588,11 +627,10 @@ async fn tulis_gpkg_isi(
         "INSERT INTO gpkg_contents (table_name, data_type, identifier, description, last_change, srs_id) \
          VALUES ('info_paket', 'attributes', 'info_paket', 'Keterangan paket lapangan arsgis', ?1, NULL)",
     )
-    .bind(&paket.info.dibuat_pada)
+    .bind(dibuat_pada)
     .execute(&mut *tx)
     .await
     .map_err(gagal)?;
-    let info = &paket.info;
     sqlx::query(
         "INSERT INTO info_paket (versi_skema, network_id, nama_unit, desa_id, desa_nama, \
             kecamatan, kode_simspam, kode_kemendagri_desa, status_verifikasi, dibuat_pada, dibuat_oleh) \
@@ -612,6 +650,51 @@ async fn tulis_gpkg_isi(
     .execute(&mut *tx)
     .await
     .map_err(gagal)?;
+    }
+
+    // Tabel atribut metadata per layer (tahap 5): sumber, tanggal
+    // pemutakhiran, penanggung jawab, lisensi, dan atribusi ikut
+    // terbawa di dalam berkas ekspor.
+    if !metadata.is_empty() {
+        sqlx::query(
+            "CREATE TABLE metadata_layer (\
+                fid INTEGER PRIMARY KEY AUTOINCREMENT, kode TEXT, judul TEXT, \
+                keterangan TEXT, sumber TEXT, penanggung_jawab TEXT, \
+                lisensi TEXT, atribusi TEXT, publik INTEGER, \
+                diperbarui_oleh TEXT, diperbarui_pada TEXT)",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(gagal)?;
+        sqlx::query(
+            "INSERT INTO gpkg_contents (table_name, data_type, identifier, description, last_change, srs_id) \
+             VALUES ('metadata_layer', 'attributes', 'metadata_layer', 'Metadata per layer arsgis', ?1, NULL)",
+        )
+        .bind(dibuat_pada)
+        .execute(&mut *tx)
+        .await
+        .map_err(gagal)?;
+        for meta in metadata {
+            sqlx::query(
+                "INSERT INTO metadata_layer (kode, judul, keterangan, sumber, penanggung_jawab, \
+                    lisensi, atribusi, publik, diperbarui_oleh, diperbarui_pada) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            )
+            .bind(&meta.kode)
+            .bind(&meta.judul)
+            .bind(&meta.keterangan)
+            .bind(&meta.sumber)
+            .bind(&meta.penanggung_jawab)
+            .bind(&meta.lisensi)
+            .bind(&meta.atribusi)
+            .bind(i64::from(meta.publik))
+            .bind(&meta.diperbarui_oleh)
+            .bind(&meta.diperbarui_pada)
+            .execute(&mut *tx)
+            .await
+            .map_err(gagal)?;
+        }
+    }
     tx.commit().await.map_err(gagal)?;
     Ok(())
 }

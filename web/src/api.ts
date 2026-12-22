@@ -105,6 +105,29 @@ export function canManageTargetNeraca(user: User | null): boolean {
   return user?.role === 'admin'
 }
 
+/**
+ * Boleh membuka halaman Interoperabilitas dan mengunduh ekspor
+ * SIMAMAD. Sama dengan backend BacaSimamad: bendahara baca-saja,
+ * kpspam unit tugasnya; viewer dan kepala desa tanpa akses.
+ */
+export function canReadInterop(user: User | null): boolean {
+  return canSeeCustomerData(user) || user?.role === 'bendahara'
+}
+
+/**
+ * Boleh mengunduh ekspor GeoPackage layer terverifikasi. Sama dengan
+ * backend EksporGeospasial: editor/admin semua unit, kpspam unit
+ * tugasnya; bendahara, viewer, dan kepala desa tanpa akses.
+ */
+export function canExportGeospasial(user: User | null): boolean {
+  return canSeeCustomerData(user)
+}
+
+/** Boleh mengubah metadata per layer: hanya admin. */
+export function canManageMetadataLayer(user: User | null): boolean {
+  return user?.role === 'admin'
+}
+
 export function canReadPelanggan(user: User | null): boolean {
   return canSeeCustomerData(user) || user?.role === 'bendahara'
 }

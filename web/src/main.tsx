@@ -23,6 +23,7 @@ const PelangganPage = lazy(() => import('./pelanggan/PelangganPage').then((m) =>
 const OmPage = lazy(() => import('./om/OmPage').then((m) => ({ default: m.OmPage })))
 const SimulasiPage = lazy(() => import('./SimulasiPage').then((m) => ({ default: m.SimulasiPage })))
 const NeracaPage = lazy(() => import('./neraca/NeracaPage').then((m) => ({ default: m.NeracaPage })))
+const InteropPage = lazy(() => import('./interop/InteropPage').then((m) => ({ default: m.InteropPage })))
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
@@ -49,6 +50,7 @@ function Rute() {
   if (path === '/dashboard') return berGerbang('Dasbor', <DashboardPage />, { title: 'Dasbor' })
   if (path === '/kpspam') return berGerbang('KPSPAM', <KpspamPage />, { title: 'KPSPAM' })
   if (path === '/dasbor-target') return berGerbang('Neraca Air & Target', <NeracaPage />, { title: 'Neraca & Target' })
+  if (path === '/interoperabilitas') return berGerbang('Interoperabilitas', <InteropPage />, { title: 'Interoperabilitas' })
   if (path === '/pelanggan') return berGerbang('Pelanggan dan cakupan', <PelangganPage />, { title: 'Pelanggan' })
   if (path === '/impor') return berGerbang('Impor data', <ImporPage />, { title: 'Impor data' })
   if (path === '/om') return berGerbang('Operasi & Pemeliharaan', <OmPage />, { title: 'Operasi & Pemeliharaan' })

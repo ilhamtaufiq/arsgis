@@ -9,6 +9,7 @@ mod kpspam_routes;
 mod profil_routes;
 mod simamad_routes;
 mod verifikasi_routes;
+mod interop_routes;
 mod neraca_routes;
 mod qfield_routes;
 mod pelanggan_routes;
@@ -66,6 +67,9 @@ pub(crate) struct AppState {
     /// Konfigurasi masuk dengan akun arumanis (validasi ke apiamis).
     arumanis: arumanis_auth::KonfigArumanis,
     pembatas_login: Arc<arumanis_auth::Pembatas>,
+    /// Pembatas laju endpoint publik interoperabilitas (agregat, OGC,
+    /// WFS, metadata publik): in-memory per proses, per IP klien.
+    pub(crate) pembatas_publik: Arc<pipa_core::interop::PembatasLaju>,
 }
 
 /// Pengguna dari cookie sesi, atau `None` untuk pengunjung tanpa login.
@@ -1203,6 +1207,7 @@ fn router(state: AppState, web_dist: PathBuf, basemap_dir: PathBuf) -> Router {
         .merge(verifikasi_routes::routes())
         .merge(qfield_routes::routes())
         .merge(neraca_routes::routes())
+        .merge(interop_routes::routes())
         .merge(pelanggan_routes::router())
         .merge(simulasi_routes::routes())
         // Operasi dan pemeliharaan (Tahap C): gangguan, perbaikan, jadwal perawatan, dan rehabilitasi.
@@ -1442,14 +1447,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dokumen_dir = PathBuf::from(env::var("DOKUMEN_DIR").unwrap_or_else(|_| "data/dokumen".into()));
     let demnas_dir = PathBuf::from(env::var("ARSGIS_DEMNAS_DIR").unwrap_or_else(|_| "/data/demnas".into()));
     let demnas = Arc::new(demnas::Demnas::buka(&demnas_dir));
-    let state = AppState { store, syncer, jwt_secret: jwt_secret()?, cookie_secure, foto_dir, dokumen_dir, demnas, arumanis: arumanis_auth::KonfigArumanis::dari_env(), pembatas_login: Arc::new(arumanis_auth::Pembatas::default()) };
+    let state = AppState { store, syncer, jwt_secret: jwt_secret()?, cookie_secure, foto_dir, dokumen_dir, demnas, arumanis: arumanis_auth::KonfigArumanis::dari_env(), pembatas_login: Arc::new(arumanis_auth::Pembatas::default()), pembatas_publik: Arc::new(pipa_core::interop::PembatasLaju::default()) };
     let basemap_dir = PathBuf::from(env::var("BASEMAP_DIR").unwrap_or_else(|_| "data".into()));
     let app = router(state, web_dist, basemap_dir);
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!("pipa-api mendengarkan di {addr}");
 
-    axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await?;
+    // ConnectInfo dipakai pembatas laju endpoint publik untuk IP soket
+    // bila header proxy tidak ada.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     Ok(())
 }
 
@@ -1519,6 +1531,7 @@ mod tests {
             ))),
             arumanis: arumanis_auth::KonfigArumanis::dari_env(),
             pembatas_login: Arc::new(arumanis_auth::Pembatas::default()),
+            pembatas_publik: Arc::new(pipa_core::interop::PembatasLaju::default()),
         };
         let _app = router(
             state,
