@@ -248,6 +248,12 @@ syarat! {
     NeracaBaca => BacaNeraca,
     /// Mengatur asumsi neraca dan target capaian (hanya admin).
     TargetNeracaKelola => KelolaTargetNeraca,
+    /// Ekspor GeoPackage layer terverifikasi tanpa titik SR
+    /// (editor/admin semua unit, kpspam unit tugas; bendahara,
+    /// viewer, kepala desa tanpa akses).
+    EksporGeospasialBaca => EksporGeospasial,
+    /// Mengubah metadata per layer (hanya admin).
+    MetadataLayerKelola => KelolaMetadataLayer,
 }
 
 #[cfg(test)]
@@ -366,7 +372,7 @@ mod tests {
             store.clone(),
             SyncConfig { base_url: "http://127.0.0.1:1".into(), token: None, api_key: None, interval_menit: 0 },
         );
-        let state = AppState { store, syncer, jwt_secret: SECRET.to_vec(), cookie_secure: false, foto_dir: std::env::temp_dir(), dokumen_dir: std::env::temp_dir(), demnas: std::sync::Arc::new(crate::demnas::Demnas::buka(&std::env::temp_dir().join("arsgis-demnas-uji-tidak-ada"))), arumanis: crate::arumanis_auth::KonfigArumanis::dari_env(), pembatas_login: std::sync::Arc::new(crate::arumanis_auth::Pembatas::default()) };
+        let state = AppState { store, syncer, jwt_secret: SECRET.to_vec(), cookie_secure: false, foto_dir: std::env::temp_dir(), dokumen_dir: std::env::temp_dir(), demnas: std::sync::Arc::new(crate::demnas::Demnas::buka(&std::env::temp_dir().join("arsgis-demnas-uji-tidak-ada"))), arumanis: crate::arumanis_auth::KonfigArumanis::dari_env(), pembatas_login: std::sync::Arc::new(crate::arumanis_auth::Pembatas::default()), pembatas_publik: std::sync::Arc::new(pipa_core::interop::PembatasLaju::default()) };
 
         async fn kode<S: Syarat>(state: &AppState, token: Option<String>) -> Option<StatusCode>
         where

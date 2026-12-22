@@ -25,6 +25,7 @@ pub use pelanggan::{
 pub mod pelanggan_csv;
 pub mod keuangan;
 pub mod profil;
+pub mod interop;
 pub mod neraca;
 pub mod qfield;
 pub mod simamad;
@@ -294,6 +295,17 @@ pub enum Izin {
     /// RPJMD, RISPAM). Hanya admin, karena target dan asumsi resmi
     /// adalah konfigurasi Dinas, bukan isian per unit.
     KelolaTargetNeraca,
+    /// Ekspor GeoPackage layer terverifikasi (KAK tahap 5): aset
+    /// non-SR, pipa, hidran umum, dan batas desa dari unit
+    /// terverifikasi saja, tanpa titik SR. Editor dan admin semua
+    /// unit; akun kpspam hanya unit tugasnya (scope ditegakkan
+    /// pipa-api). Bendahara, viewer, dan kepala desa tanpa akses
+    /// ekspor geospasial, sama seperti paket lapangan.
+    EksporGeospasial,
+    /// Mengubah metadata per layer (sumber, penanggung jawab,
+    /// lisensi, atribusi). Hanya admin; metadata layer publik dapat
+    /// dibaca tanpa login, metadata ekspor dibaca peran internal.
+    KelolaMetadataLayer,
 }
 
 impl Role {
@@ -322,8 +334,8 @@ impl Role {
         use Izin::*;
         match (self, izin) {
             (Role::Admin, _) => true,
-            (Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | KelolaKeuangan | BacaProfil | KelolaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi | KelolaLapangan | BacaNeraca) => true,
-            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | BacaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi | KelolaLapangan | BacaNeraca) => true,
+            (Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | KelolaKeuangan | BacaProfil | KelolaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi | KelolaLapangan | BacaNeraca | EksporGeospasial) => true,
+            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | BacaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi | KelolaLapangan | BacaNeraca | EksporGeospasial) => true,
             (Role::Bendahara, BacaDataPelanggan | BacaCakupan | BacaKeuangan | BacaSimamad | BacaVerifikasi | BacaNeraca) => true,
             (Role::KepalaDesa | Role::Viewer, BacaCakupan) => true,
             _ => false,
