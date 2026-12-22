@@ -1,7 +1,7 @@
 import '../preflight.css'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { canManageKeuangan, canManageProfil, canManageSimamad, canManageVerifikasi, canReadKeuangan, canReadProfil, canReadSimamad, canReadVerifikasi, canSeeCustomerData, fetchMe, fetchNetworks, kpspamTanpaUnit } from '../api'
+import { canManageKeuangan, canManageLapangan, canManageProfil, canManageSimamad, canManageVerifikasi, canReadKeuangan, canReadProfil, canReadSimamad, canReadVerifikasi, canSeeCustomerData, fetchMe, fetchNetworks, kpspamTanpaUnit } from '../api'
 import { Combobox } from '@/components/Combobox'
 import { StatusState } from '@/components/shared/StatusState'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,7 @@ import { KeuanganPanel } from './KeuanganPanel'
 import { ProfilPanel } from './ProfilPanel'
 import { SimamadPanel } from './SimamadPanel'
 import { VerifikasiPanel } from './VerifikasiPanel'
+import { LapanganPanel } from './LapanganPanel'
 import { AkurasiTitikForm } from './AkurasiTitikForm'
 import { fetchKelengkapanProfil } from './profilApi'
 import {
@@ -55,7 +56,9 @@ export function KpspamPage() {
   const bolehSimamad = canReadSimamad(user)
   // Tab Verifikasi berjenjang, izin sama dengan SIMAMAD.
   const bolehVerifikasi = canReadVerifikasi(user)
-  const [tab, setTab] = useState<'ringkasan' | 'keuangan' | 'profil' | 'simamad' | 'verifikasi' | null>(null)
+  // Tab Lapangan QField/QGIS: paket berisi titik SR, bendahara tidak ikut.
+  const bolehLapangan = canManageLapangan(user)
+  const [tab, setTab] = useState<'ringkasan' | 'keuangan' | 'profil' | 'simamad' | 'verifikasi' | 'lapangan' | null>(null)
   const tabAktif = tab ?? (bolehDasbor ? 'ringkasan' : 'keuangan')
   // Daftar jaringan akun kpspam sudah tersaring backend ke unit tugasnya.
   const units = (networks.data ?? []).filter((n) => n.unit_spam_id !== null)
@@ -263,6 +266,21 @@ export function KpspamPage() {
             Verifikasi
           </button>
         )}
+        {bolehLapangan && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tabAktif === 'lapangan'}
+            className={`min-h-11 rounded-full border px-4 text-sm ${
+              tabAktif === 'lapangan'
+                ? 'border-[#b8431f] bg-[#b8431f] text-white'
+                : 'border-border bg-card hover:border-[#b8431f]'
+            }`}
+            onClick={() => setTab('lapangan')}
+          >
+            Lapangan
+          </button>
+        )}
       </div>
 
       {tabAktif === 'keuangan' && (
@@ -283,6 +301,10 @@ export function KpspamPage() {
           namaUnit={data?.nama ?? namaUnit ?? ''}
           role={user?.role ?? null}
         />
+      )}
+
+      {tabAktif === 'lapangan' && bolehLapangan && unitId !== null && (
+        <LapanganPanel unitId={unitId} namaUnit={data?.nama ?? namaUnit ?? ''} />
       )}
 
       {tabAktif === 'profil' && bolehProfil && (

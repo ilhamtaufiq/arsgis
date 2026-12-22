@@ -32,6 +32,8 @@ mod simamad;
 pub use simamad::*;
 mod verifikasi;
 pub use verifikasi::*;
+mod qfield;
+pub use qfield::*;
 mod scope;
 mod cakupan;
 mod cek_titik;

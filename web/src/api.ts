@@ -81,6 +81,16 @@ export function canManageVerifikasi(user: User | null): boolean {
   return canSeeCustomerData(user)
 }
 
+/**
+ * Boleh mengelola paket lapangan QField/QGIS: unduh paket (berisi
+ * titik SR), unggah hasil ke staging, dan commit. Editor dan admin
+ * semua unit, kpspam unit tugasnya; bendahara tidak ikut walaupun
+ * boleh membaca SR di dasbor.
+ */
+export function canManageLapangan(user: User | null): boolean {
+  return canSeeCustomerData(user)
+}
+
 export function canReadPelanggan(user: User | null): boolean {
   return canSeeCustomerData(user) || user?.role === 'bendahara'
 }

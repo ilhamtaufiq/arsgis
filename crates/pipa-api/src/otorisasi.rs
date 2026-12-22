@@ -239,6 +239,10 @@ syarat! {
     VerifikasiBaca => BacaVerifikasi,
     /// Transisi dan isian verifikasi; peran per aksi di pipa-core.
     VerifikasiKelola => KelolaVerifikasi,
+    /// Paket lapangan QField/QGIS (berisi titik SR): unduh paket,
+    /// unggah hasil ke staging, commit. Editor/admin semua unit,
+    /// kpspam unit tugas; bendahara/viewer/kepala desa tanpa akses.
+    LapanganKelola => KelolaLapangan,
 }
 
 #[cfg(test)]
