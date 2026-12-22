@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canManageKeuangan, canManageSimamad, canManageVerifikasi, canReadKeuangan, canReadPelanggan, canReadSimamad, canReadVerifikasi, canSeeCustomerData, kpspamTanpaUnit, type User } from './api'
+import { canManageKeuangan, canManageLapangan, canManageSimamad, canManageVerifikasi, canReadKeuangan, canReadPelanggan, canReadSimamad, canReadVerifikasi, canSeeCustomerData, kpspamTanpaUnit, type User } from './api'
 
 const pengguna = (role: User['role'], network_ids?: number[]): User => ({
   username: `u-${role}`,
@@ -51,6 +51,16 @@ describe('izin peran kpspam', () => {
     expect(canReadVerifikasi(pengguna('viewer'))).toBe(false)
     expect(canReadVerifikasi(pengguna('kepala_desa'))).toBe(false)
     expect(canReadVerifikasi(null)).toBe(false)
+  })
+
+  it('lapangan: hanya editor, kpspam, dan admin (paket berisi titik SR)', () => {
+    expect(canManageLapangan(pengguna('editor'))).toBe(true)
+    expect(canManageLapangan(pengguna('kpspam', [1]))).toBe(true)
+    expect(canManageLapangan(pengguna('admin'))).toBe(true)
+    expect(canManageLapangan(pengguna('bendahara'))).toBe(false)
+    expect(canManageLapangan(pengguna('viewer'))).toBe(false)
+    expect(canManageLapangan(pengguna('kepala_desa'))).toBe(false)
+    expect(canManageLapangan(null)).toBe(false)
   })
 
   it('kpspamTanpaUnit hanya untuk kpspam tanpa penugasan', () => {

@@ -25,6 +25,7 @@ export const LABEL_AKSI: Record<string, string> = {
   teruskan: 'Teruskan ke Dinas',
   tetapkan_terverifikasi: 'Tetapkan terverifikasi',
   buka_kembali: 'Buka kembali ke draf',
+  impor_lapangan: 'Impor hasil lapangan (perlu verifikasi ulang)',
 }
 
 export const LABEL_STATUS_BERITA_ACARA: Record<string, string> = {

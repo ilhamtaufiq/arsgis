@@ -25,6 +25,7 @@ pub use pelanggan::{
 pub mod pelanggan_csv;
 pub mod keuangan;
 pub mod profil;
+pub mod qfield;
 pub mod simamad;
 pub mod verifikasi;
 // Modul O&M (Tahap C). Dipisah dari aset agar tidak bercampur dengan aturan model aset.
@@ -275,6 +276,12 @@ pub enum Izin {
     /// ditegakkan pipa-core::verifikasi::transisi: kpspam mengajukan unit
     /// tugasnya, editor memeriksa, hanya admin menetapkan terverifikasi.
     KelolaVerifikasi,
+    /// Paket lapangan offline QField/QGIS (KAK tahap 3): mengunduh paket
+    /// per unit (berisi titik SR, jadi tidak publik dan bendahara tidak
+    /// ikut), mengunggah hasil lapangan ke staging, dan commit staging.
+    /// Editor dan admin semua unit; akun kpspam hanya unit tugasnya
+    /// (scope ditegakkan pipa-api).
+    KelolaLapangan,
 }
 
 impl Role {
@@ -303,8 +310,8 @@ impl Role {
         use Izin::*;
         match (self, izin) {
             (Role::Admin, _) => true,
-            (Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | KelolaKeuangan | BacaProfil | KelolaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi) => true,
-            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | BacaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi) => true,
+            (Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | KelolaKeuangan | BacaProfil | KelolaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi | KelolaLapangan) => true,
+            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | BacaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi | KelolaLapangan) => true,
             (Role::Bendahara, BacaDataPelanggan | BacaCakupan | BacaKeuangan | BacaSimamad | BacaVerifikasi) => true,
             (Role::KepalaDesa | Role::Viewer, BacaCakupan) => true,
             _ => false,
