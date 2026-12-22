@@ -254,6 +254,8 @@ syarat! {
     EksporGeospasialBaca => EksporGeospasial,
     /// Mengubah metadata per layer (hanya admin).
     MetadataLayerKelola => KelolaMetadataLayer,
+    /// Mengimpor dan menghapus lunak layer cakupan Perumdam (hanya admin).
+    PerumdamKelola => KelolaPerumdam,
 }
 
 #[cfg(test)]

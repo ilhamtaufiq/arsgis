@@ -1,6 +1,6 @@
-import { canReadInterop, canReadKeuangan, canReadNeraca, canReadPelanggan, canSeeCustomerData, type User } from '../api'
+import { canReadInterop, canReadKeluaran, canReadKeuangan, canReadNeraca, canReadPelanggan, canSeeCustomerData, type User } from '../api'
 
-export type IdMenu = 'peta' | 'dashboard' | 'kpspam' | 'neraca' | 'interop' | 'simulasi' | 'pelanggan' | 'om' | 'impor' | 'admin'
+export type IdMenu = 'peta' | 'dashboard' | 'kpspam' | 'neraca' | 'interop' | 'keluaran' | 'simulasi' | 'pelanggan' | 'om' | 'impor' | 'admin'
 
 export type ItemMenu = {
   id: IdMenu
@@ -16,6 +16,7 @@ export const SEMUA_MENU: readonly ItemMenu[] = [
   { id: 'kpspam', judul: 'KPSPAM', href: '/kpspam', keterangan: 'Dasbor unit SPAM untuk pengelola KPSPAM' },
   { id: 'neraca', judul: 'Neraca & Target', href: '/dasbor-target', keterangan: 'Neraca air, potensi SR, dan rekonsiliasi target capaian' },
   { id: 'interop', judul: 'Interoperabilitas', href: '/interoperabilitas', keterangan: 'Ekspor SIMAMAD, GeoPackage terverifikasi, API publik, dan layanan OGC/WFS' },
+  { id: 'keluaran', judul: 'Keluaran', href: '/keluaran', keterangan: 'Profil desa/sistem, album peta A3, dasbor publik, dan layer cakupan Perumdam' },
   { id: 'peta', judul: 'Peta', href: '/peta' },
   { id: 'simulasi', judul: 'Simulasi', href: '/simulasi', keterangan: 'Simulasi hidrolik EPANET' },
   { id: 'pelanggan', judul: 'Pelanggan', href: '/pelanggan' },
@@ -44,6 +45,10 @@ export function menuUntukUser(user: User | null): ItemMenu[] {
         // Ekspor dan metadata internal; bendahara baca-saja, kpspam
         // unit tugas. Sama dengan backend BacaSimamad.
         return canReadInterop(user)
+      case 'keluaran':
+        // Profil dan ringkasan Perumdam; bendahara baca-saja, album
+        // geospasial tetap editor/admin/kpspam. Sama dengan backend.
+        return canReadKeluaran(user)
       case 'pelanggan':
         return canReadPelanggan(user)
       case 'simulasi':

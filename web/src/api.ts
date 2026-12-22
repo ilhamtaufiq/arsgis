@@ -128,6 +128,16 @@ export function canManageMetadataLayer(user: User | null): boolean {
   return user?.role === 'admin'
 }
 
+/** Boleh membaca keluaran internal: profil desa/sistem dan ringkasan Perumdam. Sama dengan backend BacaSimamad. */
+export function canReadKeluaran(user: User | null): boolean {
+  return canSeeCustomerData(user) || user?.role === 'bendahara'
+}
+
+/** Boleh mengimpor dan menghapus lunak cakupan Perumdam: hanya admin. */
+export function canManagePerumdam(user: User | null): boolean {
+  return user?.role === 'admin'
+}
+
 export function canReadPelanggan(user: User | null): boolean {
   return canSeeCustomerData(user) || user?.role === 'bendahara'
 }

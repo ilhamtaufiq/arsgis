@@ -6,9 +6,15 @@ export type LapisanDataAktif = {
   hillshade: boolean
   cat: boolean
   konservasi: boolean
+  perumdam: boolean
 }
 
-export const LAPISAN_DATA_AWAL: LapisanDataAktif = { hillshade: false, cat: false, konservasi: false }
+export const LAPISAN_DATA_AWAL: LapisanDataAktif = {
+  hillshade: false,
+  cat: false,
+  konservasi: false,
+  perumdam: false,
+}
 
 const PILIHAN: { id: keyof LapisanDataAktif; label: string; keterangan: string }[] = [
   {
@@ -20,6 +26,12 @@ const PILIHAN: { id: keyof LapisanDataAktif; label: string; keterangan: string }
     id: 'cat',
     label: 'Cekungan air tanah',
     keterangan: 'Batas Cekungan Air Tanah ARTESIS, termasuk CAT Cianjur dan Cibuni',
+  },
+  {
+    id: 'perumdam',
+    label: 'Cakupan Perumdam',
+    keterangan:
+      'Wilayah layanan Perumdam hasil impor admin; kosong sampai data cakupan sebenarnya diimpor',
   },
   {
     id: 'konservasi',
@@ -91,7 +103,7 @@ export function LapisanData({
               </button>
             ))}
           </div>
-          {(adaArtesis || aktif.hillshade) && (
+          {(adaArtesis || aktif.hillshade || aktif.perumdam) && (
             <div className="lapisan-data-legenda">
               {aktif.cat && (
                 <p>
@@ -125,6 +137,17 @@ export function LapisanData({
               )}
               {aktif.hillshade && (
                 <p>Hillshade dari DEMNAS, Ina-Geoportal, Badan Informasi Geospasial (BIG).</p>
+              )}
+              {aktif.perumdam && (
+                <p>
+                  <span
+                    className="lapisan-data-swatch"
+                    style={{ backgroundColor: '#6d28d9' }}
+                    aria-hidden="true"
+                  />
+                  Cakupan layanan Perumdam — klik poligon untuk nama wilayah, sumber, dan
+                  tanggal data. Kosong berarti belum ada impor admin.
+                </p>
               )}
               {adaArtesis && <p>{ATRIBUSI_ARTESIS}</p>}
             </div>

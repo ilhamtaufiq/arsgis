@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Droplets, Gauge, Scale, Map as MapIcon, LayoutDashboard, LogIn, Network, ShieldCheck, Upload, Users, Wrench, type LucideIcon } from 'lucide-react'
+import { Droplets, FileText, Gauge, Scale, Map as MapIcon, LayoutDashboard, LogIn, Network, ShieldCheck, Upload, Users, Wrench, type LucideIcon } from 'lucide-react'
 import { fetchMe, ROLE_LABEL } from '../api'
 import { itemAktif, menuUntukUser, type IdMenu } from '../shell/menu'
 import { Tautan, usePathname } from '../shell/navigasi'
@@ -24,6 +24,7 @@ const IKON: Record<IdMenu, LucideIcon> = {
   kpspam: Droplets,
   neraca: Scale,
   interop: Network,
+  keluaran: FileText,
   simulasi: Gauge,
   pelanggan: Users,
   om: Wrench,

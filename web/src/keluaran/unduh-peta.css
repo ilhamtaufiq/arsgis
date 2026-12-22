@@ -1,0 +1,54 @@
+/* Panel unduh peta PDF/PNG di kontrol peta (KAK tahap 6). */
+.stage .unduh-peta {
+  position: relative;
+}
+
+.stage .unduh-peta-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 1200;
+  display: grid;
+  gap: 8px;
+  width: min(300px, 80vw);
+  padding: 12px;
+  border: 1px solid #d8cfc0;
+  border-radius: 12px;
+  background: #fffdf8;
+  color: #1f1b16;
+  box-shadow: 0 12px 32px rgb(31 27 22 / 18%);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.stage .unduh-peta-panel p {
+  margin: 0;
+}
+
+.stage .unduh-peta-panel label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 600;
+}
+
+.stage .unduh-peta-panel > div {
+  display: flex;
+  gap: 8px;
+}
+
+.stage .unduh-peta-panel button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid #b8431f;
+  border-radius: 8px;
+  background: #b8431f;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stage .unduh-peta-panel button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

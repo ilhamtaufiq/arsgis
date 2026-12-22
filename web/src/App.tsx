@@ -16,11 +16,13 @@ import { DEFAULT_PIPE_FUNCTIONS, useMapStore } from './store'
 import { Combobox } from './components/Combobox'
 import { menuUntukUser } from './shell/menu'
 import { Tautan } from './shell/navigasi'
-import { Droplets, Gauge, Scale, Home, LayoutDashboard, LocateFixed, Map as MapIcon, Network, Settings, Upload, Users, Wrench } from 'lucide-react'
+import { Droplets, FileText, Gauge, Scale, Home, LayoutDashboard, LocateFixed, Map as MapIcon, Network, Settings, Upload, Users, Wrench } from 'lucide-react'
 import { bboxTerlaluLebar as bboxMelewatiBatas } from './petaDasar'
 import { InfoCitraEsri, PemilihPetaDasar, usePilihanPetaDasar } from './PetaDasar'
 import { LAPISAN_DATA_AWAL, LapisanData, type LapisanDataAktif } from './LapisanData'
 import { fetchArtesis } from './artesis'
+import { fetchPerumdamPublik } from './keluaran/keluaranApi'
+import { UnduhPetaPanel } from './keluaran/UnduhPetaPanel'
 import { muatToponimi } from './toponimi'
 import type { Bbox, FeatureType } from './types'
 import { bacaTautanPeta } from './kpspam/kpspamLogika'
@@ -32,6 +34,7 @@ const IKON_NAV: Record<string, typeof MapIcon> = {
   kpspam: Droplets,
   neraca: Scale,
   interop: Network,
+  keluaran: FileText,
   simulasi: Gauge,
   pelanggan: Users,
   om: Wrench,
@@ -73,6 +76,13 @@ export function App() {
     queryFn: ({ signal }) => fetchArtesis('konservasi', signal),
     enabled: lapisanData.konservasi,
     staleTime: Infinity,
+  })
+  // Layer cakupan Perumdam hanya dimuat saat dinyalakan; kosong sampai admin mengimpor.
+  const perumdamGeo = useQuery({
+    queryKey: ['perumdam-geo'],
+    queryFn: async () => (await fetchPerumdamPublik()).geojson,
+    enabled: lapisanData.perumdam,
+    staleTime: 5 * 60_000,
   })
   // Toponimi kampung RBI untuk label peta dan pencarian kampung.
   const toponimi = useQuery({
@@ -167,6 +177,7 @@ export function App() {
           lapisanData={lapisanData}
           catGeo={catGeo.data}
           konservasiGeo={konservasiGeo.data}
+          perumdamGeo={perumdamGeo.data}
           toponimi={toponimi.data}
           onBboxChange={handleBbox}
         />
@@ -233,6 +244,12 @@ export function App() {
           />
           <PemilihPetaDasar pilihan={pilihanPetaDasar} onPilih={pilihPetaDasar} />
           <InfoCitraEsri aktif={pilihanPetaDasar === 'satelit-esri'} bbox={bbox} />
+          <UnduhPetaPanel
+            user={user}
+            fitur={visible}
+            desa={desaGeo.data}
+            perumdam={lapisanData.perumdam ? perumdamGeo.data : undefined}
+          />
           <button type="button" title="Ke lokasi saya" aria-label="Ke lokasi saya" onClick={() => mintaPeta('lokasi')}>
             <LocateFixed size={18} aria-hidden="true" />
           </button>
@@ -249,6 +266,12 @@ export function App() {
           {networks.isError && <div className="banner">Gagal menghubungi server data.</div>}
           {features.isError && <div className="banner">{(features.error as Error).message}</div>}
           {features.isFetching && <div className="status">Memuat fitur…</div>}
+          {perumdamGeo.isError && (
+            <div className="banner">Layer cakupan Perumdam gagal dimuat.</div>
+          )}
+          {lapisanData.perumdam && perumdamGeo.data && perumdamGeo.data.features.length === 0 && (
+            <div className="status">Cakupan Perumdam belum diimpor admin.</div>
+          )}
           {(catGeo.isError || konservasiGeo.isError) && (
             <div className="banner">Layer air tanah ARTESIS gagal dimuat.</div>
           )}
