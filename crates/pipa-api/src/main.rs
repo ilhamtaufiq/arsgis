@@ -7,6 +7,7 @@ mod otorisasi;
 mod keuangan_routes;
 mod kpspam_routes;
 mod profil_routes;
+mod simamad_routes;
 mod pelanggan_routes;
 mod simulasi_routes;
 mod om_routes;
@@ -1195,6 +1196,7 @@ fn router(state: AppState, web_dist: PathBuf, basemap_dir: PathBuf) -> Router {
         .merge(kpspam_routes::routes())
         .merge(keuangan_routes::routes())
         .merge(profil_routes::routes())
+        .merge(simamad_routes::routes())
         .merge(pelanggan_routes::router())
         .merge(simulasi_routes::routes())
         // Operasi dan pemeliharaan (Tahap C): gangguan, perbaikan, jadwal perawatan, dan rehabilitasi.

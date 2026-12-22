@@ -231,6 +231,10 @@ syarat! {
     ProfilBaca => BacaProfil,
     /// Mengubah profil KPSPAM (hanya kpspam unit tugas dan admin).
     ProfilKelola => KelolaProfil,
+    /// Membaca model SIMAMAD dan kinerja periodik (bendahara baca-saja).
+    SimamadBaca => BacaSimamad,
+    /// Mengubah model SIMAMAD (editor/admin semua unit, kpspam unit tugas).
+    SimamadKelola => KelolaSimamad,
 }
 
 #[cfg(test)]

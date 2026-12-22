@@ -1,7 +1,7 @@
 import '../preflight.css'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { canManageKeuangan, canManageProfil, canReadKeuangan, canReadProfil, canSeeCustomerData, fetchMe, fetchNetworks, kpspamTanpaUnit } from '../api'
+import { canManageKeuangan, canManageProfil, canManageSimamad, canReadKeuangan, canReadProfil, canReadSimamad, canSeeCustomerData, fetchMe, fetchNetworks, kpspamTanpaUnit } from '../api'
 import { Combobox } from '@/components/Combobox'
 import { StatusState } from '@/components/shared/StatusState'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ import type { FeatureType } from '../types'
 import { fetchAsetUnit, fetchDashboardKpspam, type AsetUnit } from './kpspamApi'
 import { KeuanganPanel } from './KeuanganPanel'
 import { ProfilPanel } from './ProfilPanel'
+import { SimamadPanel } from './SimamadPanel'
 import { fetchKelengkapanProfil } from './profilApi'
 import {
   atributUtamaAset,
@@ -48,7 +49,9 @@ export function KpspamPage() {
   const boleh = canReadKeuangan(user)
   // Tab Profil hanya kpspam, admin, dan editor (baca-saja); bendahara tidak.
   const bolehProfil = canReadProfil(user)
-  const [tab, setTab] = useState<'ringkasan' | 'keuangan' | 'profil' | null>(null)
+  // Tab SIMAMAD juga bendahara (baca-saja); viewer/kepala desa tidak.
+  const bolehSimamad = canReadSimamad(user)
+  const [tab, setTab] = useState<'ringkasan' | 'keuangan' | 'profil' | 'simamad' | null>(null)
   const tabAktif = tab ?? (bolehDasbor ? 'ringkasan' : 'keuangan')
   // Daftar jaringan akun kpspam sudah tersaring backend ke unit tugasnya.
   const units = (networks.data ?? []).filter((n) => n.unit_spam_id !== null)
@@ -226,10 +229,33 @@ export function KpspamPage() {
             Profil
           </button>
         )}
+        {bolehSimamad && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tabAktif === 'simamad'}
+            className={`min-h-11 rounded-full border px-4 text-sm ${
+              tabAktif === 'simamad'
+                ? 'border-[#b8431f] bg-[#b8431f] text-white'
+                : 'border-border bg-card hover:border-[#b8431f]'
+            }`}
+            onClick={() => setTab('simamad')}
+          >
+            SIMAMAD
+          </button>
+        )}
       </div>
 
       {tabAktif === 'keuangan' && (
         <KeuanganPanel unitId={unitId} namaUnit={data?.nama ?? namaUnit ?? ''} bolehKelola={canManageKeuangan(user)} />
+      )}
+
+      {tabAktif === 'simamad' && bolehSimamad && (
+        <SimamadPanel
+          unitId={unitId}
+          namaUnit={data?.nama ?? namaUnit ?? ''}
+          bolehKelola={canManageSimamad(user)}
+        />
       )}
 
       {tabAktif === 'profil' && bolehProfil && (
