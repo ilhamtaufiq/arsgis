@@ -42,7 +42,10 @@ const PILIHAN: { id: keyof LapisanDataAktif; label: string; keterangan: string }
 
 /**
  * Panel layer data tambahan di peta: hillshade DEMNAS dan air tanah
- * ARTESIS dalam satu panel yang bisa diciutkan. Semua mati secara bawaan;
+ * ARTESIS dalam satu panel yang bisa diciutkan. Panel tertutup secara
+ * bawaan di semua ukuran layar agar tidak menghalangi peta; pengguna
+ * membukanya sendiri lewat kepala panel, dan lencana jumlah layer aktif
+ * tetap tampil selama panel tertutup. Semua layer mati secara bawaan;
  * GeoJSON ARTESIS baru dimuat saat layernya dinyalakan. Legenda dan
  * atribusi tampil di panel yang sama selama layer aktif.
  */
@@ -54,13 +57,14 @@ export function LapisanData({
   /** Balik satu layer; pemanggil memakai pembaruan fungsional agar klik beruntun tidak saling menimpa. */
   onUbah: (id: keyof LapisanDataAktif) => void
 }) {
-  const [terbuka, setTerbuka] = useState(
-    () => typeof window === 'undefined' || window.innerWidth > 640,
-  )
+  const [terbuka, setTerbuka] = useState(false)
   const adaArtesis = aktif.cat || aktif.konservasi
   const jumlahAktif = PILIHAN.filter((pilihan) => aktif[pilihan.id]).length
   return (
-    <section className="lapisan-data" aria-label="Layer data tambahan">
+    <section
+      className={terbuka ? 'lapisan-data terbuka' : 'lapisan-data'}
+      aria-label="Layer data tambahan"
+    >
       <button
         type="button"
         className="lapisan-data-kepala"

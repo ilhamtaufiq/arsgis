@@ -1,12 +1,19 @@
-/* Panel layer data tambahan (hillshade DEMNAS, air tanah ARTESIS) di peta. */
+/* Panel layer data tambahan (hillshade DEMNAS, air tanah ARTESIS) di peta.
+   Tertutup secara bawaan: menyusut jadi tombol ringkas selebar isinya agar
+   tidak menghalangi peta. Lebar penuh hanya saat dibuka pengguna. */
 .stage .lapisan-data {
-  width: min(308px, calc(100vw - 24px));
+  width: fit-content;
+  max-width: calc(100vw - 24px);
   border: 1px solid var(--map-border);
   border-radius: var(--map-radius-md);
   background: var(--map-float);
   box-shadow: var(--map-shadow-float);
   color: var(--map-text);
   overflow: hidden;
+}
+
+.stage .lapisan-data.terbuka {
+  width: min(308px, calc(100vw - 24px));
 }
 
 .stage .lapisan-data-kepala {
@@ -23,6 +30,7 @@
   font-size: var(--map-text-sm);
   font-weight: 600;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
 }
 
