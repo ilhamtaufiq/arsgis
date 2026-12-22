@@ -67,6 +67,20 @@ export function canManageSimamad(user: User | null): boolean {
   return canSeeCustomerData(user)
 }
 
+/** Boleh membaca verifikasi berjenjang. Bendahara baca-saja. */
+export function canReadVerifikasi(user: User | null): boolean {
+  return canSeeCustomerData(user) || user?.role === 'bendahara'
+}
+
+/**
+ * Boleh ikut transisi verifikasi: kpspam mengajukan unit tugasnya,
+ * editor memeriksa, admin menetapkan terverifikasi. Peran per aksi
+ * ditegakkan backend.
+ */
+export function canManageVerifikasi(user: User | null): boolean {
+  return canSeeCustomerData(user)
+}
+
 export function canReadPelanggan(user: User | null): boolean {
   return canSeeCustomerData(user) || user?.role === 'bendahara'
 }

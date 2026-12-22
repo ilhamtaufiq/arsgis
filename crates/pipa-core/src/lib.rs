@@ -26,6 +26,7 @@ pub mod pelanggan_csv;
 pub mod keuangan;
 pub mod profil;
 pub mod simamad;
+pub mod verifikasi;
 // Modul O&M (Tahap C). Dipisah dari aset agar tidak bercampur dengan aturan model aset.
 pub mod gangguan;
 pub mod impor;
@@ -265,6 +266,15 @@ pub enum Izin {
     /// keuangan yang editornya baca-saja, karena data ini data pengelolaan
     /// sistem seperti aset dan pelanggan.
     KelolaSimamad,
+    /// Membaca status verifikasi berjenjang, hasil validasi otomatis,
+    /// berita acara, dan metadata akurasi titik satu sistem. Bendahara
+    /// ikut membaca (agregat), viewer dan kepala desa tidak, sama seperti
+    /// SIMAMAD.
+    BacaVerifikasi,
+    /// Mengajukan dan memeriksa verifikasi berjenjang. Peran per aksi
+    /// ditegakkan pipa-core::verifikasi::transisi: kpspam mengajukan unit
+    /// tugasnya, editor memeriksa, hanya admin menetapkan terverifikasi.
+    KelolaVerifikasi,
 }
 
 impl Role {
@@ -293,9 +303,9 @@ impl Role {
         use Izin::*;
         match (self, izin) {
             (Role::Admin, _) => true,
-            (Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | KelolaKeuangan | BacaProfil | KelolaProfil | BacaSimamad | KelolaSimamad) => true,
-            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | BacaProfil | BacaSimamad | KelolaSimamad) => true,
-            (Role::Bendahara, BacaDataPelanggan | BacaCakupan | BacaKeuangan | BacaSimamad) => true,
+            (Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | KelolaKeuangan | BacaProfil | KelolaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi) => true,
+            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | BacaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi) => true,
+            (Role::Bendahara, BacaDataPelanggan | BacaCakupan | BacaKeuangan | BacaSimamad | BacaVerifikasi) => true,
             (Role::KepalaDesa | Role::Viewer, BacaCakupan) => true,
             _ => false,
         }
