@@ -102,21 +102,21 @@ fn metadata_row(r: &sqlx::postgres::PgRow) -> MetadataLayer {
 /// Baris fitur mentah dari query fitur terverifikasi, diubah menjadi
 /// GeoJSON publik atau fitur GeoPackage sesuai kebutuhan pemanggil.
 /// Tidak ada kolom pelanggan di sini.
-struct FiturMentah {
+pub(crate) struct FiturMentah {
     id: i64,
     kode_aset: String,
     network_id: i64,
     nama_sistem: String,
-    desa: Option<String>,
-    kecamatan: Option<String>,
-    feature_type: String,
+    pub(crate) desa: Option<String>,
+    pub(crate) kecamatan: Option<String>,
+    pub(crate) feature_type: String,
     geometry: Value,
     atribut: AtributLapangan,
     panjang_m: Option<f64>,
 }
 
 impl FiturMentah {
-    fn ke_publik(&self) -> FiturPublik {
+    pub(crate) fn ke_publik(&self) -> FiturPublik {
         let a = &self.atribut;
         let mut properties = Map::new();
         let mut isi = |kunci: &str, nilai: Value| {
@@ -520,7 +520,7 @@ impl Store {
     /// daftar feature_type yang diizinkan pemanggil (tidak pernah
     /// memuat `sr` dari jalur tahap 5); penjaga tambahan di query
     /// menolak `sr` walaupun daftarnya salah.
-    async fn fitur_terverifikasi(
+    pub(crate) async fn fitur_terverifikasi(
         &self,
         scope: Option<&[i64]>,
         jenis: &[&str],
@@ -608,7 +608,7 @@ impl Store {
 
     /// Batas desa layanan unit terverifikasi saja (satu poligon per
     /// desa walaupun beberapa unit terverifikasi di desa yang sama).
-    async fn batas_desa_terverifikasi(
+    pub(crate) async fn batas_desa_terverifikasi(
         &self,
         scope: Option<&[i64]>,
         bbox: Option<Bbox>,

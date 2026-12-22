@@ -26,6 +26,7 @@ pub mod pelanggan_csv;
 pub mod keuangan;
 pub mod profil;
 pub mod interop;
+pub mod keluaran;
 pub mod neraca;
 pub mod qfield;
 pub mod simamad;
@@ -306,6 +307,11 @@ pub enum Izin {
     /// lisensi, atribusi). Hanya admin; metadata layer publik dapat
     /// dibaca tanpa login, metadata ekspor dibaca peran internal.
     KelolaMetadataLayer,
+    /// Mengimpor dan menghapus lunak layer cakupan layanan Perumdam
+    /// (KAK tahap 6). Hanya admin: layer ini data wilayah layanan
+    /// perusahaan daerah, bukan isian per unit SPAM perdesaan.
+    /// Membaca layer dan ringkasannya publik agregat.
+    KelolaPerumdam,
 }
 
 impl Role {

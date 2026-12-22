@@ -94,7 +94,7 @@ fn ip_klien(headers: &HeaderMap, soket: Option<SocketAddr>) -> String {
 }
 
 /// Periksa pembatas laju publik; Err adalah respons 429 siap kirim.
-fn cek_batas_publik(
+pub(crate) fn cek_batas_publik(
     state: &AppState,
     headers: &HeaderMap,
     soket: Option<SocketAddr>,
@@ -121,7 +121,7 @@ macro_rules! batas_publik {
     };
 }
 
-fn soket_dari(connect: ConnectInfo<SocketAddr>) -> Option<SocketAddr> {
+pub(crate) fn soket_dari(connect: ConnectInfo<SocketAddr>) -> Option<SocketAddr> {
     let ConnectInfo(alamat) = connect;
     Some(alamat)
 }

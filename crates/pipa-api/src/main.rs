@@ -10,6 +10,7 @@ mod profil_routes;
 mod simamad_routes;
 mod verifikasi_routes;
 mod interop_routes;
+mod keluaran_routes;
 mod neraca_routes;
 mod qfield_routes;
 mod pelanggan_routes;
@@ -1208,6 +1209,7 @@ fn router(state: AppState, web_dist: PathBuf, basemap_dir: PathBuf) -> Router {
         .merge(qfield_routes::routes())
         .merge(neraca_routes::routes())
         .merge(interop_routes::routes())
+        .merge(keluaran_routes::routes())
         .merge(pelanggan_routes::router())
         .merge(simulasi_routes::routes())
         // Operasi dan pemeliharaan (Tahap C): gangguan, perbaikan, jadwal perawatan, dan rehabilitasi.

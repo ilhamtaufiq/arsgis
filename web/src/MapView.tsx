@@ -44,6 +44,8 @@ type Props = {
   catGeo?: FeatureCollection
   /** GeoJSON Zona Konservasi ARTESIS; undefined selama belum dimuat. */
   konservasiGeo?: FeatureCollection
+  /** GeoJSON cakupan layanan Perumdam hasil impor admin; kosong sampai diimpor. */
+  perumdamGeo?: FeatureCollection
   /** Toponimi kampung RBI untuk label zoom dekat; undefined selama belum dimuat. */
   toponimi?: DesaToponimi[]
   onBboxChange: (bbox: Bbox) => void
@@ -73,7 +75,7 @@ function desaStyle(feature?: GeoJSON.Feature): L.PathOptions {
   return gayaPoligonDesa(p?.cakupan_persen ?? null)
 }
 
-export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaDasar, lapisanData, catGeo, konservasiGeo, toponimi, onBboxChange }: Props) {
+export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaDasar, lapisanData, catGeo, konservasiGeo, perumdamGeo, toponimi, onBboxChange }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const layerRef = useRef<L.GeoJSON | null>(null)
@@ -90,6 +92,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
   const hillshadeRef = useRef<L.TileLayer | null>(null)
   const catRef = useRef<L.GeoJSON | null>(null)
   const konservasiRef = useRef<L.GeoJSON | null>(null)
+  const perumdamRef = useRef<L.GeoJSON | null>(null)
   const labelKampungRef = useRef<L.LayerGroup | null>(null)
   const toponimiRef = useRef<DesaToponimi[] | undefined>(toponimi)
   toponimiRef.current = toponimi
@@ -170,6 +173,23 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
       style: { color: WARNA_CAT, weight: 2, fillColor: WARNA_CAT, fillOpacity: 0.08 },
       onEachFeature: (feature, l) => {
         l.bindPopup(popupCat(feature.properties as PropertiCat))
+        l.on('click', klikArtesis(l))
+      },
+    })
+    // Cakupan layanan Perumdam hasil impor admin (KAK tahap 6): poligon
+    // ungu putus-putus, klik membuka nama wilayah, sumber, tanggal data.
+    const perumdamLayer = L.geoJSON(undefined, {
+      style: { color: '#6d28d9', weight: 2, dashArray: '6 4', fillColor: '#6d28d9', fillOpacity: 0.12 },
+      onEachFeature: (feature, l) => {
+        const p = feature.properties as {
+          nama_wilayah?: string
+          sumber?: string
+          tanggal_data?: string
+          luas_km2?: number
+        }
+        l.bindPopup(
+          `<strong>${p.nama_wilayah ?? 'Cakupan Perumdam'}</strong><br/>Sumber: ${p.sumber ?? '-'}<br/>Tanggal data: ${p.tanggal_data ?? '-'}<br/>Luas pendekatan: ${p.luas_km2?.toLocaleString('id-ID', { maximumFractionDigits: 2 }) ?? '-'} km²`,
+        )
         l.on('click', klikArtesis(l))
       },
     })
@@ -286,6 +306,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
     hillshadeRef.current = hillshade
     catRef.current = catLayer
     konservasiRef.current = konservasiLayer
+    perumdamRef.current = perumdamLayer
     labelKampungRef.current = labelKampung
     gambarLabelKampung()
     return () => {
@@ -301,6 +322,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
       hillshadeRef.current = null
       catRef.current = null
       konservasiRef.current = null
+      perumdamRef.current = null
       labelKampungRef.current = null
       petaDasarRef.current = null
       petaDasarTerpasangRef.current = null
@@ -356,6 +378,7 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
     atur(hillshadeRef.current, lapisanData.hillshade)
     atur(konservasiRef.current, lapisanData.konservasi)
     atur(catRef.current, lapisanData.cat)
+    atur(perumdamRef.current, lapisanData.perumdam)
     catRef.current?.bringToFront()
     layerRef.current?.bringToFront()
     hitRef.current?.bringToFront()
@@ -384,6 +407,16 @@ export function MapView({ features, desa, showCakupan, focusDesaId, pilihanPetaD
     layerRef.current?.bringToFront()
     hitRef.current?.bringToFront()
   }, [konservasiGeo])
+
+  useEffect(() => {
+    const layer = perumdamRef.current
+    if (!layer) return
+    layer.clearLayers()
+    if (perumdamGeo) layer.addData(perumdamGeo)
+    catRef.current?.bringToFront()
+    layerRef.current?.bringToFront()
+    hitRef.current?.bringToFront()
+  }, [perumdamGeo])
 
   // Unit dipilih: pusatkan ke batas desanya. Dilakukan sekali per pilihan, bukan saat poligon dimuat ulang.
   // Pilihan dikosongkan ("Semua unit SPAM"): kembali ke tampilan awal, supaya bbox dan fitur semua unit termuat lagi.
