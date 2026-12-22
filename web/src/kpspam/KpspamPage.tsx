@@ -1,7 +1,7 @@
 import '../preflight.css'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { canManageKeuangan, canManageProfil, canManageSimamad, canReadKeuangan, canReadProfil, canReadSimamad, canSeeCustomerData, fetchMe, fetchNetworks, kpspamTanpaUnit } from '../api'
+import { canManageKeuangan, canManageProfil, canManageSimamad, canManageVerifikasi, canReadKeuangan, canReadProfil, canReadSimamad, canReadVerifikasi, canSeeCustomerData, fetchMe, fetchNetworks, kpspamTanpaUnit } from '../api'
 import { Combobox } from '@/components/Combobox'
 import { StatusState } from '@/components/shared/StatusState'
 import { Button } from '@/components/ui/button'
@@ -15,6 +15,8 @@ import { fetchAsetUnit, fetchDashboardKpspam, type AsetUnit } from './kpspamApi'
 import { KeuanganPanel } from './KeuanganPanel'
 import { ProfilPanel } from './ProfilPanel'
 import { SimamadPanel } from './SimamadPanel'
+import { VerifikasiPanel } from './VerifikasiPanel'
+import { AkurasiTitikForm } from './AkurasiTitikForm'
 import { fetchKelengkapanProfil } from './profilApi'
 import {
   atributUtamaAset,
@@ -51,7 +53,9 @@ export function KpspamPage() {
   const bolehProfil = canReadProfil(user)
   // Tab SIMAMAD juga bendahara (baca-saja); viewer/kepala desa tidak.
   const bolehSimamad = canReadSimamad(user)
-  const [tab, setTab] = useState<'ringkasan' | 'keuangan' | 'profil' | 'simamad' | null>(null)
+  // Tab Verifikasi berjenjang, izin sama dengan SIMAMAD.
+  const bolehVerifikasi = canReadVerifikasi(user)
+  const [tab, setTab] = useState<'ringkasan' | 'keuangan' | 'profil' | 'simamad' | 'verifikasi' | null>(null)
   const tabAktif = tab ?? (bolehDasbor ? 'ringkasan' : 'keuangan')
   // Daftar jaringan akun kpspam sudah tersaring backend ke unit tugasnya.
   const units = (networks.data ?? []).filter((n) => n.unit_spam_id !== null)
@@ -244,6 +248,21 @@ export function KpspamPage() {
             SIMAMAD
           </button>
         )}
+        {bolehVerifikasi && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tabAktif === 'verifikasi'}
+            className={`min-h-11 rounded-full border px-4 text-sm ${
+              tabAktif === 'verifikasi'
+                ? 'border-[#b8431f] bg-[#b8431f] text-white'
+                : 'border-border bg-card hover:border-[#b8431f]'
+            }`}
+            onClick={() => setTab('verifikasi')}
+          >
+            Verifikasi
+          </button>
+        )}
       </div>
 
       {tabAktif === 'keuangan' && (
@@ -255,6 +274,14 @@ export function KpspamPage() {
           unitId={unitId}
           namaUnit={data?.nama ?? namaUnit ?? ''}
           bolehKelola={canManageSimamad(user)}
+        />
+      )}
+
+      {tabAktif === 'verifikasi' && bolehVerifikasi && (
+        <VerifikasiPanel
+          unitId={unitId}
+          namaUnit={data?.nama ?? namaUnit ?? ''}
+          role={user?.role ?? null}
         />
       )}
 
@@ -531,6 +558,7 @@ export function KpspamPage() {
                       aset={a}
                       unitId={unitId}
                       terbuka={detailId === a.id}
+                      bolehKelolaAkurasi={canManageVerifikasi(user)}
                       onToggle={() => setDetailId(detailId === a.id ? null : a.id)}
                     />
                   ))}
@@ -585,11 +613,13 @@ function BarisAset({
   aset: a,
   unitId,
   terbuka,
+  bolehKelolaAkurasi,
   onToggle,
 }: {
   aset: AsetUnit
   unitId: number
   terbuka: boolean
+  bolehKelolaAkurasi: boolean
   onToggle: () => void
 }) {
   const meta = FEATURE_META[a.feature_type]
@@ -637,6 +667,11 @@ function BarisAset({
                 </>
               )}
             </dl>
+            {a.feature_type !== 'pipa' && (
+              <div className="mt-4 border-t border-border pt-3">
+                <AkurasiTitikForm featureId={a.id} bolehKelola={bolehKelolaAkurasi} />
+              </div>
+            )}
           </td>
         </tr>
       )}

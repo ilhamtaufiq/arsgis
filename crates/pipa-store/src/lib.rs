@@ -30,6 +30,8 @@ mod profil;
 pub use profil::*;
 mod simamad;
 pub use simamad::*;
+mod verifikasi;
+pub use verifikasi::*;
 mod scope;
 mod cakupan;
 mod cek_titik;

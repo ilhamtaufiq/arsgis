@@ -235,6 +235,10 @@ syarat! {
     SimamadBaca => BacaSimamad,
     /// Mengubah model SIMAMAD (editor/admin semua unit, kpspam unit tugas).
     SimamadKelola => KelolaSimamad,
+    /// Membaca verifikasi berjenjang (bendahara baca-saja).
+    VerifikasiBaca => BacaVerifikasi,
+    /// Transisi dan isian verifikasi; peran per aksi di pipa-core.
+    VerifikasiKelola => KelolaVerifikasi,
 }
 
 #[cfg(test)]
