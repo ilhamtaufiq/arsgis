@@ -25,6 +25,7 @@ pub use pelanggan::{
 pub mod pelanggan_csv;
 pub mod keuangan;
 pub mod profil;
+pub mod neraca;
 pub mod qfield;
 pub mod simamad;
 pub mod verifikasi;
@@ -282,6 +283,17 @@ pub enum Izin {
     /// Editor dan admin semua unit; akun kpspam hanya unit tugasnya
     /// (scope ditegakkan pipa-api).
     KelolaLapangan,
+    /// Membaca neraca air, potensi SR, dan dasbor target internal
+    /// (KAK tahap 4). Seluruhnya agregat per sistem/desa/kecamatan,
+    /// tanpa data pelanggan perorangan. Bendahara baca-saja; akun
+    /// kpspam hanya rincian unit tugasnya (scope ditegakkan pipa-api);
+    /// viewer dan kepala desa tanpa akses dasbor internal, sama
+    /// seperti SIMAMAD (dasbor publik adalah tahap 6).
+    BacaNeraca,
+    /// Mengatur asumsi neraca dan target capaian (Jakstrada, SPM
+    /// RPJMD, RISPAM). Hanya admin, karena target dan asumsi resmi
+    /// adalah konfigurasi Dinas, bukan isian per unit.
+    KelolaTargetNeraca,
 }
 
 impl Role {
@@ -310,9 +322,9 @@ impl Role {
         use Izin::*;
         match (self, izin) {
             (Role::Admin, _) => true,
-            (Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | KelolaKeuangan | BacaProfil | KelolaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi | KelolaLapangan) => true,
-            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | BacaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi | KelolaLapangan) => true,
-            (Role::Bendahara, BacaDataPelanggan | BacaCakupan | BacaKeuangan | BacaSimamad | BacaVerifikasi) => true,
+            (Role::Kpspam, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | KelolaKeuangan | BacaProfil | KelolaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi | KelolaLapangan | BacaNeraca) => true,
+            (Role::Editor, KelolaPelanggan | KelolaData | BacaDataPelanggan | BacaNamaPokmas | BacaCakupan | BacaKeuangan | BacaProfil | BacaSimamad | KelolaSimamad | BacaVerifikasi | KelolaVerifikasi | KelolaLapangan | BacaNeraca) => true,
+            (Role::Bendahara, BacaDataPelanggan | BacaCakupan | BacaKeuangan | BacaSimamad | BacaVerifikasi | BacaNeraca) => true,
             (Role::KepalaDesa | Role::Viewer, BacaCakupan) => true,
             _ => false,
         }

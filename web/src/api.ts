@@ -91,6 +91,20 @@ export function canManageLapangan(user: User | null): boolean {
   return canSeeCustomerData(user)
 }
 
+/**
+ * Boleh membaca neraca air dan dasbor target internal (agregat per
+ * sistem/desa/kecamatan). Bendahara baca-saja; kpspam unit tugasnya;
+ * viewer dan kepala desa tanpa akses, sama seperti SIMAMAD.
+ */
+export function canReadNeraca(user: User | null): boolean {
+  return canSeeCustomerData(user) || user?.role === 'bendahara'
+}
+
+/** Boleh mengatur asumsi neraca dan target capaian: hanya admin. */
+export function canManageTargetNeraca(user: User | null): boolean {
+  return user?.role === 'admin'
+}
+
 export function canReadPelanggan(user: User | null): boolean {
   return canSeeCustomerData(user) || user?.role === 'bendahara'
 }

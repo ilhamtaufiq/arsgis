@@ -16,19 +16,19 @@ describe('menuUntukUser', () => {
   })
 
   it('bendahara melihat KPSPAM (tab Keuangan baca-saja) dan Pelanggan tanpa Impor', () => {
-    expect(idMenu('bendahara')).toEqual(['dashboard', 'kpspam', 'peta', 'simulasi', 'pelanggan', 'om'])
+    expect(idMenu('bendahara')).toEqual(['dashboard', 'kpspam', 'neraca', 'peta', 'simulasi', 'pelanggan', 'om'])
   })
 
   it('editor melihat KPSPAM, Pelanggan, dan Impor, tanpa Admin', () => {
-    expect(idMenu('editor')).toEqual(['dashboard', 'kpspam', 'peta', 'simulasi', 'pelanggan', 'om', 'impor'])
+    expect(idMenu('editor')).toEqual(['dashboard', 'kpspam', 'neraca', 'peta', 'simulasi', 'pelanggan', 'om', 'impor'])
   })
 
   it('kpspam melihat Dasbor, KPSPAM, Peta, Pelanggan, O&M, dan Impor tanpa Simulasi dan Admin', () => {
-    expect(idMenu('kpspam')).toEqual(['dashboard', 'kpspam', 'peta', 'pelanggan', 'om', 'impor'])
+    expect(idMenu('kpspam')).toEqual(['dashboard', 'kpspam', 'neraca', 'peta', 'pelanggan', 'om', 'impor'])
   })
 
   it('admin melihat semua item', () => {
-    expect(idMenu('admin')).toEqual(['dashboard', 'kpspam', 'peta', 'simulasi', 'pelanggan', 'om', 'impor', 'admin'])
+    expect(idMenu('admin')).toEqual(['dashboard', 'kpspam', 'neraca', 'peta', 'simulasi', 'pelanggan', 'om', 'impor', 'admin'])
   })
 
   it('menu KPSPAM tidak tampil untuk viewer dan kepala desa', () => {
@@ -38,6 +38,15 @@ describe('menuUntukUser', () => {
     const item = menuUntukUser(pengguna('kpspam')).find((i) => i.id === 'kpspam')
     expect(item?.judul).toBe('KPSPAM')
     expect(item?.href).toBe('/kpspam')
+  })
+
+  it('menu Neraca & Target tidak tampil untuk viewer dan kepala desa', () => {
+    for (const role of ['viewer', 'kepala_desa'] as const) {
+      expect(idMenu(role)).not.toContain('neraca')
+    }
+    const item = menuUntukUser(pengguna('bendahara')).find((i) => i.id === 'neraca')
+    expect(item?.judul).toBe('Neraca & Target')
+    expect(item?.href).toBe('/dasbor-target')
   })
 
   it('label Impor memakai "Impor data"', () => {
@@ -52,6 +61,7 @@ describe('itemAktif', () => {
     expect(itemAktif('/peta')).toBe('peta')
     expect(itemAktif('/dashboard')).toBe('dashboard')
     expect(itemAktif('/kpspam')).toBe('kpspam')
+    expect(itemAktif('/dasbor-target')).toBe('neraca')
     expect(itemAktif('/simulasi')).toBe('simulasi')
     expect(itemAktif('/pelanggan')).toBe('pelanggan')
     expect(itemAktif('/om')).toBe('om')

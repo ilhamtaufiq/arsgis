@@ -16,7 +16,7 @@ import { DEFAULT_PIPE_FUNCTIONS, useMapStore } from './store'
 import { Combobox } from './components/Combobox'
 import { menuUntukUser } from './shell/menu'
 import { Tautan } from './shell/navigasi'
-import { Droplets, Gauge, Home, LayoutDashboard, LocateFixed, Map as MapIcon, Settings, Upload, Users, Wrench } from 'lucide-react'
+import { Droplets, Gauge, Scale, Home, LayoutDashboard, LocateFixed, Map as MapIcon, Settings, Upload, Users, Wrench } from 'lucide-react'
 import { bboxTerlaluLebar as bboxMelewatiBatas } from './petaDasar'
 import { InfoCitraEsri, PemilihPetaDasar, usePilihanPetaDasar } from './PetaDasar'
 import { LAPISAN_DATA_AWAL, LapisanData, type LapisanDataAktif } from './LapisanData'
@@ -30,6 +30,7 @@ const IKON_NAV: Record<string, typeof MapIcon> = {
   peta: MapIcon,
   dashboard: LayoutDashboard,
   kpspam: Droplets,
+  neraca: Scale,
   simulasi: Gauge,
   pelanggan: Users,
   om: Wrench,

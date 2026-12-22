@@ -1,6 +1,6 @@
-import { canReadKeuangan, canReadPelanggan, canSeeCustomerData, type User } from '../api'
+import { canReadKeuangan, canReadNeraca, canReadPelanggan, canSeeCustomerData, type User } from '../api'
 
-export type IdMenu = 'peta' | 'dashboard' | 'kpspam' | 'simulasi' | 'pelanggan' | 'om' | 'impor' | 'admin'
+export type IdMenu = 'peta' | 'dashboard' | 'kpspam' | 'neraca' | 'simulasi' | 'pelanggan' | 'om' | 'impor' | 'admin'
 
 export type ItemMenu = {
   id: IdMenu
@@ -14,6 +14,7 @@ export type ItemMenu = {
 export const SEMUA_MENU: readonly ItemMenu[] = [
   { id: 'dashboard', judul: 'Dasbor', href: '/dashboard' },
   { id: 'kpspam', judul: 'KPSPAM', href: '/kpspam', keterangan: 'Dasbor unit SPAM untuk pengelola KPSPAM' },
+  { id: 'neraca', judul: 'Neraca & Target', href: '/dasbor-target', keterangan: 'Neraca air, potensi SR, dan rekonsiliasi target capaian' },
   { id: 'peta', judul: 'Peta', href: '/peta' },
   { id: 'simulasi', judul: 'Simulasi', href: '/simulasi', keterangan: 'Simulasi hidrolik EPANET' },
   { id: 'pelanggan', judul: 'Pelanggan', href: '/pelanggan' },
@@ -34,6 +35,10 @@ export function menuUntukUser(user: User | null): ItemMenu[] {
         // Dasbor unit untuk pengelola data; bendahara ikut melihat tab
         // Keuangan baca-saja. Sama dengan backend.
         return canReadKeuangan(user)
+      case 'neraca':
+        // Dasbor internal agregat; bendahara baca-saja, kpspam unit
+        // tugas. Sama dengan backend BacaNeraca.
+        return canReadNeraca(user)
       case 'pelanggan':
         return canReadPelanggan(user)
       case 'simulasi':
