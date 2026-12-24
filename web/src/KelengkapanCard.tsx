@@ -105,7 +105,7 @@ export function KelengkapanCard() {
         <div className="grid gap-1">
           <CardTitle className="text-base">Kelengkapan data per desa</CardTitle>
           <CardDescription>
-            Membandingkan SR (sambungan rumah) tercatat di Arumanis dengan SR yang sudah dipetakan di arsgis.
+            Membandingkan SR (sambungan rumah) tercatat di arumanis dengan SR yang sudah dipetakan di arsgis.
           </CardDescription>
         </div>
         <div className="flex flex-wrap items-center gap-2">

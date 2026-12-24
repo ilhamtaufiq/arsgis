@@ -208,7 +208,7 @@ export function LandingPage() {
           <img src="/favicon.svg" alt="" width="40" height="40" className="landing-logo" />
           <span className="landing-wordmark-teks">
             arsgis
-            <span>Arumanis Geographic Information System</span>
+            <span>arumanis Geographic Information System</span>
           </span>
         </a>
         <nav className="landing-nav" aria-label="Utama">
@@ -364,7 +364,7 @@ export function LandingPage() {
             <p className="landing-footer-merek">
               <img src="/favicon.svg" alt="" width="30" height="30" className="landing-logo" />
               <strong>arsgis</strong>
-              <span>Arumanis Geographic Information System</span>
+              <span>arumanis Geographic Information System</span>
             </p>
             <p>
               Bagian dari arumanis, project kolektif dengan sumber terbuka. Bukan kanal resmi Pemerintah
@@ -378,7 +378,7 @@ export function LandingPage() {
             </p>
           </div>
           <nav aria-label="Tautan terkait">
-            <a href="https://arumanis.cianjur.space">Arumanis</a>
+            <a href="https://arumanis.cianjur.space">arumanis</a>
             <a href="https://ppid.cianjurkab.go.id/">PPID Kabupaten Cianjur</a>
             <a href="https://opendata.cianjurkab.go.id/">Open Data Kabupaten Cianjur</a>
             {menu.tampilDasborPeta && (

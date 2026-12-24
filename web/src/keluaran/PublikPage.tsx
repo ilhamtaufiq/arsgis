@@ -87,7 +87,7 @@ export function PublikPage() {
       <header className="border-b border-[#e5ddd0]">
         <div className="mx-auto grid max-w-6xl gap-3 px-4 py-8 sm:px-6">
           <p className="text-xs font-bold tracking-[0.18em] text-[#b8431f] uppercase">
-            arsgis — Arumanis Geographic Information System
+            arsgis — arumanis Geographic Information System
           </p>
           <h1 className="max-w-3xl text-3xl font-semibold text-balance sm:text-4xl">
             Air minum perdesaan Kabupaten Cianjur, dalam agregat terverifikasi

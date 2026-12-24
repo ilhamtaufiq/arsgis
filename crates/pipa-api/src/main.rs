@@ -932,7 +932,7 @@ async fn desa_pokmas(
     })))
 }
 
-/// Ganti Pokmas satu desa dengan isian dari arsgis. Data Arumanis tidak diubah.
+/// Ganti Pokmas satu desa dengan isian dari arsgis. Data arumanis tidak diubah.
 async fn simpan_desa_pokmas(
     State(state): State<AppState>,
     Editor { user: me, scope }: Editor,
@@ -948,7 +948,7 @@ async fn simpan_desa_pokmas(
     Ok(Json(json!({ "id": id, "ok": true })))
 }
 
-/// Kembalikan Pokmas satu desa ke data Arumanis dengan menghapus koreksinya.
+/// Kembalikan Pokmas satu desa ke data arumanis dengan menghapus koreksinya.
 async fn hapus_desa_pokmas(
     State(state): State<AppState>,
     Editor { user: me, scope }: Editor,
@@ -1395,7 +1395,7 @@ fn demnas_hillshade(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// `pipa-api sync`: sinkron sekali dari Arumanis, lalu keluar.
+/// `pipa-api sync`: sinkron sekali dari arumanis, lalu keluar.
 async fn sync_once() -> Result<(), Box<dyn std::error::Error>> {
     let store = connect_and_migrate().await?;
     let syncer = sync::Syncer::new(store, sync::SyncConfig::from_env());

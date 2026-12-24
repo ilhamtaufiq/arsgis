@@ -1,4 +1,4 @@
-//! Sinkron referensi SPM air minum dari Arumanis: desa dan capaian (endpoint publik), unit SPAM dan
+//! Sinkron referensi SPM air minum dari arumanis: desa dan capaian (endpoint publik), unit SPAM dan
 //! Pokmas (butuh `ARUMANIS_TOKEN`). Dipanggil oleh jadwal berkala, tombol admin, dan `pipa-api sync`.
 
 use std::{env, sync::Arc, time::Duration};
@@ -12,7 +12,7 @@ use tokio::sync::Mutex;
 
 const DEFAULT_ARUMANIS_API: &str = "https://apiamis.cianjur.space/api";
 
-/// Id desa di Arumanis yang tidak dipakai: entri duplikat atau tanpa data (ejaan lain dari desa yang sudah ada,
+/// Id desa di arumanis yang tidak dipakai: entri duplikat atau tanpa data (ejaan lain dari desa yang sudah ada,
 /// dan dua desa yang tidak ada di batas BPS). Tidak dimasukkan ke `ref_desa`, jadi ditandai tidak aktif.
 const DESA_DIKECUALIKAN: [i64; 4] = [1000, 1001, 1002, 1003];
 
@@ -90,8 +90,8 @@ impl Syncer {
             tracing::error!(error = %e, run_id, "tidak bisa menutup catatan sinkron");
         }
         match status {
-            "gagal" => tracing::warn!(run_id, pesan = ?pesan, "sinkron Arumanis gagal"),
-            _ => tracing::info!(run_id, status, hasil = ?hasil, "sinkron Arumanis selesai"),
+            "gagal" => tracing::warn!(run_id, pesan = ?pesan, "sinkron arumanis gagal"),
+            _ => tracing::info!(run_id, status, hasil = ?hasil, "sinkron arumanis selesai"),
         }
         Ok(SyncReport { run_id, status, hasil, pesan })
     }
@@ -105,9 +105,9 @@ impl Syncer {
         .map_err(|e| e.to_string())?;
 
         let stats = client.desa_stats().await.map_err(|e| e.to_string())?;
-        // Daftar kosong hampir pasti gangguan di Arumanis. Jangan sampai semua desa ditandai tidak aktif.
+        // Daftar kosong hampir pasti gangguan di arumanis. Jangan sampai semua desa ditandai tidak aktif.
         if stats.is_empty() {
-            return Err("Arumanis mengembalikan 0 desa; sinkron dibatalkan dan data lama dipertahankan".into());
+            return Err("arumanis mengembalikan 0 desa; sinkron dibatalkan dan data lama dipertahankan".into());
         }
         let desa: Vec<DesaRefInput> = stats
             .into_iter()
@@ -133,7 +133,7 @@ impl Syncer {
         } else {
             match client.units().await {
                 Ok(units) if units.is_empty() => {
-                    catatan.push("Arumanis mengembalikan 0 unit SPAM; unit dan Pokmas tidak diperbarui".into());
+                    catatan.push("arumanis mengembalikan 0 unit SPAM; unit dan Pokmas tidak diperbarui".into());
                     None
                 }
                 Ok(units) => Some(units),
@@ -151,7 +151,7 @@ impl Syncer {
         } else {
             match client.pekerjaan().await {
                 Ok(list) if list.is_empty() => {
-                    catatan.push("Arumanis mengembalikan 0 pekerjaan; daftar pekerjaan tidak diperbarui".into());
+                    catatan.push("arumanis mengembalikan 0 pekerjaan; daftar pekerjaan tidak diperbarui".into());
                     None
                 }
                 Ok(list) => Some(
@@ -249,7 +249,7 @@ impl Syncer {
     pub fn spawn_schedule(&self) {
         let menit = self.config.interval_menit;
         if menit == 0 {
-            tracing::info!("sinkron otomatis Arumanis dimatikan (ARUMANIS_SYNC_MENIT=0)");
+            tracing::info!("sinkron otomatis arumanis dimatikan (ARUMANIS_SYNC_MENIT=0)");
             return;
         }
         let syncer = self.clone();

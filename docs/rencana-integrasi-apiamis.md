@@ -15,7 +15,7 @@ Status: 8 November 2026. Bagian 3 selesai. Bagian 4 belum dikerjakan karena `ARU
 
 ## 2. Cocok dengan tujuan arsgis
 
-`docs/rencana-spm-air-minum.md` menyebut tugas utama arsgis adalah data fisik jaringan per unit SPAM. Arumanis sudah menyimpannya sebagai peta perpipaan per pekerjaan, jadi tidak perlu digambar ulang.
+`docs/rencana-spm-air-minum.md` menyebut tugas utama arsgis adalah data fisik jaringan per unit SPAM. arumanis sudah menyimpannya sebagai peta perpipaan per pekerjaan, jadi tidak perlu digambar ulang.
 
 ## 3. Sudah dikerjakan
 
@@ -23,7 +23,7 @@ Status: 8 November 2026. Bagian 3 selesai. Bagian 4 belum dikerjakan karena `ARU
 - **Klasifikasi titik diperbaiki** dengan data nyata: singkatan `RV` (reservoir) dan `BRONCAP` (bronkaptering) sebelumnya jatuh ke `sr`, sehingga angka rekonsiliasi SR salah. Sekarang pencocokan per kata. Hasil pada tiga KMZ: Bojongkasih 1 bronkaptering + 10 titik bernomor; Cikalongkulon 2 bronkaptering + 1 reservoir; Karangwangi 1 bronkaptering + 1 reservoir + 5 titik bernomor.
 - Titik **bernomor** ("BJKASIH 10") tetap tanpa jenis dan masuk ke jenis default yang dipilih editor saat unggah (biasanya `sr`).
 
-## 4. Belum dikerjakan: tarik peta perpipaan dari Arumanis
+## 4. Belum dikerjakan: tarik peta perpipaan dari arumanis
 
 Alur yang dirancang, memakai pola sinkron yang sudah ada:
 

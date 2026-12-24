@@ -61,7 +61,7 @@ export function LoginPage() {
     <div className="gate">
       <div className="gate-card">
         <p className="gate-title">Masuk ke arsgis</p>
-        <p className="gate-sub">Arumanis Geographic Information System</p>
+        <p className="gate-sub">arumanis Geographic Information System</p>
         {mode === 'arumanis' ? (
           <>
             <p className="gate-sub">
