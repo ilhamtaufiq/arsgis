@@ -57,7 +57,7 @@ function kepalaDokumen(
   doc.setTextColor(...ORANYE)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(9)
-  doc.text('ARSGIS - ARUMANIS GEOGRAPHIC INFORMATION SYSTEM', margin, 12)
+  doc.text('arsgis - arumanis Geographic Information System', margin, 12)
   doc.setTextColor(...TINTA)
   doc.setFontSize(18)
   doc.text(bersihkanTeks(judul), margin, 22)
@@ -539,7 +539,7 @@ export function buatPdfPeta(pilihan: PilihanUnduhPeta): jsPDF {
   doc.text(doc.splitTextToSize(bersihkanTeks(catatan), 60), margin + 213, y + 52)
   kakiDokumen(
     doc,
-    'arumanis - Arumanis Geographic Information System (arsgis)',
+    'arumanis - arumanis Geographic Information System (arsgis)',
     tanggalCetak(),
     lebar,
     tinggi,
@@ -633,7 +633,7 @@ export function buatPngPeta(pilihan: PilihanUnduhPeta): Promise<Blob> {
   ctx.fillRect(0, 0, kanvas.width, kanvas.height)
   ctx.fillStyle = WARNA_CSS(ORANYE)
   ctx.font = 'bold 26px sans-serif'
-  ctx.fillText('ARSGIS - PETA VEKTOR SKEMATIK', 48, 52)
+  ctx.fillText('arsgis - Peta Vektor Skematik', 48, 52)
   ctx.fillStyle = WARNA_CSS(TINTA)
   ctx.font = 'bold 44px sans-serif'
   ctx.fillText(pilihan.judul, 48, 104)

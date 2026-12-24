@@ -161,7 +161,7 @@ pub fn wfs_get_capabilities(base_url: &str, metadata: &[MetadataLayer]) -> Strin
          <WFS_Capabilities xmlns=\"http://www.opengis.net/wfs/2.0\" xmlns:ows=\"http://www.opengis.net/ows/1.1\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"2.0.0\">\n\
          \x20 <ows:ServiceIdentification>\n\
          \x20   <ows:Title>arsgis — Layanan fitur SPAM terverifikasi</ows:Title>\n\
-         \x20   <ows:Abstract>Layer publik terverifikasi (aset non-SR, pipa, hidran umum, batas desa) dari arsgis, Arumanis Geographic Information System. Titik SR dan data pelanggan perorangan tidak dilayani. Keluaran GetFeature adalah GeoJSON; WMS GetMap tidak disediakan.</ows:Abstract>\n\
+         \x20   <ows:Abstract>Layer publik terverifikasi (aset non-SR, pipa, hidran umum, batas desa) dari arsgis, arumanis Geographic Information System. Titik SR dan data pelanggan perorangan tidak dilayani. Keluaran GetFeature adalah GeoJSON; WMS GetMap tidak disediakan.</ows:Abstract>\n\
          \x20   <ows:ServiceType>WFS</ows:ServiceType>\n\
          \x20   <ows:ServiceTypeVersion>2.0.0</ows:ServiceTypeVersion>\n\
          \x20 </ows:ServiceIdentification>\n\

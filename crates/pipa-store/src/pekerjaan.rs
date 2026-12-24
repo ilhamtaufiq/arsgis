@@ -1,5 +1,5 @@
-//! Referensi pekerjaan (nama paket) dari Arumanis: sinkron, daftar untuk dropdown, dan pengecekan pemilihan.
-//! Tabel `ref_pekerjaan` hanya ditulis oleh sinkron. Baris yang tidak lagi ada di Arumanis ditandai tidak aktif.
+//! Referensi pekerjaan (nama paket) dari arumanis: sinkron, daftar untuk dropdown, dan pengecekan pemilihan.
+//! Tabel `ref_pekerjaan` hanya ditulis oleh sinkron. Baris yang tidak lagi ada di arumanis ditandai tidak aktif.
 
 use serde::Serialize;
 use sqlx::Row;

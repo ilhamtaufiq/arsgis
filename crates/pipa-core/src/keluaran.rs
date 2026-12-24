@@ -418,7 +418,7 @@ pub struct ProfilWilayah {
 }
 
 pub const ATRIBUSI_KELUARAN: &str =
-    "arumanis — Arumanis Geographic Information System (arsgis); data mengikuti kewenangan instansi terkait";
+    "arumanis — arumanis Geographic Information System (arsgis); data mengikuti kewenangan instansi terkait";
 
 /// Saring daftar sistem untuk profil publik: hanya terverifikasi.
 /// Profil internal memakai seluruh sistem dalam scope pemanggil dan

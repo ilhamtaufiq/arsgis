@@ -52,7 +52,7 @@ export function AdminPage() {
     <main className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col gap-4 p-4 md:p-6">
       <div className="grid gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Admin</h1>
-        <p className="text-sm text-muted-foreground">Kelola pengguna, jaringan, impor, dan sinkron data dari Arumanis.</p>
+        <p className="text-sm text-muted-foreground">Kelola pengguna, jaringan, impor, dan sinkron data dari arumanis.</p>
       </div>
       {me.isPending ? (
         <StatusState tipe="memuat" judul="Memuat…" />
@@ -68,7 +68,7 @@ export function AdminPage() {
             <TabsTrigger value="pengguna" className="min-h-11 px-3">Pengguna</TabsTrigger>
             <TabsTrigger value="jaringan" className="min-h-11 px-3">Jaringan</TabsTrigger>
             <TabsTrigger value="impor" className="min-h-11 px-3">Impor</TabsTrigger>
-            <TabsTrigger value="sinkron" className="min-h-11 px-3">Sinkron Arumanis</TabsTrigger>
+            <TabsTrigger value="sinkron" className="min-h-11 px-3">Sinkron arumanis</TabsTrigger>
           </TabsList>
               <TabsContent value="pengguna" className="flex flex-col gap-4">
                 <UsersTab currentUser={user.username} />
@@ -435,7 +435,7 @@ const STATUS_VARIANT: Record<SyncRun['status'], 'default' | 'secondary' | 'destr
   berjalan: 'outline',
 }
 
-/** Riwayat sinkron data desa, unit SPAM, dan Pokmas dari Arumanis, dengan tombol sinkron manual. */
+/** Riwayat sinkron data desa, unit SPAM, dan Pokmas dari arumanis, dengan tombol sinkron manual. */
 function SyncTab() {
   const queryClient = useQueryClient()
   const runs = useQuery({
@@ -459,9 +459,9 @@ function SyncTab() {
     <Card className="w-fit max-w-full">
       <CardHeader className="flex flex-row items-start justify-between gap-4">
         <div className="grid gap-1.5">
-          <CardTitle className="text-base">Sinkron data SPM dari Arumanis</CardTitle>
+          <CardTitle className="text-base">Sinkron data SPM dari arumanis</CardTitle>
           <CardDescription>
-            Desa, capaian, unit SPAM, dan Pokmas dibaca dari Arumanis. arsgis tidak menulis balik.{' '}
+            Desa, capaian, unit SPAM, dan Pokmas dibaca dari arumanis. arsgis tidak menulis balik.{' '}
             {interval > 0 ? `Sinkron otomatis tiap ${interval} menit.` : 'Sinkron otomatis dimatikan.'}
           </CardDescription>
         </div>

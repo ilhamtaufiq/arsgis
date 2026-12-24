@@ -1,6 +1,6 @@
 # Berkontribusi ke arsgis
 
-Repo ini adalah arsgis (Arumanis Geographic Information System), sistem informasi geografis untuk pemetaan jaringan perpipaan SPAM dalam ekosistem arumanis, project kolektif dengan sumber terbuka untuk air minum dan sanitasi Kabupaten Cianjur. arumanis bukan kanal resmi Pemerintah Kabupaten Cianjur.
+Repo ini adalah arsgis (arumanis Geographic Information System), sistem informasi geografis untuk pemetaan jaringan perpipaan SPAM dalam ekosistem arumanis, project kolektif dengan sumber terbuka untuk air minum dan sanitasi Kabupaten Cianjur. arumanis bukan kanal resmi Pemerintah Kabupaten Cianjur.
 
 Kode di repo ini berlisensi [MIT](LICENSE), Copyright (c) 2025 arumanis. Dengan mengirim kontribusi, Anda menyetujui kontribusi tersebut dilisensikan dengan lisensi yang sama. Keterbukaan kode tidak serta-merta membuka data: data yang ditampilkan atau dikelola aplikasi ini (apabila ada) mengacu pada instansi terkait di Pemerintah Kabupaten Cianjur dan hanya dapat digunakan sesuai kewenangan, izin, serta tujuan yang ditetapkan instansi tersebut. Permintaan informasi publik diajukan melalui [PPID Kabupaten Cianjur](https://ppid.cianjurkab.go.id/), sedangkan dataset yang telah diterbitkan untuk publik tersedia melalui [Open Data Kabupaten Cianjur](https://opendata.cianjurkab.go.id/), masing-masing mengikuti ketentuan layanan tersebut. Lisensi MIT mencakup kode, bukan data, kredensial, domain, atau nama dan logo arumanis.
 
@@ -66,4 +66,4 @@ Geometri jaringan dan data pelanggan adalah data milik arsgis di PostGIS; data h
 | [arumanis](https://github.com/ilhamtaufiq/arumanis) | Portal utama dan dashboard arumanis+ |
 | [apiamis](https://github.com/ilhamtaufiq/apiamis) | Backend API dan sumber kebenaran data |
 | [arumanis-pengawasan](https://github.com/ilhamtaufiq/arumanis-pengawasan) | Panel pengawas lapangan |
-| [arsgis](https://github.com/ilhamtaufiq/arsgis) | Arumanis Geographic Information System — pemetaan jaringan perpipaan SPAM |
+| [arsgis](https://github.com/ilhamtaufiq/arsgis) | arumanis Geographic Information System — pemetaan jaringan perpipaan SPAM |

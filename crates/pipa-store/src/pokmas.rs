@@ -1,4 +1,4 @@
-//! Pokmas efektif per desa. Data hasil sinkron Arumanis (`ref_pokmas`) bisa digantikan koreksi
+//! Pokmas efektif per desa. Data hasil sinkron arumanis (`ref_pokmas`) bisa digantikan koreksi
 //! yang diisi langsung di arsgis (`pokmas_override`). Modul ini tidak menyentuh database.
 
 use serde::{Deserialize, Serialize};

@@ -1,10 +1,10 @@
 # Architecture: arsgis map tools (a rebuild of Ruang Kita's core map, draw/measure and export)
 
-Built from `replica/recon.md` and `replica/features.csv` (2026-11-08). arsgis already exists, so this is a plan to extend it, not to start fresh. Nothing below changes the Arumanis sync, the pipe network features or the PMTiles basemap.
+Built from `replica/recon.md` and `replica/features.csv` (2026-11-08). arsgis already exists, so this is a plan to extend it, not to start fresh. Nothing below changes the arumanis sync, the pipe network features or the PMTiles basemap.
 
 ## What arsgis already has (from README and file list, verify with `/replica-diff`)
 
-Rust axum API with cookie login and roles (viewer, editor, admin), PostGIS features by bbox, KML import to staging, desa boundaries and SPM coverage, Arumanis sync, a React map with search (`Search.tsx`), legend (`Legend.tsx`), dashboard, admin and landing/login pages. I have not read the front-end code, so "has" means a file of that name exists.
+Rust axum API with cookie login and roles (viewer, editor, admin), PostGIS features by bbox, KML import to staging, desa boundaries and SPM coverage, arumanis sync, a React map with search (`Search.tsx`), legend (`Legend.tsx`), dashboard, admin and landing/login pages. I have not read the front-end code, so "has" means a file of that name exists.
 
 ## Stack
 
@@ -65,7 +65,7 @@ New routes, 12 plus 1 optional. Existing routes are unchanged.
 The proxy is optional and only for hosts already in `layer_catalog.url`. It must never accept an arbitrary URL (SSRF). Layers a user adds through ArcGIS REST or GeoServer in GeoData stay browser-only and session-only.
 
 Webhooks in or out: none.
-Jobs: none new. The Arumanis sync stays as is. `load-wilayah` is a manual CLI run when BPS or BIG data is refreshed.
+Jobs: none new. The arumanis sync stays as is. `load-wilayah` is a manual CLI run when BPS or BIG data is refreshed.
 
 Public data sources only, with arsgis's own keys where needed. Nothing from the original's private endpoints.
 
