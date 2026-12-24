@@ -23,6 +23,7 @@ import {
   type KotakPeta,
   type ProyeksiPeta,
 } from './keluaranLogika'
+import { gambarFooterDisclaimer } from '../disclaimerLaporan'
 
 const KREM: [number, number, number] = [250, 247, 240]
 const TINTA: [number, number, number] = [31, 27, 22]
@@ -76,22 +77,29 @@ function kakiDokumen(
   tinggi: number,
   margin: number,
 ): void {
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(8)
-  doc.setTextColor(...ABU)
-  doc.text(
-    bersihkanTeks(
-      `${atribusi} | Tanggal data ${tanggalData} | Dicetak ${tanggalCetak()}`,
-    ),
-    margin,
-    tinggi - 10,
-  )
-  doc.text(
-    'Peta vektor skematik dari geometri data, tanpa basemap raster.',
-    lebar - margin,
-    tinggi - 10,
-    { align: 'right' },
-  )
+  // Footer disclaimer di setiap halaman; atribusi dan tanggal existing
+  // tetap tampil sebagai label kanan di atas redaksi.
+  const total = doc.getNumberOfPages()
+  for (let halaman = 1; halaman <= total; halaman++) {
+    doc.setPage(halaman)
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(8)
+    doc.setTextColor(...ABU)
+    doc.text(
+      bersihkanTeks(
+        `${atribusi} | Tanggal data ${tanggalData} | Dicetak ${tanggalCetak()}`,
+      ),
+      margin,
+      tinggi - 23,
+    )
+    gambarFooterDisclaimer(doc, {
+      lebar,
+      tinggi,
+      margin,
+      labelKanan: `Halaman ${halaman} dari ${total}`,
+      warnaTeks: ABU,
+    })
+  }
 }
 
 function tabelBaris(
@@ -364,7 +372,7 @@ export function buatPdfProfil(profil: ProfilWilayah): jsPDF {
   }
 
   for (const sistem of profil.sistem) {
-    if (y > tinggi - 78) {
+    if (y > tinggi - 88) {
       doc.addPage()
       y = 20
     }
@@ -459,7 +467,7 @@ export function buatPdfAlbum(album: AlbumPeta): jsPDF {
     lebar,
     margin,
   )
-  const kotak: KotakPeta = { x: margin, y, lebar: 300, tinggi: tinggi - y - 18 }
+  const kotak: KotakPeta = { x: margin, y, lebar: 300, tinggi: tinggi - y - 27 }
   gambarPetaPdf(doc, gabungFitur(album.fitur, album.perumdam), kotak, false)
   const panelX = margin + 308
   legendaPdf(doc, panelX, y + 4)
@@ -527,7 +535,7 @@ export function buatPdfPeta(pilihan: PilihanUnduhPeta): jsPDF {
   const tinggi = 210
   const margin = 12
   const y = kepalaDokumen(doc, pilihan.judul, pilihan.keterangan, lebar, margin)
-  const kotak: KotakPeta = { x: margin, y, lebar: 205, tinggi: tinggi - y - 18 }
+  const kotak: KotakPeta = { x: margin, y, lebar: 205, tinggi: tinggi - y - 27 }
   const { srDibuang } = gambarPetaPdf(doc, pilihan.fitur, kotak, pilihan.sertakanSr)
   legendaPdf(doc, margin + 213, y + 4, pilihan.sertakanSr)
   doc.setFont('helvetica', 'normal')

@@ -9,6 +9,11 @@ import type {
   TabelLaporan,
 } from './laporanPdf'
 import { LEGENDA_KECEPATAN, warnaKecepatan, warnaTekanan } from './simulasi'
+import {
+  DISCLAIMER_LAPORAN,
+  TINGGI_FOOTER_DISCLAIMER_MM,
+  gambarFooterDisclaimer,
+} from './disclaimerLaporan'
 
 /**
  * Rendering laporan simulasi menjadi PDF A4 profesional dengan jsPDF.
@@ -33,7 +38,7 @@ const TINGGI = 297
 const MARGIN = 16
 const LEBAR_ISI = LEBAR - MARGIN * 2
 const ATAS = 24
-const BAWAH = TINGGI - 18
+const BAWAH = TINGGI - TINGGI_FOOTER_DISCLAIMER_MM - 6
 
 type Rgb = [number, number, number]
 const INK: Rgb = [28, 25, 23]
@@ -954,7 +959,7 @@ class Penyusun {
     }
     // Skema jaringan model sebagai elemen visual sampul (bukan peta berskala).
     const skemaSampul = laporan.skema
-    if (skemaSampul && skemaSampul.nodes.length > 1 && y < 222) {
+    if (skemaSampul && skemaSampul.nodes.length > 1 && y < 205) {
       const yAtasSkema = Math.max(y + 7, 196)
       const tinggiSkema = 42
       this.aturFont(7.5, true, REDUP)
@@ -987,12 +992,14 @@ class Penyusun {
         this.doc.circle(px(node.lng), py(node.lat), node.jenis === 'junction' ? 1.5 : 2.1, 'F')
       }
     }
-    this.aturFont(8.5, false, REDUP)
-    this.doc.text(
-      'Dokumen kerja arsgis. Bukan dokumen resmi pemerintah; data resmi mengikuti kanal instansi terkait.',
-      MARGIN,
-      TINGGI - 20,
-    )
+    this.aturFont(6.5, false, REDUP)
+    const barisDisclaimer = this.doc.splitTextToSize(
+      DISCLAIMER_LAPORAN,
+      LEBAR_ISI,
+    ) as string[]
+    barisDisclaimer.slice(0, 3).forEach((b, i) => {
+      this.doc.text(b, MARGIN, TINGGI - 24 + i * 3.4)
+    })
     this.aturFont(8.5, true, PUTIH)
     this.doc.text('arsgis - Laporan Simulasi EPANET', MARGIN, TINGGI - 3.8)
   }
@@ -1083,17 +1090,17 @@ class Penyusun {
       this.doc.line(MARGIN, 16, MARGIN + LEBAR_ISI, 16)
       this.doc.setFillColor(...AKSEN)
       this.doc.rect(MARGIN, 15.7, 12, 0.6, 'F')
-      // Footer.
-      this.doc.setDrawColor(...GARIS)
-      this.doc.line(MARGIN, TINGGI - 14, MARGIN + LEBAR_ISI, TINGGI - 14)
-      this.aturFont(7.5, false, REDUP)
-      this.doc.text('arsgis — Laporan Simulasi EPANET', MARGIN, TINGGI - 9)
-      const kanan = `${this.laporan.dibuatPadaSingkatLabel} · Halaman ${halaman} dari ${total}`
-      this.doc.text(
-        bersihkanTeksPdf(kanan),
-        MARGIN + LEBAR_ISI - this.doc.getTextWidth(bersihkanTeksPdf(kanan)),
-        TINGGI - 9,
-      )
+      // Footer disclaimer; tanggal dan nomor halaman tetap di kanan.
+      gambarFooterDisclaimer(this.doc, {
+        lebar: LEBAR,
+        tinggi: TINGGI,
+        margin: MARGIN,
+        labelKanan: bersihkanTeksPdf(
+          `${this.laporan.dibuatPadaSingkatLabel} - Halaman ${halaman} dari ${total}`,
+        ),
+        warnaGaris: GARIS,
+        warnaTeks: REDUP,
+      })
     }
     return this.doc
   }

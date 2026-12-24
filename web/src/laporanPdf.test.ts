@@ -251,6 +251,9 @@ describe('buatPdfLaporan', () => {
       const bytes = new Uint8Array(doc.output('arraybuffer'))
       expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-')
       expect(doc.getNumberOfPages()).toBeGreaterThan(1)
+      expect(doc.output()).toContain(
+        'Dokumen ini dihasilkan oleh Arumanis hanya untuk kepentingan',
+      )
     }
   })
 

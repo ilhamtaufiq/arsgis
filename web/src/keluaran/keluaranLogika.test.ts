@@ -156,6 +156,7 @@ describe('PDF keluaran', () => {
     expect(Math.round(doc.internal.pageSize.getHeight())).toBe(297)
     const teks = doc.output()
     expect(teks).toContain('Profil Desa Contoh')
+    expect(teks).toContain('Dokumen ini dihasilkan oleh Arumanis hanya untuk kepentingan')
     expect(teks).toContain('SPAM Contoh')
     expect(teks.toLowerCase()).not.toContain('nama_pelanggan')
   })

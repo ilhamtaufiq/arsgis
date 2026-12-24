@@ -23,6 +23,7 @@ pub use pelanggan::{
 };
 
 pub mod pelanggan_csv;
+pub mod disclaimer;
 pub mod keuangan;
 pub mod profil;
 pub mod interop;
