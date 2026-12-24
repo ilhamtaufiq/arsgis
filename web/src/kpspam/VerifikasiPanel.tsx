@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { StatusState } from '@/components/shared/StatusState'
 import { formatAngka, formatTanggal } from '../format'
+import { DISCLAIMER_LAPORAN } from '../disclaimerLaporan'
 import { LABEL_JENIS } from '../asetForm'
 import type { FeatureType } from '../types'
 import { AkurasiTitikForm } from './AkurasiTitikForm'
@@ -745,6 +746,7 @@ function cetakBeritaAcara(ba: BeritaAcara, statusData: string) {
   .tanda { display: flex; justify-content: space-between; margin-top: 64px; }
   .tanda div { text-align: center; min-width: 200px; }
   .nama { margin-top: 72px; text-decoration: underline; }
+  .kaki { margin-top: 48px; border-top: 1px solid #ccc; padding-top: 8px; font-size: 10px; color: #555; }
 </style></head><body>
 <h1>Berita Acara Verifikasi Data SPAM</h1>
 <table>${baris.map(([k, v]) => `<tr><td>${lolosHtml(k)}</td><td>: ${lolosHtml(v)}</td></tr>`).join('')}</table>
@@ -754,6 +756,7 @@ oleh kepala desa dan ketua pengelola.</p>
   <div>Kepala Desa<p class="nama">${lolosHtml(ba.nama_kepala_desa)}</p></div>
   <div>Ketua Pengelola<p class="nama">${lolosHtml(ba.nama_ketua_pengelola)}</p></div>
 </div>
+<div class="kaki">${DISCLAIMER_LAPORAN}</div>
 </body></html>`)
   jendela.document.close()
   jendela.focus()

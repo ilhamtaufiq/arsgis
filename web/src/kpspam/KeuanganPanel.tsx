@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '@/components/ui/button'
+import { DISCLAIMER_LAPORAN } from '../disclaimerLaporan'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { StatusState } from '@/components/shared/StatusState'
 import {
@@ -1128,6 +1129,9 @@ function BagianPembayaran({
                 {kwitansi.divoid_pada
                   ? ` · di-void oleh ${kwitansi.divoid_oleh}: ${kwitansi.void_alasan}`
                   : ''}
+              </p>
+              <p className="border-t border-neutral-300 pt-2 text-xs text-neutral-600">
+                {DISCLAIMER_LAPORAN}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">

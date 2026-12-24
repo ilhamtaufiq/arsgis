@@ -845,6 +845,8 @@ mod tests {
         let teks = String::from_utf8_lossy(&xlsx);
         assert!(teks.contains("kode_simspam"));
         assert!(teks.contains("sumber_keuangan"));
+        assert!(teks.contains(crate::disclaimer::DISCLAIMER_LAPORAN));
+        assert_eq!(teks.matches("<oddFooter>").count(), 2);
 
         let mut manual = baris_contoh();
         manual.iuran_manual_rp = Some(1_000_000);

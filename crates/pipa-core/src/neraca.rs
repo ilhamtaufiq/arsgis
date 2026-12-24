@@ -885,7 +885,25 @@ pub fn buat_xlsx(nama_lembar: &str, header: &[&str], baris: &[Vec<SelXlsx>]) -> 
     for (i, b) in baris.iter().enumerate() {
         tulis_baris(&mut lembar, i + 2, b);
     }
-    lembar.push_str("</sheetData></worksheet>");
+    lembar.push_str("</sheetData>");
+    lembar.push_str(&header_footer_disclaimer());
+    lembar.push_str("</worksheet>");
+
+    // Sheet Catatan berisi disclaimer utuh; sheet data tidak diubah
+    // strukturnya agar konsumen mesin (mis. SIMAMAD) tidak terganggu.
+    let mut catatan = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
+         <worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">\
+         <sheetData>",
+    );
+    tulis_baris(
+        &mut catatan,
+        1,
+        &[SelXlsx::Teks(crate::disclaimer::DISCLAIMER_LAPORAN.to_string())],
+    );
+    catatan.push_str("</sheetData>");
+    catatan.push_str(&header_footer_disclaimer());
+    catatan.push_str("</worksheet>");
 
     let nama = xml_escape(nama_lembar);
     let bagian: Vec<(&str, String)> = vec![
@@ -897,6 +915,7 @@ pub fn buat_xlsx(nama_lembar: &str, header: &[&str], baris: &[Vec<SelXlsx>]) -> 
              <Default Extension=\"xml\" ContentType=\"application/xml\"/>\
              <Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>\
              <Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>\
+             <Override PartName=\"/xl/worksheets/sheet2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>\
              </Types>"
                 .to_string(),
         ),
@@ -914,7 +933,7 @@ pub fn buat_xlsx(nama_lembar: &str, header: &[&str], baris: &[Vec<SelXlsx>]) -> 
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
                  <workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" \
                  xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\
-                 <sheets><sheet name=\"{nama}\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"
+                 <sheets><sheet name=\"{nama}\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"Catatan\" sheetId=\"2\" r:id=\"rId2\"/></sheets></workbook>"
             ),
         ),
         (
@@ -922,12 +941,28 @@ pub fn buat_xlsx(nama_lembar: &str, header: &[&str], baris: &[Vec<SelXlsx>]) -> 
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
              <Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
              <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>\
+             <Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet2.xml\"/>\
              </Relationships>"
                 .to_string(),
         ),
         ("xl/worksheets/sheet1.xml", lembar),
+        ("xl/worksheets/sheet2.xml", catatan),
     ];
     zip_stored(&bagian)
+}
+
+/// Elemen pageMargins + headerFooter standar OOXML berisi disclaimer
+/// utuh sebagai footer cetak (oddFooter, rata tengah, 8pt). Redaksi
+/// 315 karakter melebihi batas footer cetak Microsoft Excel (255
+/// karakter termasuk kode format), sehingga Excel mungkin memotong
+/// tampilan footer saat mencetak; LibreOffice menampilkan redaksi
+/// utuh dan catatan di sheet Catatan adalah jaminan terbaca.
+fn header_footer_disclaimer() -> String {
+    format!(
+        "<pageMargins left=\"0.4\" right=\"0.4\" top=\"0.6\" bottom=\"0.6\" header=\"0.3\" footer=\"0.3\"/>\
+         <headerFooter><oddFooter>&amp;C&amp;8{}</oddFooter></headerFooter>",
+        xml_escape(crate::disclaimer::DISCLAIMER_LAPORAN)
+    )
 }
 
 /// Ekspor xlsx tabel neraca per sistem; kolom angka ditulis numerik.
@@ -1405,6 +1440,11 @@ mod tests {
         assert!(teks.contains("xl/worksheets/sheet1.xml"));
         assert!(teks.contains("<v>940</v>"));
         assert!(teks.contains("Sistem 1"));
+        // Disclaimer utuh di sheet Catatan dan sebagai oddFooter di
+        // semua sheet; struktur sheet data tidak berubah.
+        assert!(teks.contains("Catatan"));
+        assert!(teks.contains(crate::disclaimer::DISCLAIMER_LAPORAN));
+        assert_eq!(teks.matches("<oddFooter>").count(), 2);
         // Akhir direktori zip ada di ekor berkas.
         assert!(xlsx.windows(4).any(|w| w == [0x50, 0x4b, 0x05, 0x06]));
     }
