@@ -885,7 +885,9 @@ pub fn buat_xlsx(nama_lembar: &str, header: &[&str], baris: &[Vec<SelXlsx>]) -> 
     for (i, b) in baris.iter().enumerate() {
         tulis_baris(&mut lembar, i + 2, b);
     }
-    lembar.push_str("</sheetData></worksheet>");
+    lembar.push_str("</sheetData>");
+    lembar.push_str(&header_footer_disclaimer());
+    lembar.push_str("</worksheet>");
 
     // Sheet Catatan berisi disclaimer utuh; sheet data tidak diubah
     // strukturnya agar konsumen mesin (mis. SIMAMAD) tidak terganggu.
@@ -899,7 +901,9 @@ pub fn buat_xlsx(nama_lembar: &str, header: &[&str], baris: &[Vec<SelXlsx>]) -> 
         1,
         &[SelXlsx::Teks(crate::disclaimer::DISCLAIMER_LAPORAN.to_string())],
     );
-    catatan.push_str("</sheetData></worksheet>");
+    catatan.push_str("</sheetData>");
+    catatan.push_str(&header_footer_disclaimer());
+    catatan.push_str("</worksheet>");
 
     let nama = xml_escape(nama_lembar);
     let bagian: Vec<(&str, String)> = vec![
@@ -945,6 +949,20 @@ pub fn buat_xlsx(nama_lembar: &str, header: &[&str], baris: &[Vec<SelXlsx>]) -> 
         ("xl/worksheets/sheet2.xml", catatan),
     ];
     zip_stored(&bagian)
+}
+
+/// Elemen pageMargins + headerFooter standar OOXML berisi disclaimer
+/// utuh sebagai footer cetak (oddFooter, rata tengah, 8pt). Redaksi
+/// 315 karakter melebihi batas footer cetak Microsoft Excel (255
+/// karakter termasuk kode format), sehingga Excel mungkin memotong
+/// tampilan footer saat mencetak; LibreOffice menampilkan redaksi
+/// utuh dan catatan di sheet Catatan adalah jaminan terbaca.
+fn header_footer_disclaimer() -> String {
+    format!(
+        "<pageMargins left=\"0.4\" right=\"0.4\" top=\"0.6\" bottom=\"0.6\" header=\"0.3\" footer=\"0.3\"/>\
+         <headerFooter><oddFooter>&amp;C&amp;8{}</oddFooter></headerFooter>",
+        xml_escape(crate::disclaimer::DISCLAIMER_LAPORAN)
+    )
 }
 
 /// Ekspor xlsx tabel neraca per sistem; kolom angka ditulis numerik.
@@ -1422,9 +1440,11 @@ mod tests {
         assert!(teks.contains("xl/worksheets/sheet1.xml"));
         assert!(teks.contains("<v>940</v>"));
         assert!(teks.contains("Sistem 1"));
-        // Disclaimer utuh di sheet Catatan, sheet data tidak berubah.
+        // Disclaimer utuh di sheet Catatan dan sebagai oddFooter di
+        // semua sheet; struktur sheet data tidak berubah.
         assert!(teks.contains("Catatan"));
         assert!(teks.contains(crate::disclaimer::DISCLAIMER_LAPORAN));
+        assert_eq!(teks.matches("<oddFooter>").count(), 2);
         // Akhir direktori zip ada di ekor berkas.
         assert!(xlsx.windows(4).any(|w| w == [0x50, 0x4b, 0x05, 0x06]));
     }
