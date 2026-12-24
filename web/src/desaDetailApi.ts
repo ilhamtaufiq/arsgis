@@ -113,7 +113,7 @@ export function simpanDesaPokmas(id: number, isian: IsianPokmas): Promise<void> 
   })
 }
 
-/** Kembalikan Pokmas ke data Arumanis dengan menghapus koreksi. */
+/** Kembalikan Pokmas ke data arumanis dengan menghapus koreksi. */
 export function hapusDesaPokmas(id: number): Promise<void> {
   return kirimPokmas(`/api/v1/desa/${id}/pokmas`, { method: 'DELETE' })
 }

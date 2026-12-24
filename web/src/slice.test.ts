@@ -15,7 +15,7 @@ const row = (over: Partial<CatalogRow> = {}): CatalogRow => ({
   slug: 'cakupan-spm',
   nama: 'Cakupan SPM per desa',
   kategori: 'SPM air minum',
-  sumber: 'Arumanis (sinkron)',
+  sumber: 'arumanis (sinkron)',
   kind: 'internal',
   url: null,
   params: { internalKey: 'cakupan-spm' },
@@ -66,7 +66,7 @@ describe('chip dan tag BARU', () => {
 
 describe('filterLayers', () => {
   const list = [
-    layer({ slug: 'a', nama: 'Cakupan SPM', kategori: 'SPM', sumber: 'Arumanis', kind: 'internal' }),
+    layer({ slug: 'a', nama: 'Cakupan SPM', kategori: 'SPM', sumber: 'arumanis', kind: 'internal' }),
     layer({ slug: 'b', nama: 'Batas provinsi', kategori: 'Administrasi', sumber: 'BIG', kind: 'wms' }),
     layer({ slug: 'c', nama: 'Gempa dirasakan', kategori: 'Bencana', sumber: 'BMKG', kind: 'feature' }),
   ]

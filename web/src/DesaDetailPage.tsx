@@ -79,7 +79,7 @@ export function DesaDetailPage({ id }: { id: number }) {
             <CardHeader>
               <CardTitle className="text-base">Unit SPAM</CardTitle>
               <CardDescription>
-                {d.units.length} unit aktif di desa ini · data existing (anggaran &amp; capaian per tahun) dari Arumanis
+                {d.units.length} unit aktif di desa ini · data existing (anggaran &amp; capaian per tahun) dari arumanis
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -149,7 +149,7 @@ function UnitExisting({ u }: { u: UnitDesa }) {
   if (existingKosong(u)) {
     return (
       <p className="text-xs text-muted-foreground">
-        Data existing (anggaran, status, capaian per tahun) belum tersedia dari Arumanis untuk unit ini.
+        Data existing (anggaran, status, capaian per tahun) belum tersedia dari arumanis untuk unit ini.
       </p>
     )
   }
@@ -269,8 +269,8 @@ function PokmasCard({ id, role }: { id: number; role: Role | null }) {
 
             <p className="text-xs text-muted-foreground">
               {data.sumber === 'override'
-                ? `Dikoreksi di arsgis${data.koreksi ? ` oleh ${data.koreksi.diperbarui_oleh} pada ${data.koreksi.diperbarui_pada}` : ''}. Data hasil sinkron Arumanis tidak ikut berubah.`
-                : 'Data hasil sinkron dari Arumanis.'}
+                ? `Dikoreksi di arsgis${data.koreksi ? ` oleh ${data.koreksi.diperbarui_oleh} pada ${data.koreksi.diperbarui_pada}` : ''}. Data hasil sinkron arumanis tidak ikut berubah.`
+                : 'Data hasil sinkron dari arumanis.'}
               {data.koreksi?.catatan ? ` Catatan: ${data.koreksi.catatan}` : ''}
             </p>
 
@@ -286,7 +286,7 @@ function PokmasCard({ id, role }: { id: number; role: Role | null }) {
                     disabled={sedangKirim}
                     onClick={() => setKonfirmasiKembali(true)}
                   >
-                    Kembalikan ke data Arumanis
+                    Kembalikan ke data arumanis
                   </Button>
                 )}
               </div>
@@ -296,8 +296,8 @@ function PokmasCard({ id, role }: { id: number; role: Role | null }) {
 
         <ConfirmDialog
           open={konfirmasiKembali}
-          judul="Kembalikan ke data Arumanis?"
-          pesan="Koreksi Pokmas yang tersimpan di arsgis akan dihapus. Data hasil sinkron Arumanis dipakai lagi."
+          judul="Kembalikan ke data arumanis?"
+          pesan="Koreksi Pokmas yang tersimpan di arsgis akan dihapus. Data hasil sinkron arumanis dipakai lagi."
           labelAksi="Ya, kembalikan"
           nada="bahaya"
           sibuk={kembalikan.isPending}
@@ -318,7 +318,7 @@ function SumberBadge({ sumber }: { sumber: SumberPokmas }) {
   return sumber === 'override' ? (
     <Badge>Koreksi arsgis</Badge>
   ) : (
-    <Badge variant="secondary">Data Arumanis</Badge>
+    <Badge variant="secondary">Data arumanis</Badge>
   )
 }
 

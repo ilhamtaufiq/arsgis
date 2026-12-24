@@ -906,7 +906,7 @@ impl Store {
 }
 
 // ---------------------------------------------------------------------------
-// Referensi SPM air minum (hasil sinkron Arumanis dan batas desa)
+// Referensi SPM air minum (hasil sinkron arumanis dan batas desa)
 // ---------------------------------------------------------------------------
 
 /// Satu poligon batas desa. `geometry` dalam teks GeoJSON (Polygon atau MultiPolygon).
@@ -983,7 +983,7 @@ pub struct ApplyResult {
     pub jumlah_desa: i64,
     pub jumlah_unit: i64,
     pub jumlah_pokmas: i64,
-    /// Unit yang desanya tidak ada di daftar desa Arumanis, sehingga dilewati.
+    /// Unit yang desanya tidak ada di daftar desa arumanis, sehingga dilewati.
     pub unit_dilewati: i64,
     pub desa_tanpa_batas: i64,
 }
@@ -1068,7 +1068,7 @@ impl Store {
     }
 
     /// Terapkan hasil sinkron dalam satu transaksi. `units` None berarti unit dan Pokmas tidak disentuh
-    /// (misalnya token Arumanis belum diatur). Baris yang tidak lagi ada di Arumanis ditandai tidak aktif.
+    /// (misalnya token arumanis belum diatur). Baris yang tidak lagi ada di arumanis ditandai tidak aktif.
     pub async fn apply_sync(
         &self,
         desa: &[DesaRefInput],
@@ -1417,7 +1417,7 @@ impl Store {
         Ok(true)
     }
 
-    /// Hapus koreksi Pokmas sehingga desa kembali ke data Arumanis. Tanpa efek bila tidak ada koreksi.
+    /// Hapus koreksi Pokmas sehingga desa kembali ke data arumanis. Tanpa efek bila tidak ada koreksi.
     /// Bila ada koreksi yang dihapus, isinya tercatat di `pokmas_riwayat` sebagai aksi 'hapus'.
     pub async fn hapus_pokmas_koreksi(&self, desa_id: i64, oleh: &str) -> Result<(), StoreError> {
         let mut tx = self.pool.begin().await?;
@@ -1480,7 +1480,7 @@ impl Store {
             .is_some())
     }
 
-    /// Pokmas hasil sinkron Arumanis untuk satu desa.
+    /// Pokmas hasil sinkron arumanis untuk satu desa.
     async fn pokmas_sinkron(&self, desa_id: i64) -> Result<Option<PokmasDesa>, StoreError> {
         Ok(sqlx::query(
             "SELECT nama, perdes, konflik, kepala, bendahara, sekretaris, sumber_unit_ids \
@@ -1614,7 +1614,7 @@ pub struct KelengkapanDesa {
     pub punya_batas: bool,
     pub punya_pokmas: bool,
     pub pokmas_konflik: bool,
-    /// SR tercatat di Arumanis (jumlah capaian unit).
+    /// SR tercatat di arumanis (jumlah capaian unit).
     pub sr_tercatat: i64,
     /// SR yang sudah dipetakan di arsgis (fitur sr di unit-unit desa).
     pub sr_peta: i64,

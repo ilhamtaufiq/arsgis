@@ -1,5 +1,5 @@
-//! Sinkron data referensi SPM air minum dari Arumanis (APIAMIS), dan pembaca batas desa GeoJSON.
-//! Hanya membaca dari Arumanis. Tidak bergantung pada database arsgis.
+//! Sinkron data referensi SPM air minum dari arumanis (APIAMIS), dan pembaca batas desa GeoJSON.
+//! Hanya membaca dari arumanis. Tidak bergantung pada database arsgis.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,17 +9,17 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum SyncError {
-    #[error("permintaan ke Arumanis gagal: {0}")]
+    #[error("permintaan ke arumanis gagal: {0}")]
     Http(#[from] reqwest::Error),
-    #[error("Arumanis menjawab {status} untuk {url}")]
+    #[error("arumanis menjawab {status} untuk {url}")]
     Status { status: u16, url: String },
-    #[error("data dari Arumanis tidak sesuai format: {0}")]
+    #[error("data dari arumanis tidak sesuai format: {0}")]
     Format(String),
     #[error("GeoJSON batas desa tidak valid: {0}")]
     Geojson(String),
 }
 
-/// Angka dari Arumanis bisa berupa angka, string angka, atau null. Null dan teks tidak valid menjadi 0.
+/// Angka dari arumanis bisa berupa angka, string angka, atau null. Null dan teks tidak valid menjadi 0.
 fn lenient_i64<'de, D: Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
     Ok(match Value::deserialize(d)? {
         Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)).unwrap_or(0),
@@ -89,7 +89,7 @@ pub struct Achievement {
     pub jumlah_bjp_kk: i64,
 }
 
-/// Teks opsional dari Arumanis: string dipangkas, angka/bool dijadikan teks, kosong/null menjadi None.
+/// Teks opsional dari arumanis: string dipangkas, angka/bool dijadikan teks, kosong/null menjadi None.
 fn lenient_opt_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     Ok(match Value::deserialize(d)? {
         Value::String(s) => clean(Some(&s)),
@@ -150,7 +150,7 @@ pub struct Unit {
     pub lokasi_detail: Option<String>,
 }
 
-/// Capaian unit: jumlah seluruh rekam tahunan (acuan s/d 2025 + integrasi 2026+), sama dengan Arumanis.
+/// Capaian unit: jumlah seluruh rekam tahunan (acuan s/d 2025 + integrasi 2026+), sama dengan arumanis.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Capaian {
     pub sr: i64,
@@ -170,7 +170,7 @@ impl Unit {
     }
 }
 
-/// Pokmas tingkat desa. Di Arumanis pengelola disimpan per unit, jadi arsgis menurunkannya per desa.
+/// Pokmas tingkat desa. Di arumanis pengelola disimpan per unit, jadi arsgis menurunkannya per desa.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PokmasDesa {
     pub desa_id: i64,
@@ -266,7 +266,7 @@ pub fn parse_batas_desa(json: &str) -> Result<Vec<BatasDesa>, SyncError> {
     Ok(out)
 }
 
-/// Angka opsional dari Arumanis: null, angka, atau string angka. Teks lain dianggap kosong.
+/// Angka opsional dari arumanis: null, angka, atau string angka. Teks lain dianggap kosong.
 fn lenient_opt_i64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
     Ok(match Value::deserialize(d)? {
         Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
@@ -288,7 +288,7 @@ pub struct Pekerjaan {
     pub tahun: Option<i64>,
 }
 
-/// Klien baca Arumanis. Dua cara masuk untuk endpoint yang butuh login:
+/// Klien baca arumanis. Dua cara masuk untuk endpoint yang butuh login:
 /// - `api_key` (disarankan untuk layanan): header `X-API-Key`, jalur `/public/v1/*`, tidak kedaluwarsa.
 /// - `token` (Sanctum, umur terbatas): header Bearer, jalur internal. Dipakai bila tidak ada kunci API.
 pub struct ArumanisClient {
@@ -326,7 +326,7 @@ struct Meta {
     last_page: i64,
 }
 
-/// Token Sanctum berbentuk `id|rahasia`. Nilai yang disalin dari cookie Arumanis di-URL-encode
+/// Token Sanctum berbentuk `id|rahasia`. Nilai yang disalin dari cookie arumanis di-URL-encode
 /// (`id%7Crahasia`) dan akan ditolak sebagai Bearer, jadi dikembalikan ke bentuk aslinya.
 pub fn normalize_token(token: &str) -> String {
     token.trim().replace("%7C", "|").replace("%7c", "|")

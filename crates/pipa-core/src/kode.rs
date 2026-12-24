@@ -2,7 +2,7 @@
 //!
 //! `<kode_desa>-<jenis>-<nomor urut>`, contoh `0012-pipa-000045` atau `0012-bak_penahan_tekanan-000002`.
 //!
-//! - `kode_desa`: id desa di Arumanis, empat digit dengan nol di depan. Jaringan tanpa desa memakai
+//! - `kode_desa`: id desa di arumanis, empat digit dengan nol di depan. Jaringan tanpa desa memakai
 //!   `J` + id jaringan tiga digit (`J007`), supaya tidak bertabrakan dengan kode desa.
 //! - `jenis`: nilai `feature_type` apa adanya (huruf kecil, garis bawah).
 //! - `nomor urut`: enam digit, dihitung per pasangan (kode_desa, jenis). Nomor tidak pernah dipakai ulang,

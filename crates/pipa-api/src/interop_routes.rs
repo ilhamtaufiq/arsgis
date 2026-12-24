@@ -294,7 +294,7 @@ async fn ogc_landing(
     Ok(Json(json!({
         "title": "arsgis — OGC API Features layer SPAM terverifikasi",
         "description": "Layer publik terverifikasi (aset non-SR, pipa, hidran umum, batas desa) \
-                        dari arsgis, Arumanis Geographic Information System. Titik SR dan data \
+                        dari arsgis, arumanis Geographic Information System. Titik SR dan data \
                         pelanggan perorangan tidak dilayani. WMS GetMap tidak disediakan; \
                         gunakan items GeoJSON di sini atau WFS GetFeature.",
         "links": [
