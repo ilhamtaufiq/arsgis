@@ -2,12 +2,12 @@ import type { jsPDF } from 'jspdf'
 
 /**
  * Redaksi disclaimer tunggal untuk semua laporan PDF yang dihasilkan
- * arsgis/Arumanis. Pakai konstanta ini di setiap generator agar
+ * arsgis/arumanis. Pakai konstanta ini di setiap generator agar
  * redaksinya tidak drift antarfitur. Untuk Excel server-side, redaksi
  * yang sama hidup sebagai konstanta DISCLAIMER_LAPORAN di pipa-core.
  */
 export const DISCLAIMER_LAPORAN =
-  'Dokumen ini dihasilkan oleh Arumanis hanya untuk kepentingan kedinasan dan tidak diperkenankan digunakan untuk tujuan lain. Arumanis bukan kanal resmi Pemerintah Kabupaten Cianjur; data yang ditampilkan mengacu pada instansi terkait dan hanya dapat digunakan sesuai kewenangan, izin, serta tujuan instansi tersebut.'
+  'Dokumen ini dihasilkan oleh arumanis hanya untuk kepentingan kedinasan dan tidak diperkenankan digunakan untuk tujuan lain. arumanis bukan kanal resmi Pemerintah Kabupaten Cianjur; data yang ditampilkan mengacu pada instansi terkait dan hanya dapat digunakan sesuai kewenangan, izin, serta tujuan instansi tersebut.'
 
 /** Tinggi area footer disclaimer PDF (mm), termasuk garis pemisah. */
 export const TINGGI_FOOTER_DISCLAIMER_MM = 19

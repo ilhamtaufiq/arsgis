@@ -252,7 +252,7 @@ describe('buatPdfLaporan', () => {
       expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-')
       expect(doc.getNumberOfPages()).toBeGreaterThan(1)
       expect(doc.output()).toContain(
-        'Dokumen ini dihasilkan oleh Arumanis hanya untuk kepentingan',
+        'Dokumen ini dihasilkan oleh arumanis hanya untuk kepentingan',
       )
     }
   })
